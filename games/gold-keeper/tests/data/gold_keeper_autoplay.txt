@@ -1,0 +1,12 @@
+seed=1207 player=Mash score=0 sorties=20 kept=19 reached=0 expired=0 wasted=429 fix=wasted:429:0
+seed=1207 player=React score=362 sorties=7 kept=6 reached=0 expired=0 wasted=0 fix=best:5:90
+seed=1207 player=Ideal score=415 sorties=6 kept=5 reached=0 expired=1 wasted=0 fix=expired:11:0
+seed=1207 player=LateThenIdeal score=356 sorties=6 kept=4 reached=1 expired=1 wasted=0 fix=late:63:21
+seed=1207 player=Early score=200 sorties=9 kept=8 reached=0 expired=1 wasted=0 fix=expired:10:0
+seed=1207 player=Never score=0 sorties=5 kept=0 reached=4 expired=1 wasted=0 fix=norecall:106:14
+seed=4242 player=Mash score=0 sorties=20 kept=19 reached=0 expired=0 wasted=429 fix=wasted:429:0
+seed=4242 player=React score=315 sorties=6 kept=5 reached=0 expired=1 wasted=0 fix=expired:84:0
+seed=4242 player=Ideal score=438 sorties=6 kept=5 reached=0 expired=1 wasted=0 fix=expired:2:0
+seed=4242 player=LateThenIdeal score=376 sorties=6 kept=4 reached=1 expired=0 wasted=0 fix=late:66:20
+seed=4242 player=Early score=200 sorties=9 kept=8 reached=0 expired=1 wasted=0 fix=expired:10:0
+seed=4242 player=Never score=0 sorties=5 kept=0 reached=4 expired=1 wasted=0 fix=norecall:129:19

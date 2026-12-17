@@ -21,6 +21,27 @@ pub enum FixLine {
     BestSortie { sortie: u32, gold: u32 },
 }
 
+impl FixLine {
+    /// The kind and two numbers of the line, as the autoplay reference file writes them
+    /// (`<kind>:<a>:<b>`, G3 section 1). Tenths of a second drop the fraction.
+    pub fn code(&self) -> (&'static str, i64, i64) {
+        match *self {
+            FixLine::ExpiredAtEnd { gold } => ("expired", i64::from(gold), 0),
+            FixLine::ReachedAfterLateRecall {
+                gold,
+                ticks_after_warning,
+            } => ("late", i64::from(gold), ticks_after_warning.div_euclid(6)),
+            FixLine::ReachedNoRecall {
+                gold,
+                ticks_after_warning,
+            } => ("norecall", i64::from(gold), i64::from(ticks_after_warning / 6)),
+            FixLine::WastedPresses { count } => ("wasted", i64::from(count), 0),
+            FixLine::StayToPile => ("empty", 0, 0),
+            FixLine::BestSortie { sortie, gold } => ("best", i64::from(sortie), i64::from(gold)),
+        }
+    }
+}
+
 /// Choose the "one thing to fix" line for an ended match (section 8 of the spec).
 pub fn fix_line(m: &Match) -> FixLine {
     if let Some(w) = m.worst_loss() {

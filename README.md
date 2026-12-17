@@ -10,7 +10,7 @@ How to start the games and the scoreboard on a local machine.
 
 ## Check it
 
-Run `cargo test --offline --locked` at the top of the repository. It runs the rules tests of Gold Keeper, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed.
+Run `cargo test --offline --locked` at the top of the repository. It runs the rules tests of Gold Keeper, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed. The autoplay reference file `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` (SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437`) holds the results of the six autoplayers for seeds 1207 and 4242, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file`.
 
 ## Build the web files
 
