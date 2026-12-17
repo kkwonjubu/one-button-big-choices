@@ -392,7 +392,7 @@ fn check6_web_folder_holds_the_named_files() {
     // The built `.wasm` comes from the web build, which runs after the tests of this crate; its
     // bytes are checked by the build check (check 5).
     top.retain(|f| f != "frontline_swap.wasm");
-    assert_eq!(top, ["assets", "audio.js", "gl.js", "index.html", "local_store.js", "sound_wake.js"]);
+    assert_eq!(top, ["assets", "audio.js", "booth.js", "gl.js", "index.html", "local_store.js", "sound_wake.js"]);
     println!("check6: web/frontline-swap/ holds {top:?} besides the .wasm");
 }
 

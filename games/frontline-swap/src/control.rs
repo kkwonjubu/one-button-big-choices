@@ -2,13 +2,18 @@
 //! real time of a frame and its presses to rules steps, the order of presses, the preview
 //! before the first match, and the drawn places of the units. Around it the page of
 //! docs/spec/G10b_frontline_swap_web_board.md (`Page`): the stored scores, the name flow with
-//! the keypad, and the upright pause. A pure part: no window.
+//! the keypad, and the upright pause. The web page is also part of the booth set of
+//! docs/spec/G11_booth_flow.md (`booth`): the GAMES button, the idle return and the shared name.
+//! A pure part: no window.
 //!
 //! Time is counted in whole millionths of a step (`UNITS_PER_STEP`), so 1/60 s is exactly one
 //! step and the sums of frame times do not drift.
 
+pub mod booth;
+
 use crate::board::keypad::{on_name_line, KeyIn, Keypad};
-use crate::board::scores::{Board, Row, Store, NO_NAME};
+use crate::board::scores::{Board, Got, Row, Store, NO_NAME};
+use booth::{clean_name, micros, on_button, Booth, BoothOut, Leave, MENU_ADDRESS, NAME_KEY};
 use crate::board::upright::UprightGate;
 use crate::{HandSetUp, Hit, HitSize, Match, Phase, Unit};
 
@@ -426,6 +431,18 @@ pub struct PageInput {
     pub taps: Vec<(f64, f64)>,
     pub keys: Vec<KeyIn>,
     pub enter: bool,
+    /// Esc went down (G11: the GAMES button).
+    pub escape: bool,
+    /// Input for the idle count of G11: a key went down, or a mouse button or a finger is down
+    /// (going down or held). Moving the mouse is not input.
+    pub active: bool,
+}
+
+impl PageInput {
+    /// Whether this frame has input for the idle count.
+    pub fn any(&self) -> bool {
+        self.active || self.enter || self.escape || !self.presses.is_empty() || !self.taps.is_empty() || !self.keys.is_empty()
+    }
 }
 
 /// Where the keypad was opened from.
@@ -448,10 +465,12 @@ pub struct Page<S: Store> {
     /// This match's row as it is stored now.
     mine: Option<Row>,
     gate: UprightGate,
+    booth: Booth,
 }
 
 impl<S: Store> Page<S> {
     /// A page visit: the game of `seed` with its preview; the board is got from the store once.
+    /// No booth (the native window).
     pub fn new(seed: u64, store: S) -> Page<S> {
         Page::with_control(Control::new(seed), store)
     }
@@ -459,7 +478,59 @@ impl<S: Store> Page<S> {
     /// The same around a given match control (for the tests and the pictures).
     pub fn with_control(control: Control, mut store: S) -> Page<S> {
         let board = Board::open(&mut store);
-        Page { control, store, board, name: None, keypad: None, mine: None, gate: UprightGate::new() }
+        Page { control, store, board, name: None, keypad: None, mine: None, gate: UprightGate::new(), booth: Booth::off() }
+    }
+
+    /// A page visit of the booth set (the web page): as `new`, and the shared name is got once
+    /// at the start; if there is one, it is the name of this visit from the first match on.
+    pub fn with_booth(seed: u64, store: S) -> Page<S> {
+        let mut page = Page::new(seed, store);
+        page.name = match page.store.get(NAME_KEY) {
+            Got::Value(v) => clean_name(&v),
+            Got::NoKey | Got::Failed => None,
+        };
+        page.booth = Booth::on();
+        page
+    }
+
+    pub fn booth(&self) -> &Booth {
+        &self.booth
+    }
+
+    /// What the page has to do outside the game (write or clear the name, change the page).
+    pub fn booth_out(&mut self) -> Vec<BoothOut> {
+        self.booth.take()
+    }
+
+    /// Whether the page was told to change: from then on it takes no input, stores nothing and
+    /// starts nothing.
+    pub fn leaving(&self) -> bool {
+        self.booth.leaving().is_some()
+    }
+
+    /// The "next player" signal: go to the menu at once, also in the middle of a match (that
+    /// match is not stored).
+    pub fn next_player(&mut self) {
+        self.booth.go(MENU_ADDRESS, Leave::NextPlayer);
+    }
+
+    /// Whether a match is running (not the preview, the start band or the result screen).
+    pub fn match_running(&self) -> bool {
+        self.control.real().phase() == Phase::Walking
+    }
+
+    /// Whether the GAMES button shows: in the booth, no match running and the keypad closed.
+    /// It stays, pressed, while the page goes away by it.
+    pub fn games_button_shown(&self) -> bool {
+        self.booth.is_on()
+            && !self.match_running()
+            && self.keypad.is_none()
+            && matches!(self.booth.leaving(), None | Some(Leave::Button))
+    }
+
+    /// Whether the GAMES button is drawn pressed (the page goes away by it).
+    pub fn games_button_pressed(&self) -> bool {
+        self.booth.leaving() == Some(Leave::Button)
     }
 
     pub fn control(&self) -> &Control {
@@ -515,7 +586,23 @@ impl<S: Store> Page<S> {
     /// the seconds the frame used (0 on the first frame after turning back) and what the match
     /// control did.
     pub fn frame(&mut self, seconds: f64, width: f64, height: f64, input: &PageInput, now_ms: u64) -> Option<(f64, FrameReport)> {
-        let seconds = self.gate.frame(width, height, seconds)?;
+        if self.leaving() {
+            // Told to change: no input, no time, nothing stored or started.
+            return Some((0.0, FrameReport::default()));
+        }
+        let Some(seconds) = self.gate.frame(width, height, seconds) else {
+            // Upright: the idle count starts from 0 when the phone is turned back.
+            self.booth.frame(0, false, false);
+            return None;
+        };
+        if self.games_button_shown() && (input.escape || input.taps.iter().any(|p| on_button(*p))) {
+            // The GAMES button: not a game press, no keypad, in no count.
+            self.booth.go(MENU_ADDRESS, Leave::Button);
+            return Some((0.0, FrameReport::default()));
+        }
+        if self.booth.frame(micros(seconds), !self.match_running(), input.any()) {
+            return Some((0.0, FrameReport::default()));
+        }
         if let Some((kp, from)) = &mut self.keypad {
             // The keypad has the input; no press goes to the match.
             let from = *from;
@@ -576,6 +663,7 @@ impl<S: Store> Page<S> {
             }
             self.control.restart_over_wait();
         }
+        self.booth.name_given(&name);
         self.name = Some(name);
     }
 }

@@ -2,8 +2,13 @@
 //! the keypad, the BEST 3 board box and the upright pause. `Page` is pure apart from its store:
 //! frames of input go in, sounds and a `Frame` come out, so the whole flow is tested natively
 //! with a store in memory. In the browser the store is the page's local storage (`WebStore`).
+//! The web page is also part of the booth set of G11 (`booth`): the GAMES button, the idle
+//! return and the shared name.
 
-use crate::board::{Board, Row, Store, NO_NAME};
+pub mod booth;
+
+use crate::board::{Board, Got, Row, Store, NO_NAME};
+use booth::{clean_name, micros, on_button, Booth, BoothOut, Leave, MENU_ADDRESS, NAME_KEY};
 use crate::font::{Align, FontMetrics};
 use crate::keypad::{keypad_layer, KeyIn, Keypad};
 use crate::pacing::Pacer;
@@ -171,6 +176,18 @@ pub struct FrameInput {
     pub keys: Vec<KeyIn>,
     /// Enter was pressed.
     pub enter: bool,
+    /// Esc went down (G11: the GAMES button).
+    pub escape: bool,
+    /// Input for the idle count of G11: a key went down, or a mouse button or a finger is down
+    /// (going down or held). Moving the mouse is not input.
+    pub active: bool,
+}
+
+impl FrameInput {
+    /// Whether this frame has input for the idle count.
+    pub fn any(&self) -> bool {
+        self.active || self.press || self.enter || self.escape || !self.taps.is_empty() || !self.keys.is_empty()
+    }
 }
 
 /// Where the keypad was opened from.
@@ -203,10 +220,12 @@ pub struct Page<S: Store> {
     best_before: Option<u32>,
     pacer: Pacer,
     gate: UprightGate,
+    booth: Booth,
 }
 
 impl<S: Store> Page<S> {
-    /// A page visit: the board is got from the store once at the start.
+    /// A page visit: the board is got from the store once at the start. No booth (the native
+    /// window).
     pub fn new(seed: u64, mut store: S) -> Page<S> {
         let board = Board::open(&mut store);
         Page {
@@ -219,7 +238,55 @@ impl<S: Store> Page<S> {
             best_before: None,
             pacer: Pacer::new(),
             gate: UprightGate::new(),
+            booth: Booth::off(),
         }
+    }
+
+    /// A page visit of the booth set (the web page): as `new`, and the shared name is got
+    /// once at the start; if there is one, it is the name of this visit from the first match on.
+    pub fn with_booth(seed: u64, store: S) -> Page<S> {
+        let mut page = Page::new(seed, store);
+        page.name = match page.store.get(NAME_KEY) {
+            Got::Value(v) => clean_name(&v),
+            Got::NoKey | Got::Failed => None,
+        };
+        page.booth = Booth::on();
+        page
+    }
+
+    pub fn booth(&self) -> &Booth {
+        &self.booth
+    }
+
+    /// What the page has to do outside the game (write or clear the name, change the page).
+    pub fn booth_out(&mut self) -> Vec<BoothOut> {
+        self.booth.take()
+    }
+
+    /// Whether the page was told to change: from then on it takes no input, stores nothing and
+    /// starts nothing.
+    pub fn leaving(&self) -> bool {
+        self.booth.leaving().is_some()
+    }
+
+    /// The "next player" signal: go to the menu at once, also in the middle of a match (that
+    /// match is not stored).
+    pub fn next_player(&mut self) {
+        self.booth.go(MENU_ADDRESS, Leave::NextPlayer);
+    }
+
+    /// Whether a match is running (not the preview, the start box or the result screen).
+    pub fn match_running(&self) -> bool {
+        !matches!(self.game.real().phase(), Phase::Ready | Phase::Over)
+    }
+
+    /// Whether the GAMES button shows: in the booth, no match running and the keypad closed.
+    /// It stays while the page goes away by it.
+    pub fn games_button_shown(&self) -> bool {
+        self.booth.is_on()
+            && !self.match_running()
+            && self.keypad.is_none()
+            && matches!(self.booth.leaving(), None | Some(Leave::Button))
     }
 
     pub fn game(&self) -> &Game {
@@ -267,10 +334,22 @@ impl<S: Store> Page<S> {
     /// One frame of `dt` seconds in a window of `width` x `height`, at the browser time
     /// `now_ms`. Returns the sounds to play.
     pub fn frame(&mut self, dt: f64, width: f64, height: f64, input: &FrameInput, stage: &Stage, now_ms: u64) -> Vec<Cue> {
+        if self.leaving() {
+            return Vec::new();
+        }
         let Some(dt) = self.gate.frame(width, height, dt) else {
-            // Upright: no time and no input.
+            // Upright: no time and no input; the idle count starts from 0 when turned back.
+            self.booth.frame(0, false, false);
             return Vec::new();
         };
+        if self.games_button_shown() && (input.escape || input.taps.iter().any(|p| on_button(*p))) {
+            // The GAMES button: not a game press, no keypad, in no count.
+            self.booth.go(MENU_ADDRESS, Leave::Button);
+            return Vec::new();
+        }
+        if self.booth.frame(micros(dt), !self.match_running(), input.any()) {
+            return Vec::new();
+        }
         let mut press = input.press;
         if let Some((kp, from)) = &mut self.keypad {
             // The keypad has the input; the one button does not go on to the game.
@@ -342,6 +421,7 @@ impl<S: Store> Page<S> {
                 }
             }
         }
+        self.booth.name_given(&name);
         self.name = Some(name);
     }
 

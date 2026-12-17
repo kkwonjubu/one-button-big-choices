@@ -776,6 +776,20 @@ pub fn draw_frame(art: &Art, text: &Text, fm: &FontMetrics, f: &Frame) {
     }
 }
 
+/// Draw the GAMES button of G11 over a frame (on the virtual screen): the box, its edge, the
+/// triangle and the word.
+pub fn draw_games_button(text: &Text, fm: &FontMetrics, b: &crate::web::booth::GamesButton) {
+    let (x, y, w, h) = b.area;
+    let [r, g, bl, a] = b.fill;
+    draw_rectangle(x as f32, y as f32, w as f32, h as f32, c(r, g, bl, a));
+    let [r, g, bl, a] = b.edge;
+    draw_rectangle_lines(x as f32, y as f32, w as f32, h as f32, b.edge_width as f32, c(r, g, bl, a));
+    let [r, g, bl, a] = b.triangle_colour;
+    let v = |p: P2| vec2(p.x as f32, p.y as f32);
+    draw_triangle(v(b.triangle[0]), v(b.triangle[1]), v(b.triangle[2]), c(r, g, bl, a));
+    text.draw(fm, &b.word);
+}
+
 /// Draw the upright-phone screen (G6 section 7) in window pixels: black, the two phone
 /// outlines, the arrow and the word.
 pub fn draw_upright(text: &Text, fm: &FontMetrics, u: &UprightScreen) {

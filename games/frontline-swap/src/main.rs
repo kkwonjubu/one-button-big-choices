@@ -6,7 +6,9 @@
 //! shows the preview. English words by default, Korean with `--features korean`. When a
 //! picture or a sound cannot be loaded the game goes on without it. In the window the scores
 //! stay in memory for the run and the files are read from `materials/`; the web build keeps the
-//! scores in the page's local storage and loads its files from `assets/`.
+//! scores in the page's local storage and loads its files from `assets/`. The web page is part
+//! of the booth set of docs/spec/G11_booth_flow.md: the GAMES button (or Esc), the idle return
+//! and the shared name; the window has none of these.
 
 use frontline_swap::board::screen::{loading_label, page_screen, Talk};
 use frontline_swap::board::sound::{sounds, Player, FILES};
@@ -79,6 +81,23 @@ fn now_ms() -> u64 {
     frontline_swap::board::scores::browser::now_ms()
 }
 
+/// The page-change script carries out what the booth asks: write or clear the shared name, and
+/// change the page.
+#[cfg(target_arch = "wasm32")]
+fn booth_work(page: &mut Page<frontline_swap::board::scores::browser::WebStore>) {
+    use frontline_swap::board::scores::Store;
+    use frontline_swap::control::booth::{browser, BoothOut, NAME_KEY};
+    for out in page.booth_out() {
+        match out {
+            BoothOut::WriteName(name) => page.store_mut().set(NAME_KEY, &name),
+            BoothOut::ClearName => browser::remove(NAME_KEY),
+            BoothOut::Go(address) => {
+                browser::go(&address);
+            }
+        }
+    }
+}
+
 #[macroquad::main(conf)]
 async fn main() {
     let words = Words::active();
@@ -105,10 +124,9 @@ async fn main() {
     let run = art.art.clip(Clip::HunterRun).cloned();
 
     #[cfg(not(target_arch = "wasm32"))]
-    let store = frontline_swap::board::scores::MapStore::new();
+    let mut page = Page::new(DEFAULT_SEED, frontline_swap::board::scores::MapStore::new());
     #[cfg(target_arch = "wasm32")]
-    let store = frontline_swap::board::scores::browser::WebStore;
-    let mut page = Page::new(DEFAULT_SEED, store);
+    let mut page = Page::with_booth(DEFAULT_SEED, frontline_swap::board::scores::browser::WebStore);
     let mut input = InputEvents::new();
     let mut buttons = Buttons::new();
     let mut look = Look::new();
@@ -119,9 +137,16 @@ async fn main() {
         let events = input.take_page(w, h);
         // The one button sees every event, so a key held while upright is not a new press later.
         let presses = buttons.frame(&events.raw);
-        let frame_input = PageInput { presses, taps: events.taps, keys: events.keys, enter: events.enter };
+        let frame_input = PageInput { presses, taps: events.taps, keys: events.keys, enter: events.enter, escape: events.escape, active: events.active };
         let (before, replays) = (page.control().real().clone(), page.control().replays());
-        if let Some((seconds, _)) = page.frame(f64::from(get_frame_time()), w, h, &frame_input, now_ms()) {
+        #[cfg(target_arch = "wasm32")]
+        if frontline_swap::control::booth::browser::reset_seen() {
+            page.next_player();
+        }
+        let framed = page.frame(f64::from(get_frame_time()), w, h, &frame_input, now_ms());
+        #[cfg(target_arch = "wasm32")]
+        booth_work(&mut page);
+        if let Some((seconds, _)) = framed {
             let c = page.control();
             look.frame(seconds, c);
             talk.frame(&look, c);

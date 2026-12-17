@@ -10,6 +10,7 @@ use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
 use super::view::{picture_board, Art, Draw, Look, Picture, Pictures, What, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
 use super::{at, block_size, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE};
+use crate::control::booth::{games_button, BUTTON};
 use crate::control::{Control, KeypadFrom, Page, PageInput, Press};
 use crate::{fix_line, Event, FixLine, Match, Phase, Unit};
 
@@ -548,7 +549,34 @@ pub fn page_screen<S: Store>(page: &Page<S>, look: &Look, talk: &Talk, art: &Art
         // The keypad covers the whole screen: its own parts are checked.
         parts = layer.parts;
     }
+    if page.games_button_shown() {
+        // The GAMES button of G11, over everything else.
+        let layer = games_button(page.games_button_pressed(), w, layout);
+        p.items.extend(layer.items);
+        parts.extend(layer.parts);
+    }
     (p, parts)
+}
+
+/// Check 7 of G11: every text of a screen whose box lies under the GAMES button. Each line of
+/// words is measured by the box of its glyphs, each number by `bounds`; the button's own word
+/// is left out. Touching edges do not count.
+pub fn under_games_button(p: &Pictures, layout: &Layout) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in &p.items {
+        let (name, b) = match &item.draw {
+            Draw::Label(l) if l.key == "btn_games" => continue,
+            Draw::Label(l) => (format!("{} {:?}", l.key, l.text), l.glyph_box(layout)),
+            Draw::Shape(s @ Shape::Text { text, .. }) => (format!("number {text:?}"), super::bounds(layout, s)),
+            _ => continue,
+        };
+        if let Some(b) = b {
+            if super::scores::overlap(b, BUTTON) {
+                out.push(format!("{name} {b:?} lies under the GAMES button {BUTTON:?} (x, y, w, h)"));
+            }
+        }
+    }
+    out
 }
 
 /// A scene of the picture check of G10b: the page, the look and the pop-up words as they are
@@ -574,6 +602,11 @@ struct Run {
 impl Run {
     fn new(seed: u64, store: MapStore) -> Run {
         Run { page: Page::new(seed, store), look: Look::new(), talk: Talk::new(), frames: 0 }
+    }
+
+    /// A page of the booth set (G11), on a store in memory.
+    fn with_booth(seed: u64, store: MapStore) -> Run {
+        Run { page: Page::with_booth(seed, store), look: Look::new(), talk: Talk::new(), frames: 0 }
     }
 
     /// One frame of 1/60 s at 960 x 540.
@@ -672,5 +705,44 @@ pub fn page_scenes(seed: u64) -> Vec<PageScene> {
         run.idle(90);
         out.push(run.scene(name));
     }
+    out
+}
+
+/// The scenes of G11 check 7, on pages of the booth set with a store in memory (no name of a
+/// browser): the preview 1 s after the page opened, the first result screen 1.5 s after a
+/// match of `seed` played by the Planner, the result screen with the name `ANNA`, the start band
+/// with the name line, and the result screen with 3 other rows (this match in rank 4). The
+/// GAMES button shows in each.
+pub fn games_scenes(seed: u64) -> Vec<PageScene> {
+    let mut out = Vec::new();
+    let mut run = Run::with_booth(seed, MapStore::new());
+    run.idle(60);
+    out.push(run.scene("games_preview"));
+    run.play();
+    let mm = run.page.control().real().distance();
+    run.idle(90);
+    out.push(run.scene("games_result_first"));
+    run.press();
+    run.idle(31);
+    for c in ['A', 'N', 'N', 'A'] {
+        run.key(Physical::Char(c));
+    }
+    run.key(Physical::Accept);
+    run.idle(90);
+    out.push(run.scene("games_result_with_name"));
+    run.press();
+    run.idle(5);
+    out.push(run.scene("games_start_band"));
+    let mut store = MapStore::new();
+    let rows: Vec<Row> = ["ACE", "BOLT7", "CRANE"]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| Row { name: n.to_string(), mm: mm + 1000 * (i as u64 + 1), seed, ms: SCENE_MS - 1000 + i as u64 })
+        .collect();
+    store.put(KEY, &format(&rows));
+    let mut run = Run::with_booth(seed, store);
+    run.play();
+    run.idle(90);
+    out.push(run.scene("games_result_3_other_rows_rank_4"));
     out
 }

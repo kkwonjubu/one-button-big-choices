@@ -18,6 +18,8 @@ Frontline Swap with Korean words: add `--features korean`, as in `cargo run --re
 
 Play in the browser: serve the folder `web/gold-keeper/` or `web/frontline-swap/` with any static file server and open its `index.html` (each game with Korean words; the scores stay in the browser, under the keys `gold-keeper.v1.board` and `frontline-swap.v1.board`). The `.wasm` of Frontline Swap is built as the Gold Keeper one below, with `-p frontline_swap --bin frontline_swap --features korean`, and copied to `web/frontline-swap/frontline_swap.wasm`.
 
+On the two web pages, the GAMES button (or Esc) goes back to the menu page `../index.html`, 20 s without input outside a match goes back there too and forgets the name, and a name typed in one game (under the key `booth.v1.name`) is used by the other until then.
+
 ## Check it
 
 Run `cargo test --offline --locked` at the top of the repository. It runs the tests of the whole workspace: Gold Keeper, the glyph sheets and Frontline Swap.

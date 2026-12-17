@@ -73,16 +73,26 @@ pub struct InputEvents {
     touches: Vec<(f64, f64)>,
     keys: Vec<KeyIn>,
     enter: bool,
+    /// G11: Esc went down; a key, a mouse button or a finger went down since the last frame;
+    /// the mouse buttons and the fingers that are down now.
+    escape: bool,
+    went_down: bool,
+    buttons_down: u8,
+    fingers_down: std::collections::BTreeSet<u64>,
 }
 
 /// The page input of a frame besides the raw events: taps on the virtual screen, the keys of
-/// the keypad in their order, and whether Enter went down.
+/// the keypad in their order, whether Enter or Esc went down, and whether there was input for
+/// the idle count of G11 (a key, a mouse button or a finger went down, or a button or a finger
+/// is held; moving the mouse is not input).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageEvents {
     pub raw: Vec<RawInput>,
     pub taps: Vec<(f64, f64)>,
     pub keys: Vec<KeyIn>,
     pub enter: bool,
+    pub escape: bool,
+    pub active: bool,
 }
 
 /// A physical key by its place on the keyboard, for the keypad.
@@ -113,6 +123,10 @@ impl InputEvents {
             touches: Vec::new(),
             keys: Vec::new(),
             enter: false,
+            escape: false,
+            went_down: false,
+            buttons_down: 0,
+            fingers_down: std::collections::BTreeSet::new(),
         }
     }
 
@@ -130,12 +144,25 @@ impl InputEvents {
         let points = if self.touches.is_empty() { std::mem::take(&mut self.clicks) } else { std::mem::take(&mut self.touches) };
         self.clicks.clear();
         self.touches.clear();
+        let active = std::mem::take(&mut self.went_down) || self.buttons_down != 0 || !self.fingers_down.is_empty();
         PageEvents {
             raw: std::mem::take(&mut self.seen),
             taps: points.into_iter().map(|(x, y)| to_virtual(x, y, width, height)).collect(),
             keys: std::mem::take(&mut self.keys),
             enter: std::mem::take(&mut self.enter),
+            escape: std::mem::take(&mut self.escape),
+            active,
         }
+    }
+}
+
+/// One bit for each mouse button, for the buttons held down.
+fn mouse_bit(button: MouseButton) -> u8 {
+    match button {
+        MouseButton::Left => 1,
+        MouseButton::Right => 2,
+        MouseButton::Middle => 4,
+        _ => 8,
     }
 }
 
@@ -157,6 +184,10 @@ impl miniquad::EventHandler for InputEvents {
         if repeat {
             return;
         }
+        self.went_down = true;
+        if keycode == KeyCode::Escape {
+            self.escape = true;
+        }
         if matches!(keycode, KeyCode::Enter | KeyCode::KpEnter) {
             self.enter = true;
         }
@@ -172,6 +203,8 @@ impl miniquad::EventHandler for InputEvents {
     }
 
     fn mouse_button_down_event(&mut self, button: MouseButton, x: f32, y: f32) {
+        self.went_down = true;
+        self.buttons_down |= mouse_bit(button);
         if button == MouseButton::Left {
             self.seen.push(RawInput::MouseDown);
             self.clicks.push((f64::from(x), f64::from(y)));
@@ -179,12 +212,23 @@ impl miniquad::EventHandler for InputEvents {
     }
 
     fn mouse_button_up_event(&mut self, button: MouseButton, _x: f32, _y: f32) {
+        self.buttons_down &= !mouse_bit(button);
         if button == MouseButton::Left {
             self.seen.push(RawInput::MouseUp);
         }
     }
 
     fn touch_event(&mut self, phase: TouchPhase, id: u64, x: f32, y: f32) {
+        match phase {
+            TouchPhase::Started => {
+                self.went_down = true;
+                self.fingers_down.insert(id);
+            }
+            TouchPhase::Moved => {}
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.fingers_down.remove(&id);
+            }
+        }
         if phase == TouchPhase::Started {
             self.touches.push((f64::from(x), f64::from(y)));
         }

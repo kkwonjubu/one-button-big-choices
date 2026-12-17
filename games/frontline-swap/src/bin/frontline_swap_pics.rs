@@ -20,7 +20,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
-use frontline_swap::board::screen::{labels, page_scenes, page_screen, screen, touching_result_lines, word_scenes, Talk};
+use frontline_swap::board::screen::{
+    games_scenes, labels, page_scenes, page_screen, screen, touching_result_lines, under_games_button, word_scenes, Talk,
+};
+use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Look, Pictures};
 use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS, PAGE_TEXTS};
 use frontline_swap::board::{SCREEN_H, SCREEN_W};
@@ -450,6 +453,11 @@ async fn main() {
         digits.draw_label(&Label::left(key, chars.to_string(), size, 0.0, 100.0, [255, 255, 255, 255]));
         drawn += 1;
     }
+    // And the word of the GAMES button of G11, in both sets.
+    for lang in Lang::BOTH {
+        digits.draw_label(&Label::left("btn_games", Words::of(lang).text("btn_games", &[]), WORD_SIZE, 0.0, 100.0, [255, 255, 255, 255]));
+        drawn += 1;
+    }
     next_frame().await;
     writeln!(
         summary,
@@ -509,6 +517,22 @@ async fn main() {
         );
         scenes.push(Scene { name: s.name, control: s.page.control().clone(), look: s.look, talk: s.talk, pictures, parts, page });
     }
+    // G11 check 7: pages of the booth set with the GAMES button (a store in memory, no name of
+    // a browser); no text may lie under the button.
+    let mut under_button = Vec::new();
+    for s in games_scenes(DEFAULT_SEED) {
+        let (pictures, parts) = page_screen(&s.page, &s.look, &s.talk, &art.art, &layout, &words);
+        let shown = s.page.games_button_shown();
+        for problem in under_games_button(&pictures, &layout) {
+            under_button.push(format!("{} {problem}", s.name));
+        }
+        let page = format!(" GAMES button shown={shown} name={:?} parts={}", s.page.name(), parts.len());
+        scenes.push(Scene { name: s.name, control: s.page.control().clone(), look: s.look, talk: s.talk, pictures, parts, page });
+    }
+    writeln!(summary, "GAMES button {BUTTON:?}: texts under it in the preview, start band and result scenes: {}", under_button.len()).unwrap();
+    for u in &under_button {
+        writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {u}").unwrap();
+    }
     let mut all_inside = true;
     let mut none_touch = true;
     let mut none_overlap = true;
@@ -536,9 +560,9 @@ async fn main() {
     .unwrap();
     // Something of these outside the screen, two result lines that touch, or two parts that
     // overlap end the program with exit code 1, as the direction check does, without a summary.
-    if !all_inside || !none_touch || !none_overlap {
+    if !all_inside || !none_touch || !none_overlap || !under_button.is_empty() {
         eprint!("{summary}");
-        eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, or two parts overlap");
+        eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, two parts overlap, or a text lies under the GAMES button");
         std::process::exit(1);
     }
 

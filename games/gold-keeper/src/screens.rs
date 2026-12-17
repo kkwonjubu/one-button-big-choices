@@ -795,7 +795,8 @@ pub fn match_frame(game: &Game, stage: &Stage, words: &Words, fm: &FontMetrics) 
 }
 
 /// The sizes the game draws a key at (before shrink to fit; `rotate` is 8% of the window
-/// width, 40 at most in Korean). Keys of G11 and the window title are not drawn yet.
+/// width, 40 at most in Korean; `btn_games` is the GAMES button of G11). The window title is not
+/// drawn.
 pub fn key_sizes(key: &str) -> &'static [f64] {
     match key {
         "loading" => &[28.0],
@@ -821,6 +822,7 @@ pub fn key_sizes(key: &str) -> &'static [f64] {
         "key_del" | "key_ok" => &[30.0],
         "board_title" | "board_mine" => &[22.0],
         "rotate" => &[40.0],
+        "btn_games" => &[30.0],
         _ => &[],
     }
 }

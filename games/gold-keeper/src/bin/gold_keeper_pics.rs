@@ -20,11 +20,13 @@ use std::path::PathBuf;
 
 use gold_keeper::font::{Align, FontMetrics};
 use gold_keeper::render::{
-    distinct_colours, draw_frame, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
+    distinct_colours, draw_frame, draw_games_button, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
 };
+use gold_keeper::rules::Phase;
 use gold_keeper::screens::{
-    fit_values, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_MAX_WIDTH, WHITE,
+    fit_values, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_BOX, RESULT_MAX_WIDTH, WHITE,
 };
+use gold_keeper::web::booth::{games_button, BUTTON};
 use gold_keeper::view::{SCREEN_H, SCREEN_W};
 use gold_keeper::words::{Value, Words, ENGLISH, KEYS, KOREAN};
 use macroquad::prelude::*;
@@ -472,6 +474,31 @@ fn inside(b: (f64, f64, f64, f64)) -> bool {
     b.0 >= 0.0 && b.1 >= 0.0 && b.0 + b.2 <= SCREEN_W && b.1 + b.3 <= SCREEN_H
 }
 
+/// Whether two boxes share an area (touching edges do not count).
+fn overlap(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+/// The result lines with the longest values of the G5 fit check, shrunk to fit as drawn.
+fn fit_result_lines(words: &Words, fm: &FontMetrics) -> Vec<TextItem> {
+    let values = fit_values();
+    let mut lines = vec![
+        ("res_title", words.text("res_title", &[]), 26.0, gold_keeper::screens::RES_TITLE_BASELINE),
+        ("score", "9999".to_string(), 144.0, 262.0),
+    ];
+    for key in ["fix_expired", "fix_late", "fix_never", "fix_wasted", "fix_zero", "fix_best"] {
+        lines.push((key, words.text(key, &values), 22.0, 304.0));
+    }
+    for key in ["best_first", "best_new", "best_same", "best_below"] {
+        lines.push((key, words.text(key, &values), 22.0, 334.0));
+    }
+    lines.push(("res_counts", words.text("res_counts", &values), 18.0, 362.0));
+    for key in ["res_again", "res_enter_name"] {
+        lines.push((key, words.text(key, &values), 20.0, 394.0));
+    }
+    result_items(lines.into_iter().map(|(k, t, s, y)| (k, t, s, WHITE, y)).collect(), fm)
+}
+
 #[macroquad::main(conf)]
 async fn main() {
     // The window place comes first, before the pictures of the game are loaded.
@@ -539,7 +566,59 @@ async fn main() {
 
     let words = Words::active();
     let art = Art::load();
-    let scenes = picture_scenes(&art.stage);
+    let mut scenes = picture_scenes(&art.stage);
+    // G11 check 7: the preview, the start box and a result screen again, with the GAMES button.
+    let shown_on = |g: &gold_keeper::screens::Game| matches!(g.real().phase(), Phase::Ready | Phase::Over);
+    let mut games = Vec::new();
+    for (label, preview, phase) in [("games_preview", true, Phase::Ready), ("games_start_box", false, Phase::Ready), ("games_result", false, Phase::Over)] {
+        if let Some((_, g)) = scenes.iter().find(|(_, g)| g.real().phase() == phase && (phase == Phase::Over || g.preview().is_some() == preview)) {
+            games.push((label.to_string(), g.clone()));
+        }
+    }
+    writeln!(summary, "GAMES button scenes: {} of 3", games.len()).unwrap();
+    scenes.extend(games);
+    let button = games_button(&words);
+    let mut covered = Vec::new();
+    let mut result_left = f64::MAX;
+    for (name, g) in scenes.iter().filter(|(_, g)| shown_on(g)) {
+        let f = frame(g, &art.stage, &words, &fm);
+        for t in f.all_texts() {
+            let b = t.bounds(&fm);
+            if overlap(b, BUTTON) {
+                covered.push(format!("{name} {} {:?}", t.key, b));
+            }
+        }
+        if g.real().phase() == Phase::Over {
+            for t in &f.texts {
+                result_left = result_left.min(t.bounds(&fm).0);
+            }
+        }
+    }
+    for t in fit_result_lines(&words, &fm) {
+        let b = t.bounds(&fm);
+        result_left = result_left.min(b.0);
+        if overlap(b, BUTTON) {
+            covered.push(format!("fit values {} {:?}", t.key, b));
+        }
+    }
+    writeln!(
+        summary,
+        "GAMES button {BUTTON:?}: texts whose box it covers in the preview, start box and result scenes and the result lines with the fit values: {}",
+        covered.len()
+    )
+    .unwrap();
+    for c in &covered {
+        writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {c}").unwrap();
+    }
+    writeln!(
+        summary,
+        "known touch: the result box starts at x {} and lies {} px under the button (to x {}); the leftmost result line starts at x {:.1}",
+        RESULT_BOX.0,
+        BUTTON.0 + BUTTON.2 - RESULT_BOX.0,
+        BUTTON.0 + BUTTON.2,
+        result_left
+    )
+    .unwrap();
     let mut boxes_inside = true;
     for (name, g) in &scenes {
         let f = frame(g, &art.stage, &words, &fm);
@@ -569,6 +648,9 @@ async fn main() {
         let (name, g) = &scenes[next];
         let f = frame(g, &art.stage, &words, &fm);
         draw_frame(&art, &text, &fm, &f);
+        if name.starts_with("games_") {
+            draw_games_button(&text, &fm, &button);
+        }
         // A few frames first, so the window is on screen before the first capture.
         if warm < 20 {
             warm += 1;
@@ -636,6 +718,10 @@ async fn main() {
     print!("{summary}");
     if above > 0 {
         eprintln!("{above} pictures above the limits of the comparison");
+        std::process::exit(1);
+    }
+    if !covered.is_empty() {
+        eprintln!("{} texts under the GAMES button", covered.len());
         std::process::exit(1);
     }
 }
