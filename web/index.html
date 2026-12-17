@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>게임 고르기</title>
+<link rel="icon" href="data:,">
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #14161c;
+  color: #eef0f6;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+#menu {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: min(2.4vh, 1.6vw) min(3vw, 40px) min(1.6vh, 12px);
+}
+h1 {
+  flex: none;
+  margin: 0 0 min(2vh, 1.4vw);
+  text-align: center;
+  font-size: clamp(16px, min(5vh, 3vw), 46px);
+  font-weight: bold;
+}
+.cards {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: min(3vw, 40px);
+}
+.card {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: min(1.6vh, 1.2vw);
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: #1d2029;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+  cursor: pointer;
+}
+.card:hover, .card.picked {
+  border-color: #ffc83c;
+}
+.pic {
+  flex: 1 1 auto;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pic .panel {
+  width: 100%;
+  height: 100%;
+  width: min(100cqw, 100cqh * 16 / 9);
+  height: min(100cqh, 100cqw * 9 / 16);
+  border-radius: 8px;
+  background: #0b0c10;
+  overflow: hidden;
+}
+.pic svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.name {
+  flex: none;
+  margin: min(1.4vh, 1vw) 0 0;
+  font-size: clamp(16px, min(6.4vh, 3.6vw), 56px);
+  font-weight: bold;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.when {
+  flex: none;
+  margin: min(0.8vh, 0.6vw) 0 min(1.2vh, 0.9vw);
+  font-size: clamp(11px, min(3.4vh, 1.9vw), 28px);
+  line-height: 1.25;
+  color: #fff0a8;
+  overflow-wrap: anywhere;
+}
+.score {
+  flex: none;
+  margin: 0;
+  font-size: clamp(10px, min(2.8vh, 1.5vw), 22px);
+  line-height: 1.35;
+  color: #c8ccd8;
+  overflow-wrap: anywhere;
+}
+.score .label {
+  color: #96a0b4;
+}
+.score .who, .score .val {
+  color: #eef0f6;
+  font-weight: bold;
+}
+.notice {
+  flex: none;
+  margin: min(1.4vh, 1vw) 0 0;
+  text-align: center;
+  font-size: clamp(8px, min(1.7vh, 0.95vw), 13px);
+  line-height: 1.3;
+  color: #6c7180;
+}
+.info {
+  position: fixed;
+  top: min(1.6vh, 12px);
+  right: min(1.6vh, 12px);
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 2px solid #6c7180;
+  border-radius: 50%;
+  color: #96a0b4;
+  font: bold 15px/22px Georgia, "Times New Roman", serif;
+  text-align: center;
+  text-decoration: none;
+}
+#rotate {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  background: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+#rotate svg {
+  width: min(70vw, 300px);
+  height: auto;
+}
+#rotate p {
+  margin: 24px 16px 0;
+  text-align: center;
+  font-size: 22px;
+  color: #eef0f6;
+}
+@media (orientation: portrait) and (max-width: 900px) {
+  #rotate {
+    display: flex;
+  }
+}
+</style>
+</head>
+<body>
+<div id="menu">
+<h1 data-w="menu_top"></h1>
+<div class="cards">
+<a class="card" href="gold-keeper/index.html" tabindex="-1">
+<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><polygon points="65,19 95,19 110,45 95,71 65,71 50,45" fill="#ffc83c"/></svg></div></div>
+<div class="name" data-w="name_gk"></div>
+<div class="when" data-w="when_gk"></div>
+<p class="score" data-game="gold-keeper" data-kind="today"></p>
+<p class="score" data-game="gold-keeper" data-kind="best"></p>
+</a>
+<a class="card" href="frontline-swap/index.html" tabindex="-1">
+<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><rect x="28" y="32" width="72" height="34" fill="#3c82f0"/><rect x="108" y="22" width="20" height="44" fill="#ff8c32"/></svg></div></div>
+<div class="name" data-w="name_fs"></div>
+<div class="when" data-w="when_fs"></div>
+<p class="score" data-game="frontline-swap" data-kind="today"></p>
+<p class="score" data-game="frontline-swap" data-kind="best"></p>
+</a>
+</div>
+<p class="notice" lang="en">This game bundle isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+</div>
+<a class="info" href="licenses.html" data-w-label="licenses">i</a>
+<div id="rotate">
+<svg viewBox="0 0 300 160" aria-hidden="true" fill="none" stroke="#eef0f6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><rect x="20" y="20" width="62" height="120" rx="10"/><path d="M100 80 h52 m-16 -16 l16 16 l-16 16"/><rect x="170" y="49" width="120" height="62" rx="10"/></svg>
+<p data-w="rotate"></p>
+</div>
+<script type="application/json" id="page-data">
+{
+"page": "menu",
+"seeds": {
+"gold-keeper": 1207,
+"frontline-swap": 2026
+},
+"words": {
+"menu_title": "게임 고르기",
+"menu_top": "하나를 골라 누르세요",
+"name_gk": "금 지키기",
+"when_gk": "추적자가 오기 전에 눌러서 금을 맡겨요",
+"name_fs": "앞줄 교대",
+"when_fs": "큰 공격이 오면 눌러서 덩치를 앞으로",
+"today": "오늘의 1등",
+"best": "최고 기록",
+"none": "아직 없음",
+"rotate": "폰을 가로로 돌려",
+"licenses": "라이선스"
+}
+}
+</script>
+<script src="shared/menu_board.js"></script>
+</body>
+</html>

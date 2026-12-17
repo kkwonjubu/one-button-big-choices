@@ -1,0 +1,669 @@
+// Menu page and scoreboard page of the booth set: reads the boards of both games from local storage, shows them, and runs the staff page.
+(function () {
+  "use strict";
+
+  var NAME_KEY = "booth.v1.name";
+  var RESET_KEY = "booth.v1.reset";
+  var IDLE_MS = 20000;
+  var DOOR_MS = 3000;
+  var SURE_MS = 3000;
+  var FOLLOW_MS = 5000;
+  var BLINK_MS = 8000;
+  var U64_MAX = "18446744073709551615";
+
+  // The two boards, in the form the games write them.
+  var GAMES = [
+    { id: "gold-keeper", key: "gold-keeper.v1.board", header: "name\tscore\tseed\tms", unit: "gold", nameWord: "name_gk", metres: false },
+    { id: "frontline-swap", key: "frontline-swap.v1.board", header: "name\tmm\tseed\tms", unit: "mm", nameWord: "name_fs", metres: true }
+  ];
+
+  var data = JSON.parse(document.getElementById("page-data").textContent);
+  var words = data.words;
+
+  function word(key) {
+    return Object.prototype.hasOwnProperty.call(words, key) ? words[key] : "";
+  }
+
+  function fill(key, name, value) {
+    return word(key).split("{" + name + "}").join(value);
+  }
+
+  // ---- Storage: every call answers, even when storage is blocked.
+
+  // { ok: false } when storage cannot be read; value null when there is no such key.
+  function get(key) {
+    try {
+      var s = window.localStorage;
+      if (s == null) {
+        return { ok: false, value: null };
+      }
+      return { ok: true, value: s.getItem(key) };
+    } catch (e) {
+      return { ok: false, value: null };
+    }
+  }
+
+  function set(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (e) {
+      // Blocked or full: the read back tells.
+    }
+  }
+
+  function remove(key) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch (e) {
+      // Blocked: the read back tells.
+    }
+  }
+
+  // ---- Rows, read as the games read them.
+
+  // A whole number: digits only and within 64 bits; given back without leading zeros.
+  function whole(s) {
+    if (!/^[0-9]+$/.test(s)) {
+      return null;
+    }
+    var t = s.replace(/^0+(?=[0-9])/, "");
+    if (t.length > 20 || (t.length === 20 && t > U64_MAX)) {
+      return null;
+    }
+    return t;
+  }
+
+  // One line as a row, or null: four columns, a name that is not empty, three whole numbers.
+  // The header does not parse. `line` is the row as the games write it.
+  function parseLine(text) {
+    var cols = text.split("\t");
+    if (cols.length !== 4 || cols[0] === "") {
+      return null;
+    }
+    var value = whole(cols[1]);
+    var seed = whole(cols[2]);
+    var ms = whole(cols[3]);
+    if (value === null || seed === null || ms === null) {
+      return null;
+    }
+    return { name: cols[0], value: value, seed: seed, ms: ms, line: cols[0] + "\t" + value + "\t" + seed + "\t" + ms };
+  }
+
+  function parse(text) {
+    var rows = [];
+    if (text == null) {
+      return rows;
+    }
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var row = parseLine(lines[i]);
+      if (row !== null) {
+        rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  // Compares two whole numbers given as text.
+  function compareWhole(a, b) {
+    if (a.length !== b.length) {
+      return a.length - b.length;
+    }
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // Best first: value high to low; equal values keep the stored order.
+  function ranked(rows) {
+    var list = rows.map(function (row, i) {
+      return { row: row, i: i };
+    });
+    list.sort(function (a, b) {
+      return compareWhole(b.row.value, a.row.value) || a.i - b.i;
+    });
+    return list.map(function (x) {
+      return x.row;
+    });
+  }
+
+  // Whether the time of a row lies on the same calendar day as now, in the computer's own time.
+  function sameDay(ms, now) {
+    if (ms === "0") {
+      return false;
+    }
+    var d = new Date(Number(ms));
+    if (isNaN(d.getTime())) {
+      return false;
+    }
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  }
+
+  // All rows of a board in stored order; blocked storage gives no rows.
+  function rowsOf(game) {
+    var got = get(game.key);
+    return got.ok ? parse(got.value) : [];
+  }
+
+  // The ranked rows of the default seed, today's first and the best of all days.
+  function summary(game, rows, now) {
+    var seed = String(data.seeds[game.id]);
+    var list = ranked(rows.filter(function (row) {
+      return row.seed === seed;
+    }));
+    var today = null;
+    for (var i = 0; i < list.length; i++) {
+      if (sameDay(list[i].ms, now)) {
+        today = list[i];
+        break;
+      }
+    }
+    return { today: today, best: list.slice(0, 3) };
+  }
+
+  // The gold game: the whole number. The distance game: metres to the nearest tenth, as that game shows them.
+  function valueText(game, value) {
+    if (!game.metres) {
+      return value;
+    }
+    var tenths = Math.floor((Number(value) + 50) / 100);
+    return Math.floor(tenths / 10) + "." + (tenths % 10) + " m";
+  }
+
+  function pad(n) {
+    return (n < 10 ? "0" : "") + n;
+  }
+
+  // ---- Parts of both pages.
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) {
+      e.className = cls;
+    }
+    if (text != null) {
+      e.textContent = text;
+    }
+    return e;
+  }
+
+  function fillWords() {
+    var list = document.querySelectorAll("[data-w]");
+    for (var i = 0; i < list.length; i++) {
+      list[i].textContent = word(list[i].getAttribute("data-w"));
+    }
+    list = document.querySelectorAll("[data-w-label]");
+    for (var j = 0; j < list.length; j++) {
+      var w = word(list[j].getAttribute("data-w-label"));
+      list[j].setAttribute("aria-label", w);
+      list[j].setAttribute("title", w);
+    }
+  }
+
+  // A click that ends a press which opened the staff door does nothing.
+  var swallowClick = false;
+
+  // Holding the top left corner for 3 s, or Ctrl + Alt + A, opens the staff door.
+  function staffDoor(size, open) {
+    var timer = 0;
+    var id = null;
+    function stop() {
+      clearTimeout(timer);
+      id = null;
+    }
+    document.addEventListener("pointerdown", function (e) {
+      swallowClick = false;
+      stop();
+      if (e.isPrimary && e.clientX < size && e.clientY < size) {
+        id = e.pointerId;
+        timer = setTimeout(function () {
+          id = null;
+          swallowClick = true;
+          open();
+        }, DOOR_MS);
+      }
+    }, true);
+    function end(e) {
+      if (e.pointerId === id) {
+        stop();
+      }
+    }
+    document.addEventListener("pointerup", end, true);
+    document.addEventListener("pointercancel", end, true);
+    document.addEventListener("pointermove", function (e) {
+      if (e.pointerId === id && (e.clientX >= size || e.clientY >= size)) {
+        stop();
+      }
+    }, true);
+    document.addEventListener("click", function (e) {
+      if (swallowClick) {
+        swallowClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      if (e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyA") {
+        e.preventDefault();
+        if (!e.repeat) {
+          open();
+        }
+      }
+    }, true);
+  }
+
+  document.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+  });
+
+  // ---- Menu page.
+
+  function menu() {
+    var cards = Array.prototype.slice.call(document.querySelectorAll(".card"));
+    var picked = -1;
+    var leaving = false;
+    var idle = 0;
+
+    function scoreLine(game, kind, row) {
+      var line = document.querySelector(".score[data-game=\"" + game.id + "\"][data-kind=\"" + kind + "\"]");
+      if (line === null) {
+        return;
+      }
+      line.textContent = "";
+      line.appendChild(el("span", "label", word(kind)));
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(el("span", "who", row ? row.name : "-"));
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(el("span", "val", row ? valueText(game, row.value) : word("none")));
+    }
+
+    function scores() {
+      var now = new Date();
+      GAMES.forEach(function (game) {
+        var s = summary(game, rowsOf(game), now);
+        scoreLine(game, "today", s.today);
+        scoreLine(game, "best", s.best.length > 0 ? s.best[0] : null);
+      });
+    }
+
+    // 20 s without a tap, click or key removes the shared name; the page stays.
+    function input() {
+      clearTimeout(idle);
+      idle = setTimeout(function () {
+        remove(NAME_KEY);
+      }, IDLE_MS);
+    }
+
+    function pick(i) {
+      picked = i;
+      cards.forEach(function (card, k) {
+        card.classList.toggle("picked", k === i);
+      });
+    }
+
+    function open(i) {
+      if (leaving || i < 0 || i >= cards.length) {
+        return;
+      }
+      leaving = true;
+      window.location.assign(cards[i].getAttribute("href"));
+    }
+
+    cards.forEach(function (card, i) {
+      card.addEventListener("click", function (e) {
+        e.preventDefault();
+        open(i);
+      });
+    });
+
+    document.addEventListener("pointerdown", input, true);
+    document.addEventListener("keydown", function (e) {
+      input();
+      if (e.ctrlKey || e.altKey || e.metaKey) {
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "1") {
+        e.preventDefault();
+        pick(0);
+      } else if (e.key === "ArrowRight" || e.key === "2") {
+        e.preventDefault();
+        pick(1);
+      } else if (e.key === " " || e.key === "Spacebar" || e.key === "Enter") {
+        e.preventDefault();
+        if (!e.repeat) {
+          open(picked);
+        }
+      }
+    });
+
+    staffDoor(120, function () {
+      if (leaving) {
+        return;
+      }
+      leaving = true;
+      window.location.replace("board.html#admin");
+    });
+
+    window.addEventListener("storage", function (e) {
+      if (e.key === null || e.key === GAMES[0].key || e.key === GAMES[1].key) {
+        scores();
+      }
+    });
+    // Also when the page comes back from the browser's history.
+    window.addEventListener("pageshow", function () {
+      leaving = false;
+      swallowClick = false;
+      pick(-1);
+      scores();
+      input();
+    });
+
+    scores();
+    input();
+  }
+
+  // ---- The board page and its staff page.
+
+  function board() {
+    var last = null;
+    var blinks = {};
+    var shown = "";
+    var staffShown = "";
+    var staffOpen = false;
+    var fromMenu = window.location.hash === "#admin";
+    var layer = document.getElementById("staff");
+    var message = document.getElementById("message");
+    var armed = null;
+
+    function count(rows) {
+      var c = {};
+      rows.forEach(function (row) {
+        c[row.line] = (c[row.line] || 0) + 1;
+      });
+      return c;
+    }
+
+    function blinkOf(game, row, t) {
+      var start = blinks[game.id + "\n" + row.line];
+      return start !== undefined && t - start < BLINK_MS ? start : null;
+    }
+
+    function rowLine(game, cls, rank, row, t) {
+      var li = el("div", cls);
+      if (rank !== null) {
+        li.appendChild(el("span", "rank", String(rank)));
+      }
+      li.appendChild(el("span", "who", row ? row.name : "---"));
+      li.appendChild(el("span", "val", row ? valueText(game, row.value) : ""));
+      var start = row ? blinkOf(game, row, t) : null;
+      if (start !== null) {
+        li.classList.add("blink");
+        li.style.animationDelay = (start - t) + "ms";
+      }
+      return li;
+    }
+
+    function render(lists, t) {
+      var now = new Date(t);
+      GAMES.forEach(function (game, k) {
+        var half = document.querySelector(".half[data-game=\"" + game.id + "\"]");
+        var s = summary(game, lists[k], now);
+        var first = half.querySelector(".first");
+        first.textContent = "";
+        if (s.today) {
+          first.appendChild(rowLine(game, "top", null, s.today, t));
+        } else {
+          first.appendChild(el("div", "none", word("board_none")));
+        }
+        var best = half.querySelector(".best");
+        best.textContent = "";
+        for (var i = 0; i < 3; i++) {
+          best.appendChild(rowLine(game, "row", i + 1, s.best[i] || null, t));
+        }
+      });
+    }
+
+    // One look at both boards: new rows blink, and the page changes only when something did.
+    function look() {
+      var t = Date.now();
+      var lists = GAMES.map(rowsOf);
+      var seen = lists.map(count);
+      if (last !== null) {
+        GAMES.forEach(function (game, k) {
+          Object.keys(seen[k]).forEach(function (line) {
+            if (seen[k][line] > (last[k][line] || 0)) {
+              blinks[game.id + "\n" + line] = t;
+            }
+          });
+        });
+      }
+      last = seen;
+      Object.keys(blinks).forEach(function (key) {
+        if (t - blinks[key] >= BLINK_MS) {
+          delete blinks[key];
+        }
+      });
+      var sign = new Date(t).toDateString() + "\n" + JSON.stringify(blinks) + "\n" + JSON.stringify(lists);
+      if (sign !== shown) {
+        shown = sign;
+        render(lists, t);
+      }
+      if (staffOpen) {
+        var staffSign = JSON.stringify(lists);
+        if (staffSign !== staffShown) {
+          staffList(lists);
+        }
+      }
+    }
+
+    // ---- Staff page.
+
+    function say(text) {
+      message.textContent = text;
+    }
+
+    function disarm() {
+      if (armed !== null) {
+        clearTimeout(armed.timer);
+        armed.button.textContent = word(armed.plain);
+        armed.button.classList.remove("sure");
+        armed = null;
+      }
+    }
+
+    // The first press asks, the second on the same button within 3 s does it.
+    function twice(button, plain, sure, act) {
+      if (armed !== null && armed.button === button) {
+        disarm();
+        act();
+        return;
+      }
+      disarm();
+      button.textContent = word(sure);
+      button.classList.add("sure");
+      armed = { button: button, plain: plain, timer: setTimeout(disarm, SURE_MS) };
+    }
+
+    function button(cls, key, act) {
+      var b = el("button", cls, word(key));
+      b.type = "button";
+      b.addEventListener("click", act);
+      return b;
+    }
+
+    // Writes a board, gets it again and compares.
+    function write(game, text) {
+      set(game.key, text);
+      var back = get(game.key);
+      say(back.ok && back.value === text ? "" : word("store_fail"));
+      look();
+      staffList(GAMES.map(rowsOf));
+    }
+
+    // Takes away one row, found again by its full line in the stored list.
+    function removeRow(game, line) {
+      var got = get(game.key);
+      if (!got.ok) {
+        say(word("store_fail"));
+        return;
+      }
+      var out = game.header + "\n";
+      var gone = false;
+      parse(got.value).forEach(function (row) {
+        if (!gone && row.line === line) {
+          gone = true;
+        } else {
+          out += row.line + "\n";
+        }
+      });
+      if (!gone) {
+        staffList(GAMES.map(rowsOf));
+        return;
+      }
+      write(game, out);
+    }
+
+    function when(ms) {
+      if (ms === "0") {
+        return "-";
+      }
+      var d = new Date(Number(ms));
+      if (isNaN(d.getTime())) {
+        return "-";
+      }
+      return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    }
+
+    function staffList(lists) {
+      disarm();
+      staffShown = JSON.stringify(lists);
+      GAMES.forEach(function (game, k) {
+        var part = document.querySelector(".list[data-game=\"" + game.id + "\"]");
+        var rows = ranked(lists[k]);
+        part.textContent = "";
+        var head = el("div", "head");
+        head.appendChild(el("h2", null, word(game.nameWord)));
+        head.appendChild(el("span", "count", fill("rows", "count", String(rows.length))));
+        head.appendChild(button("all", "all", function (e) {
+          twice(e.currentTarget, "all", "all_sure", function () {
+            write(game, game.header + "\n");
+          });
+        }));
+        part.appendChild(head);
+        var body = el("div", "rows");
+        if (rows.length === 0) {
+          body.appendChild(el("p", "empty", word("no_rows")));
+        }
+        rows.forEach(function (row, i) {
+          var line = el("div", "line");
+          line.appendChild(el("span", "rank", String(i + 1)));
+          line.appendChild(el("span", "who", row.name));
+          line.appendChild(el("span", "val", valueText(game, row.value)));
+          line.appendChild(el("span", "when", when(row.ms)));
+          line.appendChild(button("del", "del", function (e) {
+            twice(e.currentTarget, "del", "del_sure", function () {
+              removeRow(game, row.line);
+            });
+          }));
+          body.appendChild(line);
+        });
+        part.appendChild(body);
+      });
+    }
+
+    function utc(ms) {
+      if (ms === "0") {
+        return "";
+      }
+      var d = new Date(Number(ms));
+      if (isNaN(d.getTime())) {
+        return "";
+      }
+      return d.toISOString().slice(0, 19) + "Z";
+    }
+
+    // The browser saves the rows of both games as a file; nothing goes over the network.
+    function save() {
+      disarm();
+      var now = new Date();
+      var out = "game\tname\tvalue\tunit\tutc_time\tms\tseed\n";
+      GAMES.forEach(function (game) {
+        ranked(rowsOf(game)).forEach(function (row) {
+          out += [game.id, row.name, row.value, game.unit, utc(row.ms), row.ms, row.seed].join("\t") + "\n";
+        });
+      });
+      var file = "scores_" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + "_" + pad(now.getHours()) + pad(now.getMinutes()) + ".tsv";
+      var url = URL.createObjectURL(new Blob([out], { type: "text/tab-separated-values" }));
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = file;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 10000);
+      say(fill("save_done", "file", file));
+    }
+
+    // Clears the shared name and gives the "next player" signal to the game windows.
+    function nextPlayer() {
+      disarm();
+      var old = get(RESET_KEY);
+      var stamp = Date.now();
+      if (old.ok && old.value === String(stamp)) {
+        stamp += 1;
+      }
+      remove(NAME_KEY);
+      set(RESET_KEY, String(stamp));
+      var name = get(NAME_KEY);
+      var reset = get(RESET_KEY);
+      say(name.ok && name.value === null && reset.ok && reset.value === String(stamp) ? word("next_done") : word("store_fail"));
+    }
+
+    function openStaff() {
+      if (staffOpen) {
+        return;
+      }
+      staffOpen = true;
+      say("");
+      layer.hidden = false;
+      staffList(GAMES.map(rowsOf));
+    }
+
+    function closeStaff() {
+      disarm();
+      if (fromMenu) {
+        window.location.replace("index.html");
+        return;
+      }
+      staffOpen = false;
+      layer.hidden = true;
+    }
+
+    document.getElementById("save").addEventListener("click", save);
+    document.getElementById("next").addEventListener("click", nextPlayer);
+    document.getElementById("close").addEventListener("click", closeStaff);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && staffOpen) {
+        e.preventDefault();
+        closeStaff();
+      }
+    });
+    staffDoor(90, openStaff);
+
+    window.addEventListener("storage", function () {
+      look();
+    });
+    setInterval(look, FOLLOW_MS);
+    look();
+    if (fromMenu) {
+      openStaff();
+    }
+  }
+
+  fillWords();
+  if (data.page === "menu") {
+    menu();
+  } else if (data.page === "board") {
+    board();
+  }
+})();

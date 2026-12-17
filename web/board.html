@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>기록판</title>
+<link rel="icon" href="data:,">
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #101218;
+  color: #eef0f6;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+[hidden] {
+  display: none !important;
+}
+#board {
+  position: fixed;
+  inset: 0;
+  display: flex;
+}
+.half {
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 3vw 3.4vw;
+  overflow: hidden;
+}
+.half + .half {
+  border-left: 2px solid #262a36;
+}
+.half h1 {
+  margin: 0 0 1.6vw;
+  font-size: 3.6vw;
+  font-weight: bold;
+  line-height: 1.15;
+}
+.today .label {
+  display: block;
+  font-size: 1.7vw;
+  color: #96a0b4;
+}
+.first {
+  min-height: 5.6vw;
+  margin: 0.6vw 0 0;
+}
+.first .top {
+  display: flex;
+  align-items: baseline;
+  gap: 2vw;
+  font-size: 3.2vw;
+  font-weight: bold;
+  line-height: 1.3;
+  color: #ffc83c;
+}
+.first .none {
+  font-size: 2vw;
+  line-height: 2.6;
+  color: #6c7180;
+}
+.half hr {
+  width: 100%;
+  margin: 2vw 0;
+  border: 0;
+  border-top: 2px solid #2c3140;
+}
+.half h2 {
+  margin: 0 0 1vw;
+  font-size: 1.7vw;
+  font-weight: bold;
+  color: #96a0b4;
+}
+.best .row {
+  display: flex;
+  align-items: baseline;
+  gap: 1.6vw;
+  padding: 0.3vw 0.6vw;
+  font-size: 2.4vw;
+  line-height: 1.4;
+}
+.rank {
+  flex: none;
+  width: 1.6em;
+  color: #96a0b4;
+}
+.who {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.val {
+  flex: none;
+  font-weight: bold;
+}
+.blink {
+  animation: blink 1s step-end 8;
+}
+@keyframes blink {
+  0% {
+    background: rgba(255, 200, 60, 0.28);
+    color: #ffc83c;
+  }
+  50% {
+    background: transparent;
+  }
+}
+#staff {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+  background: #101218;
+  font-size: 16px;
+}
+#staff .bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+#staff .bar h1 {
+  margin: 0 12px 0 0;
+  font-size: 22px;
+}
+#staff button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 2px solid #4a5064;
+  border-radius: 8px;
+  background: #1d2029;
+  color: #eef0f6;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+#staff button.sure {
+  border-color: #ff5a50;
+  background: #b42d28;
+}
+#message {
+  flex: none;
+  min-height: 1.4em;
+  margin: 10px 0;
+  color: #ffc83c;
+}
+#staff .lists {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 20px;
+}
+#staff .list {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#staff .head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 10px;
+  border-bottom: 2px solid #2c3140;
+}
+#staff .head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+#staff .count {
+  flex: 1 1 auto;
+  color: #96a0b4;
+}
+#staff .rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+#staff .line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #22262f;
+}
+#staff .line .val {
+  min-width: 5.5em;
+  text-align: right;
+}
+#staff .line .when {
+  flex: none;
+  min-width: 7.5em;
+  color: #96a0b4;
+}
+#staff .line button {
+  min-height: 40px;
+  font-size: 15px;
+}
+#staff .empty {
+  color: #6c7180;
+}
+</style>
+</head>
+<body>
+<div id="board">
+<section class="half" data-game="gold-keeper">
+<h1 data-w="name_gk"></h1>
+<div class="today"><span class="label" data-w="today"></span><div class="first"></div></div>
+<hr>
+<h2 data-w="board_best"></h2>
+<div class="best"></div>
+</section>
+<section class="half" data-game="frontline-swap">
+<h1 data-w="name_fs"></h1>
+<div class="today"><span class="label" data-w="today"></span><div class="first"></div></div>
+<hr>
+<h2 data-w="board_best"></h2>
+<div class="best"></div>
+</section>
+</div>
+<div id="staff" hidden>
+<div class="bar">
+<h1 data-w="staff"></h1>
+<button type="button" id="save" data-w="save"></button>
+<button type="button" id="next" data-w="next_player"></button>
+<button type="button" id="close" data-w="close"></button>
+</div>
+<p id="message"></p>
+<div class="lists">
+<div class="list" data-game="gold-keeper"></div>
+<div class="list" data-game="frontline-swap"></div>
+</div>
+</div>
+<script type="application/json" id="page-data">
+{
+"page": "board",
+"seeds": {
+"gold-keeper": 1207,
+"frontline-swap": 2026
+},
+"words": {
+"name_gk": "금 지키기",
+"name_fs": "앞줄 교대",
+"today": "오늘의 1등",
+"board_title": "기록판",
+"board_none": "오늘 기록 없음",
+"board_best": "BEST 3 (모든 날)",
+"staff": "관리자",
+"save": "TSV 내려받기",
+"next_player": "지금 사람 끝내기",
+"close": "나가기",
+"del": "지우기",
+"del_sure": "한 번 더 누르면 지움",
+"all": "이 게임 기록 다 지우기",
+"all_sure": "한 번 더 누르면 다 지움",
+"rows": "{count}줄",
+"no_rows": "기록 없음",
+"next_done": "이름을 지우고 게임 창을 고르기로 보냄",
+"save_done": "내려받음: {file}",
+"store_fail": "저장이 막혀 있어 바꾸지 못함"
+}
+}
+</script>
+<script src="shared/menu_board.js"></script>
+</body>
+</html>

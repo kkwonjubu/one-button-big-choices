@@ -22,6 +22,8 @@ On the two web pages, the GAMES button (or Esc) goes back to the menu page `../i
 
 Both pages show a loading cover with progress until the game is ready, and a help screen with a Reload button when a file or the game fails; their browser files (the new `shell.js`, the engine's `gl.js` and `audio.js`, `sound_wake.js`, `local_store.js` and `booth.js`) are one shared set in `web/shared/`, so serve the whole `web/` folder.
 
+The menu page `web/index.html` picks one of the two games and shows the best scores of each, and the scoreboard page `web/board.html` follows both boards on a second screen; its staff page, at `board.html#admin`, saves all rows as a file, deletes rows and ends the current player.
+
 ## Check it
 
 Run `cargo test --offline --locked` at the top of the repository. It runs the tests of the whole workspace: Gold Keeper, the glyph sheets and Frontline Swap.

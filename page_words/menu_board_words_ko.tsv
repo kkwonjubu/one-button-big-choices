@@ -1,0 +1,28 @@
+key	text
+menu_title	게임 고르기
+menu_top	하나를 골라 누르세요
+name_gk	금 지키기
+when_gk	추적자가 오기 전에 눌러서 금을 맡겨요
+name_fs	앞줄 교대
+when_fs	큰 공격이 오면 눌러서 덩치를 앞으로
+today	오늘의 1등
+best	최고 기록
+none	아직 없음
+rotate	폰을 가로로 돌려
+licenses	라이선스
+board_title	기록판
+board_none	오늘 기록 없음
+board_best	BEST 3 (모든 날)
+staff	관리자
+save	TSV 내려받기
+next_player	지금 사람 끝내기
+close	나가기
+del	지우기
+del_sure	한 번 더 누르면 지움
+all	이 게임 기록 다 지우기
+all_sure	한 번 더 누르면 다 지움
+rows	{count}줄
+no_rows	기록 없음
+next_done	이름을 지우고 게임 창을 고르기로 보냄
+save_done	내려받음: {file}
+store_fail	저장이 막혀 있어 바꾸지 못함
