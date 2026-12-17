@@ -445,7 +445,7 @@ fn check5_engine_loader_files_are_byte_same_and_listed() {
     let mut lines = table.lines();
     assert_eq!(lines.next(), Some("path\tsha256\tsource\tpath_in_crate\tlicense"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split('\t').collect()).collect();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/gold-keeper/")).count(), 2);
     for (file, krate, inner) in [("gl.js", "miniquad", "js/gl.js"), ("audio.js", "quad-snd", "js/audio.js")] {
         let version = locked(krate);
         let ours = repo("web/gold-keeper").join(file);

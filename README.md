@@ -12,11 +12,11 @@ Gold Keeper in a window, with English words (Space, a left click or a touch is t
 
 The same with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper --features korean`.
 
-Frontline Swap in a window (Space, a left click or a touch is the one button; a plain board of shapes and digits, no words or sound yet): `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap`.
+Frontline Swap in a window, with English words, pictures and sound (Space, a left click or a touch is the one button; after the first match a name keypad and the BEST 3 box, with the scores kept for the run only): `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap`.
 
 Frontline Swap with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap --features korean`.
 
-Play in the browser: serve the folder `web/gold-keeper/` with any static file server and open its `index.html` (Gold Keeper with Korean words; the scores stay in the browser, under the key `gold-keeper.v1.board`).
+Play in the browser: serve the folder `web/gold-keeper/` or `web/frontline-swap/` with any static file server and open its `index.html` (each game with Korean words; the scores stay in the browser, under the keys `gold-keeper.v1.board` and `frontline-swap.v1.board`). The `.wasm` of Frontline Swap is built as the Gold Keeper one below, with `-p frontline_swap --bin frontline_swap --features korean`, and copied to `web/frontline-swap/frontline_swap.wasm`.
 
 ## Check it
 

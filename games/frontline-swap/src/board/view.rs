@@ -291,20 +291,59 @@ pub struct Loaded {
     pub problems: Vec<String>,
 }
 
-fn read_png(path: &Path) -> Result<Image, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", file_name(path)))?;
-    Image::from_file_with_format(&bytes, Some(ImageFormat::Png)).map_err(|e| format!("{}: {e:?}", file_name(path)))
+/// The names of every file of sections 2 and 3 (as under the art folder of `materials/`).
+pub fn art_files() -> Vec<String> {
+    let mut out = Vec::new();
+    for clip in Clip::ALL {
+        out.push(format!("{}.png", clip.stem()));
+        out.push(format!("{}.txt", clip.stem()));
+    }
+    out.extend(Layer::ALL.iter().map(|l| l.file().to_string()));
+    out
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+/// The font of the game, under `materials/`.
+pub const FONT_FILE: &str = "font/c9_ko_subset.otf";
+/// The folder of the pictures under `materials/`.
+pub const ART_FOLDER: &str = "frontline-swap/art";
+/// The license texts that go next to the files they cover: (path under `assets/` of the web
+/// page, path under `materials/`).
+pub const LICENSE_FILES: [(&str, &str); 3] = [
+    ("font/LICENSE_OFL_noto_sans_cjk.txt", "licenses/LICENSE_OFL_noto_sans_cjk.txt"),
+    ("sound/LICENSE_kenney_rpg.txt", "licenses/LICENSE_kenney_rpg.txt"),
+    ("sound/LICENSE_kenney_impact.txt", "licenses/LICENSE_kenney_impact.txt"),
+];
+
+/// Every file of `web/frontline-swap/assets/` (G10b section 1): (path under `assets/`, path
+/// under `materials/`). The font, the pictures, the sounds and the license texts.
+pub fn web_assets() -> Vec<(String, String)> {
+    let mut out = vec![(FONT_FILE.to_string(), FONT_FILE.to_string())];
+    for name in art_files() {
+        let p = format!("{ART_FOLDER}/{name}");
+        out.push((p.clone(), p));
+    }
+    for name in crate::board::sound::FILES {
+        let p = format!("sound/{name}");
+        out.push((p.clone(), p));
+    }
+    out.extend(LICENSE_FILES.iter().map(|(a, m)| (a.to_string(), m.to_string())));
+    out
 }
 
-fn load_clip(dir: &Path, clip: Clip) -> Result<(ClipData, Image), String> {
-    let sheet = read_png(&dir.join(format!("{}.png", clip.stem())))?;
-    let txt = dir.join(format!("{}.txt", clip.stem()));
-    let text = std::fs::read_to_string(&txt).map_err(|e| format!("{}: {e}", file_name(&txt)))?;
-    let data = ClipData::parse(&text).map_err(|e| format!("{}: {e}", file_name(&txt)))?;
+/// Gives the bytes of a file of the art folder by its name; the error is the reason.
+type Get<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
+
+fn read_png(get: &mut Get, name: &str) -> Result<Image, String> {
+    let bytes = get(name).map_err(|e| format!("{name}: {e}"))?;
+    Image::from_file_with_format(&bytes, Some(ImageFormat::Png)).map_err(|e| format!("{name}: {e:?}"))
+}
+
+fn load_clip(get: &mut Get, clip: Clip) -> Result<(ClipData, Image), String> {
+    let sheet = read_png(get, &format!("{}.png", clip.stem()))?;
+    let txt = format!("{}.txt", clip.stem());
+    let bytes = get(&txt).map_err(|e| format!("{txt}: {e}"))?;
+    let text = String::from_utf8(bytes).map_err(|e| format!("{txt}: {e}"))?;
+    let data = ClipData::parse(&text).map_err(|e| format!("{txt}: {e}"))?;
     data.fits(u32::from(sheet.width), u32::from(sheet.height)).map_err(|e| format!("{}: {e}", clip.stem()))?;
     Ok((data, sheet))
 }
@@ -312,11 +351,16 @@ fn load_clip(dir: &Path, clip: Clip) -> Result<(ClipData, Image), String> {
 /// Reads and decodes every file of section 2 and 3 from `dir`. A file that cannot be loaded
 /// is noted; the game goes on as section 1 says.
 pub fn load_art(dir: &Path) -> Loaded {
+    load_art_with(&mut |name: &str| std::fs::read(dir.join(name)).map_err(|e| e.to_string()))
+}
+
+/// The same with the bytes of each file given by `get` (the web page fetches them first).
+pub fn load_art_with(get: &mut Get) -> Loaded {
     let mut problems = Vec::new();
     let mut clips = Vec::new();
     let mut clip_images = Vec::new();
     for clip in Clip::ALL {
-        match load_clip(dir, clip) {
+        match load_clip(get, clip) {
             Ok((data, image)) => {
                 clips.push(data);
                 clip_images.push(image);
@@ -329,7 +373,7 @@ pub fn load_art(dir: &Path) -> Loaded {
         clip_images.clear();
     }
     let mut layers = [None; 4];
-    let layer_images: [Option<Image>; 4] = std::array::from_fn(|i| match read_png(&dir.join(Layer::ALL[i].file())) {
+    let layer_images: [Option<Image>; 4] = std::array::from_fn(|i| match read_png(get, Layer::ALL[i].file()) {
         Ok(image) if image.width > 0 && image.height > 0 => {
             layers[i] = Some((u32::from(image.width), u32::from(image.height)));
             Some(image)

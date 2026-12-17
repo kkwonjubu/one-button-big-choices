@@ -377,8 +377,8 @@ pub fn word_step(key: &str, size: f64, text: &str) -> u16 {
     best
 }
 
-/// The sizes at which the game draws a key in a set (G10a sections 2 and 4 to 6). Keys of G10b
-/// and G11, and the window title, are not drawn in this step.
+/// The sizes at which the game draws a key in a set (G10a sections 2 and 4 to 6, G10b sections
+/// 3 to 6). Keys of G11 and the window title are not drawn in this step.
 pub fn sizes(key: &str, lang: Lang) -> &'static [f64] {
     let korean = lang == Lang::Korean;
     match key {
@@ -403,13 +403,37 @@ pub fn sizes(key: &str, lang: Lang) -> &'static [f64] {
         "res_distance" => &[135.0],
         "fall_crossing" | "fall_other" | "fall_nobody" | "fall_none" | "next_crossing" | "next_other" | "next_nobody" | "next_none" => &[24.0],
         "res_counts" => &[20.0],
-        "res_again" => &[28.0],
+        "res_again" | "res_enter_name" => &[28.0],
+        "name_title" => &[44.0],
+        "name_sub" | "name_sub_run" => &[20.0],
+        "name_empty" | "name_next" => &[24.0],
+        "key_del" | "key_ok" => &[34.0],
+        "name_line" => &[30.0],
+        "board_title" | "board_mine" => &[22.0],
+        "board_seed" => &[16.0],
+        // Drawn from the step of 40 px at any window width (`upright::ROTATE_STEP_SIZE`).
+        "rotate" => &[40.0],
         _ => &[],
     }
 }
 
+/// The letters and digits of a name, and the name of a match without one.
+pub const NAME_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+
+/// Texts of G10b that are not words of the files: (the key they are drawn under, size, the
+/// characters they can show). The name and the keys of the keypad, and the three columns of
+/// the rows of the BEST 3 box.
+pub const PAGE_TEXTS: [(&str, f64, &str); 5] = [
+    ("name", 64.0, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"),
+    ("key_char", 34.0, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+    ("board_rank", 26.0, "123"),
+    ("board_name", 26.0, NAME_CHARS),
+    ("board_distance", 26.0, "0123456789. m"),
+];
+
 /// The texts a key can show in a set, for the plan: `{unit}` and `{other}` with each unit name,
-/// every other placeholder with all digits, the point and the minus.
+/// `{name}` with every letter and digit of a name and the minus, every other placeholder with
+/// all digits, the point and the minus.
 pub fn sample_texts(words: &Words, key: &str) -> Vec<String> {
     let raw = words.raw(key);
     let digits = Value::Text("0123456789.-");
@@ -422,6 +446,7 @@ pub fn sample_texts(words: &Words, key: &str) -> Vec<String> {
             .map(|n| match n.as_str() {
                 "unit" => ("unit", Value::Text(name)),
                 "other" => ("other", Value::Text(other)),
+                "name" => ("name", Value::Text(NAME_CHARS)),
                 _ => (n.as_str(), digits),
             })
             .collect();
@@ -461,6 +486,9 @@ pub fn word_plan() -> Vec<(u16, Vec<char>)> {
             }
         }
     }
+    for (key, size, chars) in PAGE_TEXTS {
+        add(word_step(key, size, chars), chars);
+    }
     plan.sort_by_key(|(s, _)| *s);
     for (_, chars) in &mut plan {
         chars.sort_unstable();
@@ -470,7 +498,12 @@ pub fn word_plan() -> Vec<(u16, Vec<char>)> {
 
 /// The glyph layout of the one plan, built without a window.
 pub fn word_glyph_sheets() -> glyph_sheet::Sheets {
-    glyph_sheet::build(super::FONT_BYTES, &word_plan()).unwrap_or_else(|e| panic!("glyph sheets: {e}"))
+    word_glyph_sheets_of(super::FONT_BYTES)
+}
+
+/// The same from the bytes of the font (the web page loads the font as a file).
+pub fn word_glyph_sheets_of(font: &[u8]) -> glyph_sheet::Sheets {
+    glyph_sheet::build(font, &word_plan()).unwrap_or_else(|e| panic!("glyph sheets: {e}"))
 }
 
 /// One line of words on the screen, drawn from `step` and scaled to `size`.

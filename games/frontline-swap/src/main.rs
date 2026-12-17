@@ -1,26 +1,29 @@
-//! Frontline Swap in a window, with the default seed (docs/spec/G8_frontline_swap_match_input.md,
-//! docs/spec/G9_frontline_swap_view.md and docs/spec/G10a_frontline_swap_words_sound.md). Space,
-//! a left click or a touch anywhere is the one button. Before the first match the Ready screen
-//! shows the preview. The board is drawn with the imported pictures and the words of this build:
-//! English by default, Korean with `--features korean`. When a picture or a sound cannot be
-//! loaded the game goes on without it.
+//! Frontline Swap in a window or in the browser, with the default seed
+//! (docs/spec/G8_frontline_swap_match_input.md, docs/spec/G9_frontline_swap_view.md,
+//! docs/spec/G10a_frontline_swap_words_sound.md and docs/spec/G10b_frontline_swap_web_board.md).
+//! Space, a left click or a touch anywhere is the one button; the name keypad also takes letter
+//! and digit keys by their place, Backspace and Enter. Before the first match the Ready screen
+//! shows the preview. English words by default, Korean with `--features korean`. When a
+//! picture or a sound cannot be loaded the game goes on without it. In the window the scores
+//! stay in memory for the run and the files are read from `materials/`; the web build keeps the
+//! scores in the page's local storage and loads its files from `assets/`.
 
-use std::path::PathBuf;
-
-use frontline_swap::board::screen::{loading_label, screen, Talk};
+use frontline_swap::board::screen::{loading_label, page_screen, Talk};
 use frontline_swap::board::sound::{sounds, Player, FILES};
-use frontline_swap::board::view::{art_dir, load_art, Clip, Look};
+use frontline_swap::board::upright::upright_screen;
+use frontline_swap::board::view::{Clip, Loaded, Look};
 use frontline_swap::board::words::Words;
 use frontline_swap::board::{SCREEN_H, SCREEN_W};
-use frontline_swap::control::{Buttons, Control};
-use frontline_swap::window::{draw_alone, draw_pictures, exit_on_panic, ArtTextures, Digits, InputEvents};
+use frontline_swap::control::{Buttons, Page, PageInput};
+use frontline_swap::window::{draw_alone, draw_pictures, draw_upright, ArtTextures, Digits, InputEvents};
 use frontline_swap::{Match, DEFAULT_SEED};
 use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 
 fn conf() -> Conf {
     // Before the window opens: a panic ends the program with exit code 1, never an abort.
-    exit_on_panic();
+    #[cfg(not(target_arch = "wasm32"))]
+    frontline_swap::window::exit_on_panic();
     Conf {
         window_title: Words::active().text("title", &[]),
         window_width: SCREEN_W as i32,
@@ -31,32 +34,68 @@ fn conf() -> Conf {
     }
 }
 
-/// The imported sounds of G1.
-fn sound_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../materials/sound")
+/// The digits and letters, the pictures and the bytes of the sounds, read from `materials/`.
+#[cfg(not(target_arch = "wasm32"))]
+async fn load(words: &Words) -> (Digits, Loaded, Vec<Option<Vec<u8>>>) {
+    use frontline_swap::board::view::{art_dir, load_art};
+    let mut digits = Digits::load();
+    draw_alone(&loading_label(words, digits.sheets().layout()), &mut digits);
+    next_frame().await;
+    let sound_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../materials/sound");
+    let sounds = FILES.iter().map(|f| std::fs::read(sound_dir.join(f)).ok()).collect();
+    (digits, load_art(&art_dir()), sounds)
+}
+
+/// The same from the files under `assets/` of the page: the font first (it draws the loading
+/// words), then the pictures and the sounds.
+#[cfg(target_arch = "wasm32")]
+async fn load(words: &Words) -> (Digits, Loaded, Vec<Option<Vec<u8>>>) {
+    use frontline_swap::board::view::{art_files, load_art_with, ART_FOLDER, FONT_FILE};
+    let font = macroquad::file::load_file(&format!("assets/{FONT_FILE}")).await.expect("assets/font loads");
+    let mut digits = Digits::load_from(&font);
+    drop(font);
+    draw_alone(&loading_label(words, digits.sheets().layout()), &mut digits);
+    next_frame().await;
+    let mut files = std::collections::BTreeMap::new();
+    for name in art_files() {
+        let got = macroquad::file::load_file(&format!("assets/{ART_FOLDER}/{name}")).await.map_err(|e| e.to_string());
+        files.insert(name, got);
+    }
+    let loaded = load_art_with(&mut |name: &str| files.get(name).cloned().unwrap_or_else(|| Err("not asked for".to_string())));
+    let mut sounds = Vec::new();
+    for f in FILES {
+        sounds.push(macroquad::file::load_file(&format!("assets/sound/{f}")).await.ok());
+    }
+    (digits, loaded, sounds)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn now_ms() -> u64 {
+    frontline_swap::board::scores::browser::now_ms()
 }
 
 #[macroquad::main(conf)]
 async fn main() {
     let words = Words::active();
-    // All digits and letters are baked once while loading, before anything is drawn.
-    let mut digits = Digits::load();
-    draw_alone(&loading_label(&words, digits.sheets().layout()), &mut digits);
-    next_frame().await;
-
-    // The pictures are read and sent to the graphics card once; so are the sounds. A file that
+    // All digits and letters are baked once while loading, before anything is drawn. The
+    // pictures are read and sent to the graphics card once; so are the sounds. A file that
     // does not load is left out.
-    let loaded = load_art(&art_dir());
+    let (mut digits, loaded, sound_bytes) = load(&words).await;
     for problem in &loaded.problems {
         eprintln!("not loaded: {problem}");
     }
     let art = ArtTextures::upload(&loaded);
     drop(loaded);
     let mut sound_files: Vec<Option<Sound>> = Vec::new();
-    for file in FILES {
-        let sound = match std::fs::read(sound_dir().join(file)) {
-            Ok(bytes) => load_sound_from_bytes(&bytes).await.ok(),
-            Err(_) => None,
+    for (file, bytes) in FILES.iter().zip(sound_bytes) {
+        let sound = match bytes {
+            Some(b) => load_sound_from_bytes(&b).await.ok(),
+            None => None,
         };
         if sound.is_none() {
             eprintln!("not loaded: sound {file}");
@@ -65,29 +104,42 @@ async fn main() {
     }
     let run = art.art.clip(Clip::HunterRun).cloned();
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let store = frontline_swap::board::scores::MapStore::new();
+    #[cfg(target_arch = "wasm32")]
+    let store = frontline_swap::board::scores::browser::WebStore;
+    let mut page = Page::new(DEFAULT_SEED, store);
     let mut input = InputEvents::new();
     let mut buttons = Buttons::new();
-    let mut control = Control::new(DEFAULT_SEED);
     let mut look = Look::new();
     let mut talk = Talk::new();
     let mut player = Player::new();
     loop {
-        let presses = buttons.frame(&input.take());
-        let seconds = f64::from(get_frame_time());
-        let (before, replays) = (control.real().clone(), control.replays());
-        control.frame(seconds, &presses);
-        look.frame(seconds, &control);
-        talk.frame(&look, &control);
-        // A new match made ready in this frame starts from its own Ready state.
-        let before = if control.replays() != replays { Match::new(control.seed()) } else { before };
-        let cues = sounds(&before, control.real(), run.as_ref());
-        for (file, volume) in player.due(look.tick(), &cues) {
-            if let Some(Some(s)) = sound_files.get(file.index()) {
-                play_sound(s, PlaySoundParams { looped: false, volume: volume as f32 });
+        let (w, h) = (f64::from(screen_width()), f64::from(screen_height()));
+        let events = input.take_page(w, h);
+        // The one button sees every event, so a key held while upright is not a new press later.
+        let presses = buttons.frame(&events.raw);
+        let frame_input = PageInput { presses, taps: events.taps, keys: events.keys, enter: events.enter };
+        let (before, replays) = (page.control().real().clone(), page.control().replays());
+        if let Some((seconds, _)) = page.frame(f64::from(get_frame_time()), w, h, &frame_input, now_ms()) {
+            let c = page.control();
+            look.frame(seconds, c);
+            talk.frame(&look, c);
+            // A new match made ready in this frame starts from its own Ready state.
+            let before = if c.replays() != replays { Match::new(c.seed()) } else { before };
+            let cues = sounds(&before, c.real(), run.as_ref());
+            for (file, volume) in player.due(look.tick(), &cues) {
+                if let Some(Some(s)) = sound_files.get(file.index()) {
+                    play_sound(s, PlaySoundParams { looped: false, volume: volume as f32 });
+                }
             }
         }
-        let pictures = screen(&control, &look, &talk, &art.art, digits.sheets().layout(), &words);
-        draw_pictures(&pictures, &art, &mut digits);
+        if page.upright() {
+            draw_upright(&upright_screen(w, h, &words), &mut digits);
+        } else {
+            let (pictures, _) = page_screen(&page, &look, &talk, &art.art, digits.sheets().layout(), &words);
+            draw_pictures(&pictures, &art, &mut digits);
+        }
         next_frame().await;
     }
 }

@@ -1,10 +1,12 @@
-//! Picture check of the board with its pictures and words (docs/spec/G10a_frontline_swap_words_sound.md,
-//! checks 3 and 9; before it G9 check 8 and G8 check 10). Runs to its end without a hand on it:
-//! one window without sound opens for a short time, draws every word of both word sets at every
-//! size the game uses for it, checks the direction of the screen, draws the scenes of
-//! `board::screen::word_scenes` in the words of this build (English by default, Korean with
-//! `--features korean`), writes one PNG per scene and `summary.txt` into the folder given as
-//! the first argument (outside the repository), and closes by itself. It plays no sound.
+//! Picture check of the board with its pictures and words (docs/spec/G10b_frontline_swap_web_board.md
+//! check 9; before it G10a checks 3 and 9, G9 check 8 and G8 check 10). Runs to its end without
+//! a hand on it: one window without sound opens for a short time, draws every word of both word
+//! sets at every size the game uses for it, checks the direction of the screen, draws the
+//! scenes of `board::screen::word_scenes` and `board::screen::page_scenes` (the keypad, the
+//! name line and the BEST 3 box, with scores kept in memory, never a browser's) in the words of
+//! this build (English by default, Korean with `--features korean`), writes one PNG per scene
+//! and `summary.txt` into the folder given as the first argument (outside the repository), and
+//! closes by itself. It plays no sound.
 //!
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
 //!
@@ -17,13 +19,27 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use frontline_swap::board::screen::{labels, screen, touching_result_lines, word_scenes};
-use frontline_swap::board::view::{art_dir, load_art, outside_pictures};
-use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS};
+use frontline_swap::board::scores::{part_problems, Part};
+use frontline_swap::board::screen::{labels, page_scenes, page_screen, screen, touching_result_lines, word_scenes, Talk};
+use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Look, Pictures};
+use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS, PAGE_TEXTS};
 use frontline_swap::board::{SCREEN_H, SCREEN_W};
+use frontline_swap::control::Control;
 use frontline_swap::window::{draw_pictures, exit_on_panic, virtual_camera, ArtTextures, Digits};
 use frontline_swap::{Phase, Unit, DEFAULT_SEED};
 use macroquad::prelude::*;
+
+/// One scene with what it shows: the pictures, the parts of the overlap check (G10b scenes),
+/// and a note on the page for the summary.
+struct Scene {
+    name: String,
+    control: Control,
+    look: Look,
+    talk: Talk,
+    pictures: Pictures,
+    parts: Vec<Part>,
+    page: String,
+}
 
 /// The program gives up and closes after this many seconds.
 const TIME_LIMIT: f64 = 50.0;
@@ -429,10 +445,15 @@ async fn main() {
             }
         }
     }
+    // And the texts of G10b that are not words of the files (name, keys, rows of the box).
+    for (key, size, chars) in PAGE_TEXTS {
+        digits.draw_label(&Label::left(key, chars.to_string(), size, 0.0, 100.0, [255, 255, 255, 255]));
+        drawn += 1;
+    }
     next_frame().await;
     writeln!(
         summary,
-        "words drawn after loading: {drawn} lines of both word sets at every size the game uses; glyphs asked for outside the plan: {}; words of this build: {:?}",
+        "words drawn after loading: {drawn} lines of both word sets at every size the game uses, and the name, key and row texts; glyphs asked for outside the plan: {}; words of this build: {:?}",
         digits.misses(),
         words.lang
     )
@@ -462,31 +483,62 @@ async fn main() {
     drop(loaded);
     art_texture_lines(&art, "after loading", &mut summary);
 
-    // The scenes and the check that every panel, column, number, name tag and text lies inside,
-    // and that no two lines of a result screen touch.
-    let scenes = word_scenes(DEFAULT_SEED);
+    // The scenes of G10a and of G10b (the keypad, the name line and the BEST 3 box, from pages
+    // whose scores are kept in memory), and the checks that every panel, column, number, name
+    // tag and text lies inside, that no two lines of a result screen touch and that no two
+    // parts of the keypad, the name line or the BEST 3 box overlap.
     let layout = digits.sheets().layout().clone();
-    let boards: Vec<_> = scenes.iter().map(|s| screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words)).collect();
+    let mut scenes: Vec<Scene> = word_scenes(DEFAULT_SEED)
+        .into_iter()
+        .map(|s| {
+            let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
+            Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() }
+        })
+        .collect();
+    for s in page_scenes(DEFAULT_SEED) {
+        let (pictures, parts) = page_screen(&s.page, &s.look, &s.talk, &art.art, &layout, &words);
+        let page = format!(
+            " name={:?} keypad={:?} keypad_name={:?} mine={:?} place={:?} rows={} parts={}",
+            s.page.name(),
+            s.page.keypad_from(),
+            s.page.keypad().map(|k| k.name().to_string()),
+            s.page.mine().map(|r| r.line()),
+            s.page.mine().and_then(|r| s.page.board().place(r)),
+            s.page.board().rows().len(),
+            parts.len()
+        );
+        scenes.push(Scene { name: s.name, control: s.page.control().clone(), look: s.look, talk: s.talk, pictures, parts, page });
+    }
     let mut all_inside = true;
     let mut none_touch = true;
-    for (s, p) in scenes.iter().zip(&boards) {
-        for (what, b) in outside_pictures(&layout, p) {
+    let mut none_overlap = true;
+    for s in &scenes {
+        for (what, b) in outside_pictures(&layout, &s.pictures) {
             all_inside = false;
             writeln!(summary, "OUTSIDE 960x540: {} {what:?} {b:?}", s.name).unwrap();
         }
-        let touching = touching_result_lines(&layout, p);
+        let touching = touching_result_lines(&layout, &s.pictures);
         if !touching.is_empty() {
             none_touch = false;
             writeln!(summary, "RESULT LINES TOUCH: {} {touching:?}", s.name).unwrap();
         }
+        for problem in part_problems(&s.parts) {
+            none_overlap = false;
+            writeln!(summary, "OVERLAP: {} {problem}", s.name).unwrap();
+        }
     }
     writeln!(summary, "panels, columns, numbers, name tags and texts inside 960x540 in every scene: {all_inside}").unwrap();
     writeln!(summary, "no two lines of a result screen touch: {none_touch}").unwrap();
-    // Something of these outside the screen, or two result lines that touch, end the program
-    // with exit code 1, as the direction check does, without a summary.
-    if !all_inside || !none_touch {
+    writeln!(
+        summary,
+        "no two parts of the keypad, the name line or the BEST 3 box overlap (with the result lines and the words of the start band), and the words of each key and band lie inside it: {none_overlap}"
+    )
+    .unwrap();
+    // Something of these outside the screen, two result lines that touch, or two parts that
+    // overlap end the program with exit code 1, as the direction check does, without a summary.
+    if !all_inside || !none_touch || !none_overlap {
         eprint!("{summary}");
-        eprintln!("a column, number, name tag, panel or text lies outside 960x540, or two result lines touch");
+        eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, or two parts overlap");
         std::process::exit(1);
     }
 
@@ -499,8 +551,8 @@ async fn main() {
     let mut empty = 0;
     let mut lowest_written = 255u8;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
-        let (scene, pictures) = (&scenes[next], &boards[next]);
-        let (name, c, look, talk) = (&scene.name, &scene.control, &scene.look, &scene.talk);
+        let scene = &scenes[next];
+        let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
         draw_pictures(pictures, &art, &mut digits);
         // A few frames first, so the window is on screen before the first capture.
         if warm < 20 {
@@ -529,7 +581,7 @@ async fn main() {
             };
             writeln!(
                 summary,
-                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} tick={} struck_ago={:?}:{:?} blocked_ago={:?}:{:?} hits={} pops={} wasted_ago={:?} over={} words={} items={} plain={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}",
+                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} tick={} struck_ago={:?}:{:?} blocked_ago={:?}:{:?} hits={} pops={} wasted_ago={:?} over={} words={} items={} plain={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}{}",
                 if preview { "preview" } else { "real" },
                 m.phase(),
                 m.clock(),
@@ -554,7 +606,8 @@ async fn main() {
                 pictures.plain,
                 img.width,
                 img.height,
-                if colours > 1 { "non-empty" } else { "EMPTY" }
+                if colours > 1 { "non-empty" } else { "EMPTY" },
+                scene.page
             )
             .unwrap();
             next += 1;
@@ -587,7 +640,7 @@ async fn main() {
     art_texture_lines(&art, "after the last scene", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
     // A failure ends with exit code 1 and no summary file.
-    if next < scenes.len() || empty > 0 || digits.misses() > 0 || boards.iter().any(|p| p.plain) || !sheets_same {
+    if next < scenes.len() || empty > 0 || digits.misses() > 0 || scenes.iter().any(|s| s.pictures.plain) || !sheets_same {
         eprint!("{summary}");
         eprintln!("pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}", scenes.len(), digits.misses());
         std::process::exit(1);

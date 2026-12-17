@@ -7,8 +7,10 @@ use glyph_sheet::GpuSheets;
 use macroquad::miniquad::{self, KeyCode, KeyMods, MouseButton, TouchPhase};
 use macroquad::prelude::*;
 
+use crate::board::keypad::{KeyIn, Physical};
+use crate::board::upright::{UprightScreen, UprightShape};
 use crate::board::view::{Clip, Draw, Layer, Loaded, Pictures, Sprite};
-use crate::board::words::{word_glyph_sheets, Label};
+use crate::board::words::{word_glyph_sheets, word_glyph_sheets_of, Label};
 use crate::board::{text_quads, Board, Rgba, Shape, SCREEN_H, SCREEN_W};
 use crate::control::RawInput;
 
@@ -62,10 +64,44 @@ pub fn exit_on_panic() {
 
 /// What the window saw since the last frame, from the engine's events in their order: Space,
 /// the left mouse button and touches. The engine also sends a mouse press for a touch; the
-/// one button (`control::Buttons`) makes that one press.
+/// one button (`control::Buttons`) makes that one press. For the page (G10b) also where
+/// clicks and new touches landed, the physical keys of the keypad and Enter.
 pub struct InputEvents {
     subscriber: usize,
     seen: Vec<RawInput>,
+    clicks: Vec<(f64, f64)>,
+    touches: Vec<(f64, f64)>,
+    keys: Vec<KeyIn>,
+    enter: bool,
+}
+
+/// The page input of a frame besides the raw events: taps on the virtual screen, the keys of
+/// the keypad in their order, and whether Enter went down.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageEvents {
+    pub raw: Vec<RawInput>,
+    pub taps: Vec<(f64, f64)>,
+    pub keys: Vec<KeyIn>,
+    pub enter: bool,
+}
+
+/// A physical key by its place on the keyboard, for the keypad.
+pub fn physical(keycode: KeyCode) -> Option<Physical> {
+    use KeyCode::*;
+    let letters = [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z];
+    let digits = [Key0, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9];
+    let pad = [Kp0, Kp1, Kp2, Kp3, Kp4, Kp5, Kp6, Kp7, Kp8, Kp9];
+    if let Some(i) = letters.iter().position(|k| *k == keycode) {
+        return Some(Physical::Char((b'A' + i as u8) as char));
+    }
+    if let Some(i) = digits.iter().position(|k| *k == keycode).or_else(|| pad.iter().position(|k| *k == keycode)) {
+        return Some(Physical::Char((b'0' + i as u8) as char));
+    }
+    match keycode {
+        Backspace => Some(Physical::Backspace),
+        Space | Enter | KpEnter => Some(Physical::Accept),
+        _ => None,
+    }
 }
 
 impl InputEvents {
@@ -73,14 +109,33 @@ impl InputEvents {
         InputEvents {
             subscriber: macroquad::input::utils::register_input_subscriber(),
             seen: Vec::new(),
+            clicks: Vec::new(),
+            touches: Vec::new(),
+            keys: Vec::new(),
+            enter: false,
         }
     }
 
     /// The events since the last call.
     pub fn take(&mut self) -> Vec<RawInput> {
+        self.take_page(1.0, 1.0).raw
+    }
+
+    /// The events since the last call with the page input; taps are put on the virtual screen
+    /// of a window of `width` x `height`. A touch also makes a mouse press, so the taps of a
+    /// frame come from its new touches when there are any and from its clicks otherwise.
+    pub fn take_page(&mut self, width: f64, height: f64) -> PageEvents {
         let subscriber = self.subscriber;
         macroquad::input::utils::repeat_all_miniquad_input(self, subscriber);
-        std::mem::take(&mut self.seen)
+        let points = if self.touches.is_empty() { std::mem::take(&mut self.clicks) } else { std::mem::take(&mut self.touches) };
+        self.clicks.clear();
+        self.touches.clear();
+        PageEvents {
+            raw: std::mem::take(&mut self.seen),
+            taps: points.into_iter().map(|(x, y)| to_virtual(x, y, width, height)).collect(),
+            keys: std::mem::take(&mut self.keys),
+            enter: std::mem::take(&mut self.enter),
+        }
     }
 }
 
@@ -95,9 +150,18 @@ impl miniquad::EventHandler for InputEvents {
 
     fn draw(&mut self) {}
 
-    fn key_down_event(&mut self, keycode: KeyCode, _mods: KeyMods, repeat: bool) {
+    fn key_down_event(&mut self, keycode: KeyCode, mods: KeyMods, repeat: bool) {
         if keycode == KeyCode::Space {
             self.seen.push(RawInput::SpaceDown { repeat });
+        }
+        if repeat {
+            return;
+        }
+        if matches!(keycode, KeyCode::Enter | KeyCode::KpEnter) {
+            self.enter = true;
+        }
+        if let Some(key) = physical(keycode) {
+            self.keys.push(KeyIn { key, ctrl_alt_cmd: mods.ctrl || mods.alt || mods.logo });
         }
     }
 
@@ -107,9 +171,10 @@ impl miniquad::EventHandler for InputEvents {
         }
     }
 
-    fn mouse_button_down_event(&mut self, button: MouseButton, _x: f32, _y: f32) {
+    fn mouse_button_down_event(&mut self, button: MouseButton, x: f32, y: f32) {
         if button == MouseButton::Left {
             self.seen.push(RawInput::MouseDown);
+            self.clicks.push((f64::from(x), f64::from(y)));
         }
     }
 
@@ -119,7 +184,10 @@ impl miniquad::EventHandler for InputEvents {
         }
     }
 
-    fn touch_event(&mut self, phase: TouchPhase, id: u64, _x: f32, _y: f32) {
+    fn touch_event(&mut self, phase: TouchPhase, id: u64, x: f32, y: f32) {
+        if phase == TouchPhase::Started {
+            self.touches.push((f64::from(x), f64::from(y)));
+        }
         self.seen.push(match phase {
             TouchPhase::Started => RawInput::TouchDown(id),
             TouchPhase::Moved => RawInput::TouchMove(id),
@@ -145,6 +213,14 @@ impl Digits {
     pub fn load() -> Digits {
         Digits {
             sheets: GpuSheets::upload(word_glyph_sheets()),
+            misses: 0,
+        }
+    }
+
+    /// The same from the bytes of the font (the web page loads the font as a file).
+    pub fn load_from(font: &[u8]) -> Digits {
+        Digits {
+            sheets: GpuSheets::upload(word_glyph_sheets_of(font)),
             misses: 0,
         }
     }
@@ -369,4 +445,25 @@ pub fn draw_alone(label: &Label, digits: &mut Digits) {
     clear_background(BLACK);
     set_camera(&virtual_camera(screen_width(), screen_height()));
     digits.draw_label(label);
+}
+
+/// Draw the upright screen (G10b section 6) in window pixels with the engine's default camera.
+pub fn draw_upright(screen: &UprightScreen, digits: &mut Digits) {
+    set_default_camera();
+    clear_background(BLACK);
+    for shape in &screen.shapes {
+        match shape {
+            UprightShape::Lines { points, width, colour: c } => {
+                for pair in points.windows(2) {
+                    let (a, b) = (pair[0], pair[1]);
+                    draw_line(a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32, *width as f32, colour(*c));
+                    draw_circle(b.0 as f32, b.1 as f32, (*width / 2.0) as f32, colour(*c));
+                }
+            }
+            UprightShape::Triangle { points: [a, b, p], colour: c } => {
+                draw_triangle(vec2(a.0 as f32, a.1 as f32), vec2(b.0 as f32, b.1 as f32), vec2(p.0 as f32, p.1 as f32), colour(*c));
+            }
+        }
+    }
+    digits.draw_label(&screen.word);
 }

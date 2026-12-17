@@ -5,10 +5,12 @@
 
 use glyph_sheet::Layout;
 
+use super::keypad::{keypad_layer, name_line, KeyIn, Physical};
+use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
 use super::view::{picture_board, Art, Draw, Look, Picture, Pictures, What, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
 use super::{at, block_size, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE};
-use crate::control::Control;
+use crate::control::{Control, KeypadFrom, Page, PageInput, Press};
 use crate::{fix_line, Event, FixLine, Match, Phase, Unit};
 
 pub const YELLOW: Rgba = [255, 217, 51, 255];
@@ -387,7 +389,7 @@ pub fn loading_label(w: &Words, layout: &Layout) -> Label {
 
 /// The result lines of a screen that touch each other (boxes of their glyphs meet or overlap).
 pub fn touching_result_lines(layout: &Layout, p: &Pictures) -> Vec<(&'static str, &'static str)> {
-    const KEYS: [&str; 6] = ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"];
+    const KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again", "res_enter_name"];
     let boxes: Vec<(&'static str, (f64, f64, f64, f64))> = p
         .items
         .iter()
@@ -491,4 +493,184 @@ pub fn word_scenes(seed: u64) -> Vec<super::view::ViewScene> {
         all.push(s.unwrap_or_else(|| panic!("seeds {seed}..: no result case {}", CASES[k])));
     }
     all
+}
+
+/// The keys of the result lines and of the start band, as parts of the overlap check.
+const RESULT_KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again", "res_enter_name"];
+const START_KEYS: [&str; 3] = ["start_1", "start_2", "start_line"];
+
+fn label_parts(p: &Pictures, keys: &[&str], layout: &Layout) -> Vec<PagePart> {
+    p.items
+        .iter()
+        .filter_map(|i| match (&i.what, &i.draw) {
+            (What::Word(k), Draw::Label(l)) if keys.contains(k) => l.glyph_box(layout).map(|b| PagePart { name: k.to_string(), area: b, inner: Vec::new() }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the page shows in a frame (G10b): the screen of G10a with, on the first result screen
+/// of the visit, `res_enter_name` in place of `res_again`; the BEST 3 box on the result screen;
+/// the name line on the start band; and the name keypad over everything while it is open.
+/// Also the parts of the overlap check of check 9: the keypad, or the name line with the words
+/// of the start band, or the BEST 3 box with the result lines.
+pub fn page_screen<S: Store>(page: &Page<S>, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> (Pictures, Vec<PagePart>) {
+    let c = page.control();
+    let m = c.real();
+    let mut p = screen(c, look, talk, art, layout, w);
+    let mut parts = Vec::new();
+    if c.preview().is_none() && m.phase() == Phase::Over {
+        if page.name().is_none() {
+            for item in &mut p.items {
+                if let (What::Word("res_again"), Draw::Label(l)) = (item.what, &item.draw) {
+                    let text = w.text("res_enter_name", &[("seed", Value::Whole(c.seed() as i64))]);
+                    let l = Label::centred(layout, "res_enter_name", text, 28.0, SCREEN_W / 2.0, l.baseline, l.colour);
+                    *item = Picture { what: What::Word("res_enter_name"), draw: Draw::Label(l) };
+                }
+            }
+        }
+        let ticks = (c.over_seconds() * 60.0) as u64;
+        let layer = best3(page.board(), page.mine(), c.seed(), ticks, w, layout);
+        parts.extend(label_parts(&p, &RESULT_KEYS, layout));
+        p.items.extend(layer.items);
+        parts.extend(layer.parts);
+    }
+    if let (true, Some(name)) = (page.name_line_shown(), page.name()) {
+        let layer = name_line(name, w, layout);
+        parts.extend(label_parts(&p, &START_KEYS, layout));
+        p.items.extend(layer.items);
+        parts.extend(layer.parts);
+    }
+    if let Some(k) = page.keypad() {
+        let distance = (page.keypad_from() == Some(KeypadFrom::Result)).then(|| page.mine().map_or(m.distance(), |r| r.mm));
+        let layer = keypad_layer(k, distance, w, layout);
+        p.items.extend(layer.items);
+        // The keypad covers the whole screen: its own parts are checked.
+        parts = layer.parts;
+    }
+    (p, parts)
+}
+
+/// A scene of the picture check of G10b: the page, the look and the pop-up words as they are
+/// then.
+#[derive(Clone, Debug)]
+pub struct PageScene {
+    pub name: String,
+    pub page: Page<MapStore>,
+    pub look: Look,
+    pub talk: Talk,
+}
+
+/// The browser time of the scenes: a fixed start, one frame after another.
+const SCENE_MS: u64 = 1_800_000_000_000;
+
+struct Run {
+    page: Page<MapStore>,
+    look: Look,
+    talk: Talk,
+    frames: u64,
+}
+
+impl Run {
+    fn new(seed: u64, store: MapStore) -> Run {
+        Run { page: Page::new(seed, store), look: Look::new(), talk: Talk::new(), frames: 0 }
+    }
+
+    /// One frame of 1/60 s at 960 x 540.
+    fn frame(&mut self, input: &PageInput) {
+        let ms = SCENE_MS + self.frames * 1000 / 60;
+        if let Some((seconds, _)) = self.page.frame(1.0 / 60.0, SCREEN_W, SCREEN_H, input, ms) {
+            self.look.frame(seconds, self.page.control());
+            self.talk.frame(&self.look, self.page.control());
+        }
+        self.frames += 1;
+    }
+
+    fn idle(&mut self, frames: u32) {
+        for _ in 0..frames {
+            self.frame(&PageInput::default());
+        }
+    }
+
+    fn press(&mut self) {
+        self.frame(&PageInput { presses: vec![Press::Pointer], ..PageInput::default() });
+    }
+
+    fn key(&mut self, key: Physical) {
+        self.frame(&PageInput { keys: vec![KeyIn::plain(key)], ..PageInput::default() });
+    }
+
+    /// One match played by the Planner, from the start band or the preview to Over.
+    fn play(&mut self) {
+        while self.page.control().real().phase() != Phase::Over {
+            let m = self.page.control().real();
+            let press = match m.phase() {
+                Phase::Ready => true,
+                Phase::Walking => crate::Autoplayer::Planner.presses(m),
+                Phase::Over => false,
+            };
+            if press {
+                self.press();
+            } else {
+                self.idle(1);
+            }
+        }
+    }
+
+    fn scene(&self, name: &str) -> PageScene {
+        PageScene { name: name.to_string(), page: self.page.clone(), look: self.look.clone(), talk: self.talk.clone() }
+    }
+}
+
+/// The scenes of G10b check 9, after a match of `seed` played by the Planner: the first result
+/// screen with no other row, the keypad empty, after a refused OK and with 8 letters `W`, the
+/// result screen with the name, the start band with the name line, and the result screen with
+/// 1 other row (this match in rank 1) and with 3 other rows (this match in rank 1 and in rank
+/// 4). Each result screen 1.5 s after the match ended; the keypad 1 s after it opened.
+pub fn page_scenes(seed: u64) -> Vec<PageScene> {
+    let mut out = Vec::new();
+    let mut run = Run::new(seed, MapStore::new());
+    run.play();
+    let mm = run.page.control().real().distance();
+    run.idle(90);
+    out.push(run.scene("result_0_other_rows"));
+    run.press();
+    run.idle(60);
+    out.push(run.scene("keypad_empty"));
+    run.key(Physical::Accept);
+    run.idle(5);
+    out.push(run.scene("keypad_refused_ok"));
+    for _ in 0..9 {
+        run.key(Physical::Char('W'));
+    }
+    run.idle(5);
+    out.push(run.scene("keypad_8_letters_w"));
+    run.key(Physical::Accept);
+    run.idle(90);
+    out.push(run.scene("result_with_name"));
+    run.press();
+    run.idle(5);
+    out.push(run.scene("start_band_name_line"));
+
+    // Other rows of the same seed, and one of another seed that is left out.
+    let others = |below: bool, n: usize| {
+        let mut store = MapStore::new();
+        let names = ["ACE", "BOLT7", "CRANE"];
+        let rows: Vec<Row> = (0..n)
+            .map(|i| {
+                let d = 1000 * (i as u64 + 1);
+                Row { name: names[i].to_string(), mm: if below { mm.saturating_sub(d) } else { mm + d }, seed, ms: SCENE_MS - 1000 + i as u64 }
+            })
+            .chain(std::iter::once(Row { name: "OTHER".to_string(), mm: mm + 9000, seed: seed + 1, ms: SCENE_MS - 10 }))
+            .collect();
+        store.put(KEY, &format(&rows));
+        store
+    };
+    for (name, below, n) in [("result_1_other_row_rank_1", true, 1), ("result_3_other_rows_rank_1", true, 3), ("result_3_other_rows_rank_4", false, 3)] {
+        let mut run = Run::new(seed, others(below, n));
+        run.play();
+        run.idle(90);
+        out.push(run.scene(name));
+    }
+    out
 }

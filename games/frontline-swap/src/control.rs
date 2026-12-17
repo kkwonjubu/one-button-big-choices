@@ -1,10 +1,15 @@
 //! The match control of docs/spec/G8_frontline_swap_match_input.md, sections 2 to 4: from the
 //! real time of a frame and its presses to rules steps, the order of presses, the preview
-//! before the first match, and the drawn places of the units. A pure part: no window.
+//! before the first match, and the drawn places of the units. Around it the page of
+//! docs/spec/G10b_frontline_swap_web_board.md (`Page`): the stored scores, the name flow with
+//! the keypad, and the upright pause. A pure part: no window.
 //!
 //! Time is counted in whole millionths of a step (`UNITS_PER_STEP`), so 1/60 s is exactly one
 //! step and the sums of frame times do not drift.
 
+use crate::board::keypad::{on_name_line, KeyIn, Keypad};
+use crate::board::scores::{Board, Row, Store, NO_NAME};
+use crate::board::upright::UprightGate;
 use crate::{HandSetUp, Hit, HitSize, Match, Phase, Unit};
 
 /// One rules step in units of the time count.
@@ -402,5 +407,175 @@ impl Control {
     /// True once the first start press came (no preview after that).
     pub fn started(&self) -> bool {
         self.started
+    }
+
+    /// In Over: the 1.5 s before a press goes to Ready start again from now (G10b section 3,
+    /// after OK on the name keypad).
+    pub fn restart_over_wait(&mut self) {
+        if self.real.phase() == Phase::Over {
+            self.over_micros = 0;
+        }
+    }
+}
+
+/// The input of one frame of the page (G10b): the presses of the one button, where taps landed
+/// on the virtual screen, the physical keys for the keypad in their order, and Enter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageInput {
+    pub presses: Vec<Press>,
+    pub taps: Vec<(f64, f64)>,
+    pub keys: Vec<KeyIn>,
+    pub enter: bool,
+}
+
+/// Where the keypad was opened from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeypadFrom {
+    Result,
+    StartBand,
+}
+
+/// The page around the match (docs/spec/G10b_frontline_swap_web_board.md, sections 2, 3 and
+/// 6): the match control, the stored scores, the name and its keypad, and the upright pause.
+/// Pure apart from its store: frames of input go in, and the screen reads the state.
+#[derive(Clone, Debug)]
+pub struct Page<S: Store> {
+    control: Control,
+    store: S,
+    board: Board,
+    name: Option<String>,
+    keypad: Option<(Keypad, KeypadFrom)>,
+    /// This match's row as it is stored now.
+    mine: Option<Row>,
+    gate: UprightGate,
+}
+
+impl<S: Store> Page<S> {
+    /// A page visit: the game of `seed` with its preview; the board is got from the store once.
+    pub fn new(seed: u64, store: S) -> Page<S> {
+        Page::with_control(Control::new(seed), store)
+    }
+
+    /// The same around a given match control (for the tests and the pictures).
+    pub fn with_control(control: Control, mut store: S) -> Page<S> {
+        let board = Board::open(&mut store);
+        Page { control, store, board, name: None, keypad: None, mine: None, gate: UprightGate::new() }
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.control
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn store_mut(&mut self) -> &mut S {
+        &mut self.store
+    }
+
+    pub fn board(&self) -> &Board {
+        &self.board
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub fn keypad(&self) -> Option<&Keypad> {
+        self.keypad.as_ref().map(|(k, _)| k)
+    }
+
+    pub fn keypad_from(&self) -> Option<KeypadFrom> {
+        self.keypad.as_ref().map(|(_, f)| *f)
+    }
+
+    /// This match's row as it is stored now.
+    pub fn mine(&self) -> Option<&Row> {
+        self.mine.as_ref()
+    }
+
+    /// Whether the window was upright at the last frame.
+    pub fn upright(&self) -> bool {
+        self.gate.paused()
+    }
+
+    /// The start band: Ready after a match (no preview).
+    pub fn on_start_band(&self) -> bool {
+        self.control.real().phase() == Phase::Ready && self.control.preview().is_none()
+    }
+
+    /// The name line shows on the start band once a name is given, while the keypad is closed.
+    pub fn name_line_shown(&self) -> bool {
+        self.on_start_band() && self.name.is_some() && self.keypad.is_none()
+    }
+
+    /// One frame of `seconds` in a window of `width` x `height`, at the browser time `now_ms`.
+    /// `None` while the window is upright: nothing moves and the input is dropped. Otherwise
+    /// the seconds the frame used (0 on the first frame after turning back) and what the match
+    /// control did.
+    pub fn frame(&mut self, seconds: f64, width: f64, height: f64, input: &PageInput, now_ms: u64) -> Option<(f64, FrameReport)> {
+        let seconds = self.gate.frame(width, height, seconds)?;
+        if let Some((kp, from)) = &mut self.keypad {
+            // The keypad has the input; no press goes to the match.
+            let from = *from;
+            let report = self.control.frame(seconds, &[]);
+            kp.advance(micros_of(seconds));
+            if let Some(name) = kp.input(&input.taps, &input.keys) {
+                self.keypad = None;
+                self.set_name(name, from);
+            }
+            return Some((seconds, report));
+        }
+        if self.name_line_shown() && (input.enter || input.taps.iter().any(|p| on_name_line(*p))) {
+            // The name line is a button; this tap does not start the match.
+            let report = self.control.frame(seconds, &[]);
+            let name = self.name.clone().unwrap_or_default();
+            self.keypad = Some((Keypad::open(&name), KeypadFrom::StartBand));
+            return Some((seconds, report));
+        }
+        if self.control.real().phase() == Phase::Over && self.name.is_none() {
+            // The first result screen of the visit: from 1.5 s on a press opens the keypad.
+            let report = self.control.frame(seconds, &[]);
+            if !input.presses.is_empty() && self.control.replay_ready() {
+                self.keypad = Some((Keypad::open(""), KeypadFrom::Result));
+            }
+            return Some((seconds, report));
+        }
+        let over_before = self.control.real().phase() == Phase::Over;
+        let report = self.control.frame(seconds, &input.presses);
+        if !over_before && self.control.real().phase() == Phase::Over {
+            self.match_end(now_ms);
+        }
+        Some((seconds, report))
+    }
+
+    /// The match is over: add it at once, with the current name or `---`.
+    fn match_end(&mut self, now_ms: u64) {
+        let real = self.control.real();
+        let row = Row {
+            name: self.name.clone().unwrap_or_else(|| NO_NAME.to_string()),
+            mm: real.distance(),
+            seed: real.seed(),
+            ms: now_ms,
+        };
+        self.board.match_end(&mut self.store, row.clone());
+        self.mine = Some(row);
+    }
+
+    /// OK on the keypad: set the name; from the result screen also rename this match's row and
+    /// start the 1.5 s again.
+    fn set_name(&mut self, name: String, from: KeypadFrom) {
+        if from == KeypadFrom::Result {
+            if let Some(row) = self.mine.clone() {
+                self.mine = Some(match self.board.rename(&mut self.store, &row, &name) {
+                    Some(renamed) => renamed,
+                    // The row is gone: nothing is added back; it still shows the name.
+                    None => Row { name: name.clone(), ..row },
+                });
+            }
+            self.control.restart_over_wait();
+        }
+        self.name = Some(name);
     }
 }

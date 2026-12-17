@@ -1,3 +1,5 @@
 path	sha256	source	path_in_crate	license
 web/gold-keeper/gl.js	3e40bcbd9645c264645fcf1d174b8adedc706a9bb45aa72d271d37755005fa15	miniquad 0.4.11	js/gl.js	MIT OR Apache-2.0
 web/gold-keeper/audio.js	764a9bc5634f36d9b508fe2ef6b32befb356b6c797238a8e5cf0d1c881def522	quad-snd 0.2.8	js/audio.js	MIT/Apache-2.0
+web/frontline-swap/gl.js	3e40bcbd9645c264645fcf1d174b8adedc706a9bb45aa72d271d37755005fa15	miniquad 0.4.11	js/gl.js	MIT OR Apache-2.0
+web/frontline-swap/audio.js	764a9bc5634f36d9b508fe2ef6b32befb356b6c797238a8e5cf0d1c881def522	quad-snd 0.2.8	js/audio.js	MIT/Apache-2.0
