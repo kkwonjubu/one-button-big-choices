@@ -1,0 +1,7 @@
+# Rust build output
+target/
+**/target/
+
+# Editor and system caches
+.idea/
+.DS_Store
