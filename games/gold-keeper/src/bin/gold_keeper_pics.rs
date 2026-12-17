@@ -4,12 +4,16 @@
 //! build, writes one PNG per scene into the folder given as the first argument (outside the
 //! repository), and closes by itself.
 //!
-//! `cargo run --release -p gold_keeper --bin gold_keeper_pics [--features korean] -- <out-folder> [<left> <top>]`
+//! `cargo run --release -p gold_keeper --bin gold_keeper_pics [--features korean] -- <out-folder> [<left> <top>] [<earlier-folder>]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
 //! top left corner of the main screen with y downwards (negative numbers are allowed). On
 //! macOS the window is moved before anything else happens, and the frame read back from the
 //! window goes into `summary.txt`. Without the two numbers the window stays where it opens.
+//!
+//! The optional folder at the end holds earlier pictures: every picture written is compared
+//! with the one of the same name there, and the program ends with exit code 1 when one is
+//! above the limits (`compare_lines`).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -17,7 +21,6 @@ use std::path::PathBuf;
 use gold_keeper::font::{Align, FontMetrics};
 use gold_keeper::render::{
     distinct_colours, draw_frame, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
-    MAX_TEXTURE_SIDE,
 };
 use gold_keeper::screens::{
     fit_values, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_MAX_WIDTH, WHITE,
@@ -183,6 +186,9 @@ fn check_capture_size(img: &Image, what: &str, summary: &str) {
     }
 }
 
+/// The two pictures of the direction check (not scenes).
+const DIRECTION_FILES: [&str; 2] = ["00_direction_default_camera.png", "00_direction_virtual_screen.png"];
+
 /// The direction check before the scenes: one white box at x 20, y 20, 60 x 30 px on black,
 /// drawn once with the engine's default camera and once through `set_virtual_screen`, each
 /// captured and saved as a PNG (not a scene), then read back from disk: the pixel at x 50,
@@ -191,7 +197,7 @@ fn check_capture_size(img: &Image, what: &str, summary: &str) {
 async fn direction_check(dir: &std::path::Path, summary: &mut String) {
     let box_white = Color::new(1.0, 1.0, 1.0, 1.0);
     let mut failed = Vec::new();
-    for (file, virtual_screen) in [("00_direction_default_camera.png", false), ("00_direction_virtual_screen.png", true)] {
+    for (file, virtual_screen) in [(DIRECTION_FILES[0], false), (DIRECTION_FILES[1], true)] {
         // A few frames first, so the window is on screen before the capture.
         for i in 0..=20 {
             if virtual_screen {
@@ -238,56 +244,144 @@ async fn direction_check(dir: &std::path::Path, summary: &mut String) {
     }
 }
 
-/// One summary line per bake step: the sizes of its glyph textures (one per engine font of the
-/// step), read from the graphics card: each font's glyph is drawn alone and flushed, and the
-/// texture bound last is its glyph texture. Ends the program with exit code 1, without a
-/// summary, when a size cannot be read, two fonts show the same texture, or a side is above
-/// `MAX_TEXTURE_SIDE`.
-fn glyph_texture_lines(text: &Text, when: &str, summary: &mut String) {
+/// The largest side of a glyph sheet.
+const SHEET_LIMIT: u32 = if glyph_sheet::SHEET_WIDTH > glyph_sheet::MAX_SHEET_HEIGHT {
+    glyph_sheet::SHEET_WIDTH
+} else {
+    glyph_sheet::MAX_SHEET_HEIGHT
+};
+
+/// One summary line per glyph sheet: its number, its size read from the graphics card (a
+/// pixel of the sheet is drawn alone and flushed, and the texture bound last is its texture),
+/// its steps and its count of glyphs; then a line with the largest side and one with the
+/// layout value. Ends the program with exit code 1, without a summary, when a size cannot be
+/// read, two sheets show the same texture, a size differs from the layout, or a side is above
+/// 2048.
+fn glyph_sheet_lines(text: &Text, when: &str, summary: &mut String) {
+    let sheets = text.sheets();
+    let layout = sheets.layout();
     let mut seen: Vec<u32> = Vec::new();
     let mut failed = Vec::new();
-    let steps = text.font_steps();
     let mut largest = 0;
-    let mut i = 0;
-    while i < steps.len() {
-        let step = steps[i];
-        let mut sizes = Vec::new();
-        while i < steps.len() && steps[i] == step {
-            unsafe { get_internal_gl().flush() };
-            text.draw_glyph_of_font(i);
-            unsafe { get_internal_gl().flush() };
-            match gpu::bound_texture() {
-                Some((name, w, h)) => {
-                    if seen.contains(&name) {
-                        failed.push(format!("step {step}: GL texture {name} again"));
-                    }
-                    seen.push(name);
-                    if w > MAX_TEXTURE_SIDE || h > MAX_TEXTURE_SIDE {
-                        failed.push(format!("step {step}: {w} x {h} is above {MAX_TEXTURE_SIDE}"));
-                    }
-                    largest = largest.max(w).max(h);
-                    sizes.push(format!("{w} x {h} (GL texture {name})"));
+    for (i, &(lw, lh)) in layout.sheets().iter().enumerate() {
+        unsafe { get_internal_gl().flush() };
+        sheets.draw_probe(i);
+        unsafe { get_internal_gl().flush() };
+        let steps: Vec<String> = layout.steps_of_sheet(i as u32).iter().map(|s| s.to_string()).collect();
+        let size = match gpu::bound_texture() {
+            Some((name, w, h)) => {
+                if seen.contains(&name) {
+                    failed.push(format!("sheet {i}: GL texture {name} again"));
                 }
-                None => {
-                    failed.push(format!("step {step}: size not read"));
-                    sizes.push("NOT READ".to_string());
+                seen.push(name);
+                if (w, h) != (lw, lh) {
+                    failed.push(format!("sheet {i}: {w} x {h} on the graphics card, {lw} x {lh} in the layout"));
                 }
+                if w > SHEET_LIMIT || h > SHEET_LIMIT {
+                    failed.push(format!("sheet {i}: {w} x {h} is above {SHEET_LIMIT}"));
+                }
+                largest = largest.max(w).max(h);
+                format!("{w} x {h} (GL texture {name}; layout {lw} x {lh})")
             }
-            i += 1;
-        }
-        writeln!(summary, "glyph textures {when}, step {step}: {}", sizes.join(", ")).unwrap();
+            None => {
+                failed.push(format!("sheet {i}: size not read"));
+                "NOT READ".to_string()
+            }
+        };
+        writeln!(
+            summary,
+            "glyph sheet {i} {when}: {size}; steps {}; {} glyphs",
+            steps.join(" "),
+            layout.glyphs_on_sheet(i as u32)
+        )
+        .unwrap();
     }
     writeln!(
         summary,
-        "glyph textures {when}: {} textures, read from the graphics card; largest side {largest} (limit {MAX_TEXTURE_SIDE})",
-        steps.len()
+        "glyph sheets {when}: {} sheets, read from the graphics card; largest side {largest} (limit {SHEET_LIMIT}); {} glyphs in the layout",
+        layout.sheets().len(),
+        layout.glyphs().len()
     )
     .unwrap();
+    writeln!(summary, "layout value {when}: {:016x}", layout.value()).unwrap();
     if !failed.is_empty() {
         eprint!("{summary}");
-        eprintln!("glyph texture check failed {when}: {failed:?}");
+        eprintln!("glyph sheet check failed {when}: {failed:?}");
         std::process::exit(1);
     }
+}
+
+/// Limits of the comparison with earlier pictures: the largest difference of a colour
+/// channel, and the count of pixels that differ by more than `PIXEL_LIMIT` in a channel.
+const CHANNEL_LIMIT: u8 = 24;
+const PIXEL_LIMIT: u8 = 4;
+const PIXELS_ABOVE_LIMIT: usize = 200;
+
+/// The folder of earlier pictures: the last argument when there is one after the output
+/// folder (and after the window place, when that is given).
+fn earlier_folder() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().collect();
+    match args.len() {
+        3 => Some(PathBuf::from(&args[2])),
+        5 => Some(PathBuf::from(&args[4])),
+        _ => None,
+    }
+}
+
+/// Compare every picture written with the one of the same name in `earlier`, both read from
+/// disk: one summary line per picture with the largest difference of a red, green or blue
+/// channel and the count of pixels that differ by more than `PIXEL_LIMIT` in one of them.
+/// Returns the count of pictures above the limits (a missing picture or another size counts).
+fn compare_lines(dir: &std::path::Path, earlier: &std::path::Path, files: &[String], summary: &mut String) -> usize {
+    let mut above = 0;
+    for file in files {
+        let read = |d: &std::path::Path| {
+            std::fs::read(d.join(file))
+                .ok()
+                .and_then(|b| Image::from_file_with_format(&b, None).ok())
+        };
+        let (Some(now), Some(before)) = (read(dir), read(earlier)) else {
+            above += 1;
+            writeln!(summary, "compare {file}: NOT READ (now or earlier)").unwrap();
+            continue;
+        };
+        if (now.width, now.height) != (before.width, before.height) {
+            above += 1;
+            writeln!(
+                summary,
+                "compare {file}: OTHER SIZE {} x {} against {} x {}",
+                now.width, now.height, before.width, before.height
+            )
+            .unwrap();
+            continue;
+        }
+        let mut largest = 0u8;
+        let mut pixels = 0usize;
+        for (a, b) in now.bytes.chunks_exact(4).zip(before.bytes.chunks_exact(4)) {
+            let d = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+            largest = largest.max(d);
+            if d > PIXEL_LIMIT {
+                pixels += 1;
+            }
+        }
+        let ok = largest <= CHANNEL_LIMIT && pixels <= PIXELS_ABOVE_LIMIT;
+        if !ok {
+            above += 1;
+        }
+        writeln!(
+            summary,
+            "compare {file}: largest channel difference {largest}, pixels above {PIXEL_LIMIT}: {pixels} ({})",
+            if ok { "within the limits" } else { "ABOVE THE LIMITS" }
+        )
+        .unwrap();
+    }
+    writeln!(
+        summary,
+        "compare with the earlier pictures: {} pictures, {above} above the limits (largest channel difference at most {CHANNEL_LIMIT}, at most {PIXELS_ABOVE_LIMIT} pixels above {PIXEL_LIMIT})",
+        files.len()
+    )
+    .unwrap();
+    above
 }
 
 /// One summary line for the window frame read back, with a clear note when it lies further
@@ -413,18 +507,17 @@ async fn main() {
     let text = Text::load();
     let loading = get_time() - loading;
     let before = texture_probe();
-    // One glyph texture per engine font, made at 512 x 512 and made once more at its first
-    // use when its glyphs did not fit: at most twice as many textures as fonts.
+    // One texture per glyph sheet, made once while loading.
     writeln!(
         summary,
-        "font loading: {:.2} s; {} textures made for {} engine fonts of {} steps",
+        "font loading: {:.2} s; {} textures made for {} glyph sheets of {} steps",
         loading,
         before - first - 1,
-        text.font_steps().len(),
+        text.sheets().layout().sheets().len(),
         gold_keeper::render::bake_plan().len()
     )
     .unwrap();
-    glyph_texture_lines(&text, "after loading", &mut summary);
+    glyph_sheet_lines(&text, "after loading", &mut summary);
     let words_all = every_word(&fm);
     clear_background(BLACK);
     gold_keeper::render::set_virtual_screen();
@@ -461,6 +554,8 @@ async fn main() {
     writeln!(summary, "text boxes inside 1280x720 in every scene: {boxes_inside}").unwrap();
 
     direction_check(&dir, &mut summary).await;
+    // Every PNG written, for the comparison with earlier pictures.
+    let mut written: Vec<String> = DIRECTION_FILES.iter().map(|f| f.to_string()).collect();
 
     // The art and the scenes are ready; from here on only screen captures make textures
     // (one each).
@@ -493,6 +588,7 @@ async fn main() {
             }
             let file = format!("{:02}_{name}.png", next + 1);
             img.export_png(dir.join(&file).to_str().expect("path"));
+            written.push(file.clone());
             let words_line: Vec<&str> = f.texts.iter().map(|t| t.key).collect();
             writeln!(
                 summary,
@@ -527,8 +623,19 @@ async fn main() {
         get_time() - start
     )
     .unwrap();
-    glyph_texture_lines(&text, "after all scenes", &mut summary);
+    glyph_sheet_lines(&text, "after all scenes", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
+    let above = match earlier_folder() {
+        Some(earlier) => compare_lines(&dir, &earlier, &written, &mut summary),
+        None => {
+            writeln!(summary, "compare with earlier pictures: not asked").unwrap();
+            0
+        }
+    };
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");
     print!("{summary}");
+    if above > 0 {
+        eprintln!("{above} pictures above the limits of the comparison");
+        std::process::exit(1);
+    }
 }

@@ -1,0 +1,16 @@
+[package]
+name = "glyph_sheet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Glyph sheets: every glyph of a plan drawn once and packed in a fixed order"
+
+[lib]
+# The crate has no examples in its doc comments; all checks are in tests/.
+doctest = false
+
+[dependencies]
+# The versions Cargo.lock already has; macroquad with the feature list of the games.
+fontdue = "=0.9.5"
+macroquad = { version = "=0.4.16", default-features = false, features = ["audio"] }

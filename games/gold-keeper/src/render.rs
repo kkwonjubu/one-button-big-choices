@@ -3,7 +3,7 @@
 //! rules.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use macroquad::miniquad::{
     BlendFactor, BlendState, BlendValue, Equation, PipelineParams, ShaderSource,
@@ -333,20 +333,24 @@ pub fn exit_on_panic() {
     }));
 }
 
-/// The imported font with every step baked into its glyph textures once, while loading.
+/// The glyph sheets of the imported font (`glyph_sheet`), laid out without a window: every
+/// glyph of `bake_plan`, at the same place in every run. Panics with the error of the crate
+/// when the font does not load or a glyph never fits.
+pub fn glyph_sheets(bytes: &[u8]) -> glyph_sheet::Sheets {
+    glyph_sheet::build(bytes, &bake_plan()).unwrap_or_else(|e| panic!("glyph sheets: {e}"))
+}
+
+/// The imported font with every step of `bake_plan` baked into glyph sheets once, while
+/// loading.
 ///
-/// Each step of `bake_plan` has its own engine font, so its own glyph texture. The engine
-/// keeps the glyphs of a font in one texture of 512 x 512 px that doubles when a glyph does
-/// not fit and then packs all glyphs again in no fixed order, rows as tall as their tallest
-/// glyph; it also doubles when a glyph would end 1 px before the end of a row. With all steps
-/// in one font that texture grew to 32768 x 32768 px. With one font per step each texture
-/// holds the engine's 255 characters at 15 px and one step; the picture program reads their
-/// sizes from the graphics card and fails above `MAX_TEXTURE_SIDE`.
+/// Our own code (`glyph_sheet`) draws every glyph once and packs the glyphs in a fixed order
+/// into sheets of at most 2048 x 2048 px, so the size of each sheet and the place of every
+/// glyph are the same in every run. (Before, each step had an engine font whose glyph texture
+/// the engine packed in an order that changed from run to run, and a texture could grow above
+/// 4096 px.) The engine's own font loading and text drawing are not used.
 pub struct Text {
-    /// One font per step: its step, a visible character of it and the font.
-    fonts: Vec<(u16, char, Font)>,
-    baked: HashSet<(char, u16)>,
-    /// Glyphs drawn that were not baked (each would grow or rebuild the glyph texture).
+    sheets: glyph_sheet::GpuSheets,
+    /// Glyphs drawn that were not baked: they are not drawn and never baked later.
     misses: RefCell<BTreeSet<(char, u16)>>,
 }
 
@@ -357,61 +361,17 @@ impl Text {
         Text::from_font(crate::font::FONT_BYTES)
     }
 
-    /// Load the font and bake all steps, largest first: the ladder steps with every
-    /// character that is not a Korean letter, the Korean steps with every character.
+    /// Lay out and draw all glyph sheets and send them to the graphics card once.
     pub fn from_font(bytes: &[u8]) -> Text {
-        let mut fonts = Vec::new();
-        let mut baked = HashSet::new();
-        for (size, chars) in bake_plan() {
-            let mut font = load_ttf_font_from_bytes(bytes).expect("the font loads");
-            font.set_filter(FilterMode::Linear);
-            font.populate_font_cache(&chars, size);
-            baked.extend(chars.iter().map(|&c| (c, size)));
-            let first = chars.iter().copied().find(|c| !c.is_whitespace()).unwrap_or(chars[0]);
-            fonts.push((size, first, font));
-            // The glyph texture goes to the GPU at its first use after it grew; use it once
-            // here, so that happens while loading and not at the first word of the game.
-            Text::draw_out_of_sight(&fonts[fonts.len() - 1]);
-        }
-        // The engine bakes ASCII at 15 when it loads a font; 15 is a ladder step, and every
-        // font has them.
-        baked.extend(Font::ascii_character_list().into_iter().map(|c| (c, 15)));
         Text {
-            fonts,
-            baked,
+            sheets: glyph_sheet::GpuSheets::upload(glyph_sheets(bytes)),
             misses: RefCell::new(BTreeSet::new()),
         }
     }
 
-    /// Draw the first glyph of a font out of sight, fully transparent.
-    fn draw_out_of_sight((size, first, font): &(u16, char, Font)) {
-        draw_text_ex(
-            first.to_string(),
-            -300.0,
-            -300.0,
-            TextParams {
-                font: Some(font),
-                font_size: *size,
-                color: Color::new(0.0, 0.0, 0.0, 0.0),
-                ..Default::default()
-            },
-        );
-    }
-
-    /// The step of each engine font, largest first (the order of `bake_plan`).
-    pub fn font_steps(&self) -> Vec<u16> {
-        self.fonts.iter().map(|(s, _, _)| *s).collect()
-    }
-
-    /// Draw one baked glyph of the engine font `i`, out of sight and fully transparent: after
-    /// the drawing is flushed, the glyph texture of that font is the texture bound last.
-    pub fn draw_glyph_of_font(&self, i: usize) {
-        Text::draw_out_of_sight(&self.fonts[i]);
-    }
-
-    /// The engine font of a step (every step the drawing uses is in `bake_plan`).
-    fn font_index(&self, step: u16) -> usize {
-        self.fonts.iter().position(|(s, _, _)| *s == step).unwrap_or(0)
+    /// The glyph sheets on the graphics card and their layout.
+    pub fn sheets(&self) -> &glyph_sheet::GpuSheets {
+        &self.sheets
     }
 
     /// Glyphs drawn so far that were not baked.
@@ -426,7 +386,7 @@ impl Text {
 
     /// Glyphs baked while loading.
     pub fn baked(&self) -> usize {
-        self.baked.len()
+        self.sheets.layout().glyphs().len()
     }
 
     /// Draw one text: from its nearest step, scaled to its size.
@@ -435,11 +395,6 @@ impl Text {
             return;
         }
         let step = step_for(t.size, &t.text);
-        for ch in t.text.chars() {
-            if !self.baked.contains(&(ch, step)) {
-                self.misses.borrow_mut().insert((ch, step));
-            }
-        }
         let w = fm.width(&t.text, t.size);
         let x = match t.align {
             Align::Left => t.x,
@@ -447,18 +402,17 @@ impl Text {
             Align::Right => t.x - w,
         };
         let [r, g, b, a] = t.colour;
-        draw_text_ex(
+        let missing = self.sheets.draw_text(
+            step,
             &t.text,
             x as f32,
             t.baseline as f32,
-            TextParams {
-                font: Some(&self.fonts[self.font_index(step)].2),
-                font_size: step,
-                font_scale: (t.size / f64::from(step)) as f32,
-                color: Color::new(r, g, b, a),
-                ..Default::default()
-            },
+            (t.size / f64::from(step)) as f32,
+            Color::new(r, g, b, a),
         );
+        if !missing.is_empty() {
+            self.misses.borrow_mut().extend(missing.into_iter().map(|c| (c, step)));
+        }
     }
 }
 
