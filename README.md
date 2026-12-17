@@ -24,6 +24,8 @@ Both pages show a loading cover with progress until the game is ready, and a hel
 
 The menu page `web/index.html` picks one of the two games and shows the best scores of each, and the scoreboard page `web/board.html` follows both boards on a second screen; its staff page, at `board.html#admin`, saves all rows as a file, deletes rows and ends the current player.
 
+The same pages in English: serve the `web_en/` folder instead and open it the same way. It holds the same files at the same places, with English words and the English `.wasm` files, and never points to `web/`. Both sets use the same storage keys, so served from one address they share the boards and the name.
+
 ## Check it
 
 Run `cargo test --offline --locked` at the top of the repository. It runs the tests of the whole workspace: Gold Keeper, the glyph sheets and Frontline Swap.
@@ -41,6 +43,12 @@ Gold Keeper for the Korean set, from the top of the repository (the `wasm32-unkn
 `RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean`
 
 Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web/gold-keeper/gold_keeper.wasm`. The two path remaps keep home folder paths out of the file, and two clean builds give the same bytes. The other files of `web/gold-keeper/` are not built: `assets/` holds byte-same copies of files under `materials/`. The engine's loader files `gl.js` and `audio.js` in `web/shared/` are not built either, but copied unchanged (see `docs/third-party.tsv`).
+
+For the English set, build the same way without `--features korean`:
+
+`RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper`
+
+Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web_en/gold-keeper/gold_keeper.wasm`. Frontline Swap is built the same way with `-p frontline_swap --bin frontline_swap` and copied to `web_en/frontline-swap/frontline_swap.wasm` (with `--features korean`, to `web/frontline-swap/frontline_swap.wasm`). All other files of `web_en/` are the same as in `web/`, apart from the words and `lang` of the four pages.
 
 ## How it was built
 
