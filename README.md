@@ -22,7 +22,7 @@ How the code and prose were written in JetBrains Air sessions, with links to the
 
 ## Materials
 
-The pictures, sounds and fonts, where each came from, and how they were imported.
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS` and where each came from in `materials/licenses/provenance.tsv`. The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 
 ## Licenses
 
