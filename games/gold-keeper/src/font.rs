@@ -5,7 +5,9 @@
 
 use crate::words::has_hangul;
 
-/// The imported font of G1, built into the program.
+/// The imported font of G1, built into the program (not into the web build, which loads it
+/// from its `assets/` folder).
+#[cfg(not(target_arch = "wasm32"))]
 pub const FONT_BYTES: &[u8] = include_bytes!("../../../materials/font/c9_ko_subset.otf");
 
 /// The size ladder: a size between steps is drawn from the nearest step and scaled.
@@ -65,6 +67,10 @@ pub struct FontMetrics {
     /// Typographic ascender and descender (descender is negative), in font units.
     ascender: f64,
     descender: f64,
+    /// The em box of the OS/2 table (typographic ascender and descender, in font units): the
+    /// box the letters are designed in, one em high for this font.
+    em_top: f64,
+    em_bottom: f64,
     advances: Vec<u16>,
     groups: Vec<Range>,
     /// Format 4 segments: end, start, delta, range offset, and where the range offset lives.
@@ -74,6 +80,7 @@ pub struct FontMetrics {
 
 impl FontMetrics {
     /// Read the font built into the program.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn built_in() -> FontMetrics {
         FontMetrics::parse(FONT_BYTES).expect("the built-in font has cmap, head, hhea and hmtx")
     }
@@ -92,6 +99,9 @@ impl FontMetrics {
         let (hhea, _) = table(b"hhea").ok_or("no hhea table")?;
         let (hmtx, _) = table(b"hmtx").ok_or("no hmtx table")?;
         let (cmap, _) = table(b"cmap").ok_or("no cmap table")?;
+        let (os2, _) = table(b"OS/2").ok_or("no OS/2 table")?;
+        let em_top = f64::from(i16_at(b, os2 + 68).ok_or("OS/2")?);
+        let em_bottom = f64::from(i16_at(b, os2 + 70).ok_or("OS/2")?);
         let units_per_em = f64::from(u16_at(b, head + 18).ok_or("head")?);
         let ascender = f64::from(i16_at(b, hhea + 4).ok_or("hhea")?);
         let descender = f64::from(i16_at(b, hhea + 6).ok_or("hhea")?);
@@ -156,6 +166,8 @@ impl FontMetrics {
             units_per_em,
             ascender,
             descender,
+            em_top,
+            em_bottom,
             advances,
             groups,
             segments,
@@ -228,6 +240,23 @@ impl FontMetrics {
     pub fn descent(&self, size: f64) -> f64 {
         -self.descender * size / self.units_per_em
     }
+
+    /// Height above the base line of the font's em box at `size` px.
+    pub fn em_ascent(&self, size: f64) -> f64 {
+        self.em_top * size / self.units_per_em
+    }
+
+    /// Depth below the base line of the font's em box at `size` px (positive).
+    pub fn em_descent(&self, size: f64) -> f64 {
+        -self.em_bottom * size / self.units_per_em
+    }
+}
+
+/// The em box (x, y, w, h) of a text: as wide as `text_box`, and from the em box top above
+/// its base line to the em box bottom below it (G6: the box a band or a box edge must hold).
+pub fn em_box(m: &FontMetrics, text: &str, size: f64, x: f64, baseline: f64, align: Align) -> (f64, f64, f64, f64) {
+    let (left, _, w, _) = text_box(m, text, size, x, baseline, align);
+    (left, baseline - m.em_ascent(size), w, m.em_ascent(size) + m.em_descent(size))
 }
 
 /// How a text is placed against its x.

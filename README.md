@@ -12,6 +12,8 @@ Gold Keeper in a window, with English words (Space, a left click or a touch is t
 
 The same with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper --features korean`.
 
+Play in the browser: serve the folder `web/gold-keeper/` with any static file server and open its `index.html` (Gold Keeper with Korean words; the scores stay in the browser, under the key `gold-keeper.v1.board`).
+
 ## Check it
 
 Run `cargo test --offline --locked` at the top of the repository. It runs the rules tests of Gold Keeper, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed. The autoplay reference file `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` (SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437`) holds the results of the six autoplayers for seeds 1207 and 4242, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file`.
@@ -19,6 +21,12 @@ Run `cargo test --offline --locked` at the top of the repository. It runs the ru
 ## Build the web files
 
 The build lines that make the web files for the Korean and the English sets.
+
+Gold Keeper for the Korean set, from the top of the repository (the `wasm32-unknown-unknown` target must be installed):
+
+`RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean`
+
+Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web/gold-keeper/gold_keeper.wasm`. The two path remaps keep home folder paths out of the file, and two clean builds give the same bytes. The other files of `web/gold-keeper/` are not built: `gl.js` and `audio.js` are the engine's loader files, copied unchanged (see `docs/third-party.tsv`), and `assets/` holds byte-same copies of files under `materials/`.
 
 ## How it was built
 

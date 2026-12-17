@@ -207,7 +207,8 @@ impl PopKind {
         match self {
             PopKind::Kept => GREEN,
             PopKind::Lost => RED,
-            PopKind::Wasted => GREY,
+            // Light grey (G6 section 10.1).
+            PopKind::Wasted => LIGHT_GREY,
         }
     }
 }
@@ -268,6 +269,16 @@ impl Game {
 
     pub fn finished(&self) -> u32 {
         self.finished
+    }
+
+    /// Ticks since the match ended (0 while it runs).
+    pub fn over_ticks(&self) -> u32 {
+        self.over_ticks
+    }
+
+    /// The seed of this game's matches.
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     /// The best earlier score for this seed, as shown on the result screen.
@@ -384,11 +395,50 @@ impl TextItem {
 /// A filled box: x, y, w, h and colour.
 pub type FilledBox = ((f64, f64, f64, f64), Rgba);
 
+/// The edge of a box: x, y, w, h, colour and line width.
+pub type Edge = ((f64, f64, f64, f64), Rgba, f64);
+
 /// The coins of the carried gold: screen centre, scale and alpha.
 pub type Coin = (P2, f64, f64);
 
-/// Everything one frame shows, in drawing order: the G4 view with its panel words and coins,
-/// a dark layer over the whole window, boxes, their words, the press dot, then the red flash.
+/// The layers of a frame, in the order they are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// The G4 world.
+    World,
+    /// The G4 panels: their shapes, the coins and the panel words.
+    Panels,
+    /// The dark layer over the whole window.
+    Dark,
+    /// Filled boxes.
+    Boxes,
+    /// Box edges.
+    Edges,
+    /// The red flash of `pop_lost`.
+    RedFlash,
+    /// The dark bands behind the words of a match (G6 section 10.1).
+    Bands,
+    /// The words of the boxes and of the match.
+    Texts,
+    /// The press dot of the preview.
+    PressDot,
+}
+
+/// The drawing order (G6 section 10.1: the world, the panels, the red flash, then all bands,
+/// then the words). The renderer draws a frame layer by layer in this order.
+pub const LAYERS: [Layer; 9] = [
+    Layer::World,
+    Layer::Panels,
+    Layer::Dark,
+    Layer::Boxes,
+    Layer::Edges,
+    Layer::RedFlash,
+    Layer::Bands,
+    Layer::Texts,
+    Layer::PressDot,
+];
+
+/// Everything one frame shows, drawn in the order of `LAYERS`.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub view: ViewState,
@@ -397,6 +447,8 @@ pub struct Frame {
     pub coins: Vec<Coin>,
     pub dark: f64,
     pub boxes: Vec<FilledBox>,
+    pub edges: Vec<Edge>,
+    pub bands: Vec<FilledBox>,
     pub texts: Vec<TextItem>,
     pub press_dot: Option<PressDot>,
     pub red_flash: f64,
@@ -406,6 +458,60 @@ impl Frame {
     /// Every text of the frame, panel words first.
     pub fn all_texts(&self) -> impl Iterator<Item = &TextItem> {
         self.panel_texts.iter().chain(self.texts.iter())
+    }
+}
+
+/// The black of the bands behind the words of a match (G6 section 10.1).
+pub const BAND_ALPHA: f64 = 0.75;
+/// A band is as wide as the drawn text plus this.
+pub const BAND_EXTRA_WIDTH: f64 = 28.0;
+/// A pop-up word's band reaches this far above and below its base line.
+pub const POP_BAND_ABOVE: f64 = 27.0;
+pub const POP_BAND_BELOW: f64 = 7.0;
+/// `lost_wait` is centred at this y, its band from y 485 to y 515.
+pub const LOST_WAIT_Y: f64 = 500.0;
+pub const LOST_WAIT_BAND: (f64, f64) = (485.0, 515.0);
+
+/// The band behind one word of a match, centred at x 640: as wide as the drawn text plus 28,
+/// from `top` to `bottom`, 75% black times `alpha`.
+pub fn band_behind(t: &TextItem, fm: &FontMetrics, top: f64, bottom: f64, alpha: f64) -> FilledBox {
+    let w = fm.width(&t.text, t.size) + BAND_EXTRA_WIDTH;
+    ((640.0 - w / 2.0, top, w, bottom - top), [0.0, 0.0, 0.0, (BAND_ALPHA * alpha) as f32])
+}
+
+/// The bands of the words of a match: one behind each pop-up word (27 above to 7 below its
+/// base line, fading with the word) and one behind `lost_wait`.
+pub fn match_bands(texts: &[TextItem], fm: &FontMetrics) -> Vec<FilledBox> {
+    texts
+        .iter()
+        .filter_map(|t| match t.key {
+            "pop_kept" | "pop_lost" | "pop_wasted" => Some(band_behind(
+                t,
+                fm,
+                t.baseline - POP_BAND_ABOVE,
+                t.baseline + POP_BAND_BELOW,
+                f64::from(t.colour[3]),
+            )),
+            "lost_wait" => Some(band_behind(t, fm, LOST_WAIT_BAND.0, LOST_WAIT_BAND.1, 1.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Where the "+N" of the carried gold stands (its centre x and base line) when the part `f`
+/// (0..1) of Homeward is over (G6 section 10.3): from the standing place `stand` only to the
+/// right to x 640 at the same height while f is below 0.5, then only up to the bottom edge of
+/// the kept-gold hexagon, each part at an even pace.
+pub fn carried_place(stand: P2, f: f64) -> P2 {
+    let f = f.clamp(0.0, 1.0);
+    let x_end = layout::HEX_CENTRE.0;
+    let y_end = layout::HEX_CENTRE.1 + layout::HEX_SIZE.1 / 2.0;
+    if f < 0.5 {
+        let u = f / 0.5;
+        P2::new(stand.x + (x_end - stand.x) * u, stand.y)
+    } else {
+        let u = (f - 0.5) / 0.5;
+        P2::new(x_end, stand.y + (y_end - stand.y) * u)
     }
 }
 
@@ -449,10 +555,10 @@ pub fn panel_texts(v: &ViewState, show_time: bool, stage: &Stage, words: &Words,
     }
     let mut coins = Vec::new();
     if let Some(cg) = v.carried {
-        let stand = stage.carried_anchor(v.cam, v.zoom);
-        let target = P2::new(layout::HEX_CENTRE.0, layout::HEX_CENTRE.1 + layout::HEX_SIZE.1 / 2.0);
+        // Worked out for a zoom of 1.0, so the near-miss hold does not zoom it (G6 10.3).
+        let stand = stage.carried_anchor(v.cam, 1.0);
         let f = cg.fly;
-        let at = P2::new(stand.x + (target.x - stand.x) * f, stand.y + (target.y - stand.y) * f);
+        let at = carried_place(stand, f);
         let scale = 1.0 - 0.5 * f;
         let alpha = 1.0 - f;
         let text = format!("+{}", cg.gold);
@@ -504,6 +610,9 @@ pub fn best_text(score: u32, best_before: Option<u32>, words: &Words) -> (&'stat
 /// The result box (G5 section 6).
 pub const RESULT_BOX: (f64, f64, f64, f64) = (200.0, 112.0, 880.0, 300.0);
 
+/// The base line of `res_title` (G6 section 10.2; it was 150).
+pub const RES_TITLE_BASELINE: f64 = 140.0;
+
 /// One result-screen line: its key, text, size before shrinking, colour and base line.
 pub type ResultLine = (&'static str, String, f64, Rgba, f64);
 
@@ -524,7 +633,7 @@ pub fn result_lines(m: &Match, best_before: Option<u32>, words: &Words) -> Vec<R
     );
     let again = words.text("res_again", &[("seed", Value::Whole(m.seed() as i64))]);
     vec![
-        ("res_title", words.text("res_title", &[]), 26.0, LIGHT_GREY, 150.0),
+        ("res_title", words.text("res_title", &[]), 26.0, LIGHT_GREY, RES_TITLE_BASELINE),
         ("score", m.score().to_string(), 144.0, GOLD, 262.0),
         (fix_key, fix, 22.0, WHITE, 304.0),
         (best_key, best, 22.0, SKY_BLUE, 334.0),
@@ -571,6 +680,8 @@ pub fn preview_frame(p: &Preview, stage: &Stage, words: &Words, fm: &FontMetrics
             ((24.0, 24.0, tag_w + 40.0, 64.0), [0.0, 0.0, 0.0, 0.65]),
             ((440.0, 560.0, 400.0, 84.0), [0.0, 0.0, 0.0, 0.6]),
         ],
+        edges: Vec::new(),
+        bands: Vec::new(),
         texts: vec![
             item("tag_preview", tag, 40.0, YELLOW, 44.0, 70.0, Align::Left),
             item("band_start", words.text("band_start", &[]), 44.0, GOLD, 640.0, centred_on(616.0, 44.0), Align::Centre),
@@ -591,6 +702,8 @@ pub fn start_box_frame(real: &Match, stage: &Stage, words: &Words, fm: &FontMetr
         coins,
         dark: 0.0,
         boxes: vec![((444.0, 520.0, 572.0, 176.0), [0.0, 0.0, 0.0, 0.78])],
+        edges: Vec::new(),
+        bands: Vec::new(),
         texts: vec![
             item("start_1", words.text("start_1", &[]), 24.0, WHITE, 730.0, 548.0, Align::Centre),
             item("start_2", words.text("start_2", &[]), 24.0, WHITE, 730.0, 576.0, Align::Centre),
@@ -612,14 +725,29 @@ pub fn result_frame(real: &Match, best_before: Option<u32>, stage: &Stage, words
         coins,
         dark: 0.0,
         boxes: vec![(RESULT_BOX, [0.0, 0.0, 0.0, 0.88])],
+        edges: Vec::new(),
+        bands: Vec::new(),
         texts: result_items(result_lines(real, best_before, words), fm),
         press_dot: None,
         red_flash: 0.0,
     }
 }
 
+/// `pop_wasted` stays at full opacity until this many seconds are left, then fades out (G6
+/// section 10.1).
+pub const WASTED_FADE_SECONDS: f64 = 0.3;
+
+/// The opacity of a pop-up word with `left_s` seconds left: the others fade over their last
+/// second (G5 section 5), `pop_wasted` over its last 0.3 s.
+pub fn pop_alpha(kind: PopKind, left_s: f64) -> f64 {
+    match kind {
+        PopKind::Wasted => (left_s / WASTED_FADE_SECONDS).min(1.0),
+        _ => left_s.min(1.0),
+    }
+}
+
 /// The pop-up words now on screen (section 5): stacked from y 590 down by 34 px, rising 30 px
-/// per second and fading out over their last second.
+/// per second and fading out (`pop_alpha`).
 pub fn pop_items(pops: &[Pop], words: &Words) -> Vec<TextItem> {
     pops.iter()
         .enumerate()
@@ -631,7 +759,7 @@ pub fn pop_items(pops: &[Pop], words: &Words) -> Vec<TextItem> {
                 k => words.text(k.key(), &[("gold", Value::Whole(p.gold.into()))]),
             };
             let baseline = 590.0 + 34.0 * i as f64 - 30.0 * age_s;
-            item(p.kind.key(), text, 30.0, with_alpha(p.kind.colour(), left_s.min(1.0)), 640.0, baseline, Align::Centre)
+            item(p.kind.key(), text, 30.0, with_alpha(p.kind.colour(), pop_alpha(p.kind, left_s)), 640.0, baseline, Align::Centre)
         })
         .collect()
 }
@@ -645,11 +773,12 @@ pub fn match_frame(game: &Game, stage: &Stage, words: &Words, fm: &FontMetrics) 
     if real.phase() == Phase::Lost {
         let left = LOST_TICKS.saturating_sub(real.phase_timer());
         let t = words.text("lost_wait", &[("secs", Value::Tenths(tenths(left.into())))]);
-        texts.push(item("lost_wait", t, 24.0, LIGHT_RED, 640.0, centred_on(530.0, 24.0), Align::Centre));
+        texts.push(item("lost_wait", t, 24.0, LIGHT_RED, 640.0, centred_on(LOST_WAIT_Y, 24.0), Align::Centre));
     }
     let red_flash = game
         .since_reached
         .map_or(0.0, |t| 0.35 * (1.0 - f64::from(t) / f64::from(RED_FLASH_TICKS)));
+    let bands = match_bands(&texts, fm);
     Frame {
         view,
         show_time: true,
@@ -657,14 +786,16 @@ pub fn match_frame(game: &Game, stage: &Stage, words: &Words, fm: &FontMetrics) 
         coins,
         dark: 0.0,
         boxes: Vec::new(),
+        edges: Vec::new(),
+        bands,
         texts,
         press_dot: None,
         red_flash,
     }
 }
 
-/// The sizes the game draws a key at (before shrink to fit). Keys of G6 and G11, and the
-/// window title, are not drawn in this step.
+/// The sizes the game draws a key at (before shrink to fit; `rotate` is 8% of the window
+/// width, 40 at most in Korean). Keys of G11 and the window title are not drawn yet.
 pub fn key_sizes(key: &str) -> &'static [f64] {
     match key {
         "loading" => &[28.0],
@@ -682,7 +813,14 @@ pub fn key_sizes(key: &str) -> &'static [f64] {
         "fix_expired" | "fix_late" | "fix_never" | "fix_wasted" | "fix_zero" | "fix_best" => &[22.0],
         "best_first" | "best_new" | "best_same" | "best_below" => &[22.0],
         "res_counts" => &[18.0],
-        "res_again" => &[20.0],
+        "res_again" | "res_enter_name" => &[20.0],
+        "name_title" => &[44.0],
+        "name_sub" => &[20.0],
+        "name_empty" => &[24.0, 26.0],
+        "name_next" | "name_line" => &[24.0],
+        "key_del" | "key_ok" => &[30.0],
+        "board_title" | "board_mine" => &[22.0],
+        "rotate" => &[40.0],
         _ => &[],
     }
 }
@@ -807,6 +945,8 @@ pub fn picture_scenes(stage: &Stage) -> Vec<(String, Game)> {
     out.push(("recall_one_third".into(), drive(seed, ideal, stage, at(Phase::Recall, 10))));
     out.push(("recall_two_thirds".into(), drive(seed, ideal, stage, at(Phase::Recall, 20))));
     out.push(("homeward_tick_12".into(), drive(seed, ideal, stage, at(Phase::Homeward, 11))));
+    // G6 check 10: the 24th tick of Homeward (the carried gold at the turn of its way).
+    out.push(("homeward_tick_24".into(), drive(seed, ideal, stage, at(Phase::Homeward, 23))));
     out.push(("lost_first_tick".into(), drive(seed, never, stage, at(Phase::Lost, 0))));
     let most = {
         let mut m = Match::new(seed);

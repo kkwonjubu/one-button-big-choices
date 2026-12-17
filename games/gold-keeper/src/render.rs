@@ -10,49 +10,24 @@ use macroquad::miniquad::{
 };
 use macroquad::prelude::*;
 
-use crate::font::{step_for, Align, FontMetrics, EXTRA_CHARS, FONT_BYTES, KOREAN_STEPS, LADDER};
-use crate::screens::{Frame, PressDot, TextItem};
-use crate::sheet::{find_marks, ClipId, Marks, Rig, SheetData, P2};
+use crate::font::{step_for, Align, FontMetrics, EXTRA_CHARS, KOREAN_STEPS, LADDER};
+use crate::screens::{Frame, Layer, PressDot, TextItem, LAYERS};
+use crate::sheet::{find_marks, ClipId, Marks, P2};
+use crate::upright::{UprightScreen, UprightShape};
 use crate::view::{
     cell_dest, layout, map_path, to_screen, Stage, ViewState, BG_WORLD, K, SCREEN_H, SCREEN_W,
 };
+use crate::web::Materials;
 use crate::words::{is_hangul, Words, ENGLISH, KOREAN};
 
-/// The data files and sheets of the nine clips, built into the program.
-const DATA: [&str; 9] = [
-    include_str!("../../../materials/gold-keeper/art/scout_idle.txt"),
-    include_str!("../../../materials/gold-keeper/art/scout_look.txt"),
-    include_str!("../../../materials/gold-keeper/art/scout_pick.txt"),
-    include_str!("../../../materials/gold-keeper/art/scout_run.txt"),
-    include_str!("../../../materials/gold-keeper/art/scout_stop.txt"),
-    include_str!("../../../materials/gold-keeper/art/hunter_run.txt"),
-    include_str!("../../../materials/gold-keeper/art/hunter_stop.txt"),
-    include_str!("../../../materials/gold-keeper/art/hunter_reach.txt"),
-    include_str!("../../../materials/gold-keeper/art/hunter_lost.txt"),
-];
-const SHEETS: [&[u8]; 9] = [
-    include_bytes!("../../../materials/gold-keeper/art/scout_idle.png"),
-    include_bytes!("../../../materials/gold-keeper/art/scout_look.png"),
-    include_bytes!("../../../materials/gold-keeper/art/scout_pick.png"),
-    include_bytes!("../../../materials/gold-keeper/art/scout_run.png"),
-    include_bytes!("../../../materials/gold-keeper/art/scout_stop.png"),
-    include_bytes!("../../../materials/gold-keeper/art/hunter_run.png"),
-    include_bytes!("../../../materials/gold-keeper/art/hunter_stop.png"),
-    include_bytes!("../../../materials/gold-keeper/art/hunter_reach.png"),
-    include_bytes!("../../../materials/gold-keeper/art/hunter_lost.png"),
-];
-const BG: &[u8] = include_bytes!("../../../materials/gold-keeper/art/bg.png");
+/// The characters of a player name (G6 section 4) and the marks drawn with it, baked at
+/// every step besides the word files.
+pub const NAME_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 
 /// The nine clips' data, parsed from the files built into the program.
-pub fn built_in_rig() -> Rig {
-    let clips = DATA
-        .iter()
-        .zip(ClipId::ALL)
-        .map(|(t, id)| {
-            SheetData::parse(t).unwrap_or_else(|e| panic!("{}: {e}", id.file_stem()))
-        })
-        .collect();
-    Rig { clips }
+#[cfg(not(target_arch = "wasm32"))]
+pub fn built_in_rig() -> crate::sheet::Rig {
+    Materials::built_in().rig().unwrap_or_else(|e| panic!("{e}"))
 }
 
 const GLOW_VERTEX: &str = r#"#version 100
@@ -91,13 +66,20 @@ pub struct Art {
 }
 
 impl Art {
-    /// Load everything. Needs the window (textures live on the GPU).
+    /// Load everything from the materials built into the program. Needs the window
+    /// (textures live on the GPU).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Self {
-        let rig = built_in_rig();
+        Self::from_materials(&Materials::built_in())
+    }
+
+    /// Make everything from loaded materials. Needs the window.
+    pub fn from_materials(mats: &Materials) -> Self {
+        let rig = mats.rig().expect("the frame data files parse");
         let mut sheets = Vec::new();
         let mut marks = Vec::new();
         for id in ClipId::ALL {
-            let bytes = SHEETS[id.index()];
+            let bytes = &mats.sheets[id.index()][..];
             let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
             tex.set_filter(FilterMode::Linear);
             let clip_marks = if id.is_scout() {
@@ -113,7 +95,7 @@ impl Art {
             sheets.push(tex);
             marks.push(clip_marks);
         }
-        let bg = Texture2D::from_file_with_format(BG, Some(ImageFormat::Png));
+        let bg = Texture2D::from_file_with_format(&mats.bg, Some(ImageFormat::Png));
         bg.set_filter(FilterMode::Linear);
         let soft = soft_texture();
         let column = column_texture();
@@ -227,17 +209,29 @@ fn soft_texture() -> Texture2D {
 /// Set the camera so that the 1280 x 720 virtual screen fills the window, scaled by
 /// min(width/1280, height/720) and centred.
 pub fn set_virtual_screen() {
-    let (sw, sh) = (screen_width(), screen_height());
+    set_camera(&virtual_camera(screen_width(), screen_height()));
+}
+
+/// The camera of `set_virtual_screen` for a window of `sw` x `sh` pixels: virtual (0, 0) at
+/// the top left of the picture area, (1280, 720) at its bottom right.
+///
+/// Drawing to the screen (no render target), the engine's camera matrix turns y over itself
+/// (macroquad 0.4.16 `Camera2D::matrix`), so the zoom is positive in y here; with
+/// `Camera2D::from_display_rect`, whose zoom is negative in y, the picture stood upside down.
+/// The viewport (GL: x from the left, y from the bottom) has its edges rounded to whole
+/// pixels, so every point lies within 0.5 px of its place.
+pub fn virtual_camera(sw: f32, sh: f32) -> Camera2D {
     let s = (sw / SCREEN_W as f32).min(sh / SCREEN_H as f32);
     let (w, h) = (SCREEN_W as f32 * s, SCREEN_H as f32 * s);
-    let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32));
-    cam.viewport = Some((
-        ((sw - w) / 2.0) as i32,
-        ((sh - h) / 2.0) as i32,
-        w as i32,
-        h as i32,
-    ));
-    set_camera(&cam);
+    let (left, bottom) = ((sw - w) / 2.0, (sh - h) / 2.0);
+    let (x0, x1) = (left.round() as i32, (left + w).round() as i32);
+    let (y0, y1) = (bottom.round() as i32, (bottom + h).round() as i32);
+    Camera2D {
+        target: vec2(SCREEN_W as f32 / 2.0, SCREEN_H as f32 / 2.0),
+        zoom: vec2(2.0 / SCREEN_W as f32, 2.0 / SCREEN_H as f32),
+        viewport: Some((x0, y0, x1 - x0, y1 - y0)),
+        ..Default::default()
+    }
 }
 
 fn c(r: f32, g: f32, b: f32, a: f32) -> Color {
@@ -274,15 +268,16 @@ fn soft_spot(art: &Art, centre: P2, w: f64, h: f64, colour: Color) {
 /// not a Korean letter, and the extra characters of G5 section 3.
 pub fn ladder_chars() -> Vec<char> {
     let mut set: Vec<char> = all_word_chars().into_iter().filter(|c| !is_hangul(*c)).collect();
+    set.extend(NAME_CHARS.chars());
     set.sort_unstable();
     set.dedup();
     set
 }
 
-/// Every visible character of both word files (placeholders filled with digits) and the
-/// extra characters.
+/// Every visible character of both word files (placeholders filled with digits), the extra
+/// characters and the characters of a name.
 pub fn all_word_chars() -> Vec<char> {
-    let mut set: Vec<char> = EXTRA_CHARS.chars().collect();
+    let mut set: Vec<char> = EXTRA_CHARS.chars().chain(NAME_CHARS.chars()).collect();
     for file in [ENGLISH, KOREAN] {
         let w = Words::parse(file).expect("word file parses");
         for t in w.visible_with_digits() {
@@ -312,45 +307,111 @@ pub fn missing_glyphs(plan: &[(u16, Vec<char>)], t: &TextItem) -> Vec<(char, u16
     t.text.chars().filter(|c| !chars.contains(c)).map(|c| (c, step)).collect()
 }
 
-/// The imported font with every step baked into its glyph texture once, while loading.
+/// The largest side of a picture that goes to the graphics card: some phones and laptops take
+/// no larger one.
+pub const MAX_TEXTURE_SIDE: u32 = 4096;
+
+/// For the native programs, set before the window opens: a panic writes its message and its
+/// place to stderr and ends the process at once with exit code 1. So a failure never aborts
+/// (the system would show a crash window), never ends with exit code 0, and the code after the
+/// panic (such as the summary of the picture program) never runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn exit_on_panic() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".to_string());
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "(unknown place)".to_string());
+        eprintln!("panic: {message} at {place}");
+        std::process::exit(1);
+    }));
+}
+
+/// The imported font with every step baked into its glyph textures once, while loading.
+///
+/// Each step of `bake_plan` has its own engine font, so its own glyph texture. The engine
+/// keeps the glyphs of a font in one texture of 512 x 512 px that doubles when a glyph does
+/// not fit and then packs all glyphs again in no fixed order, rows as tall as their tallest
+/// glyph; it also doubles when a glyph would end 1 px before the end of a row. With all steps
+/// in one font that texture grew to 32768 x 32768 px. With one font per step each texture
+/// holds the engine's 255 characters at 15 px and one step; the picture program reads their
+/// sizes from the graphics card and fails above `MAX_TEXTURE_SIDE`.
 pub struct Text {
-    font: Font,
+    /// One font per step: its step, a visible character of it and the font.
+    fonts: Vec<(u16, char, Font)>,
     baked: HashSet<(char, u16)>,
     /// Glyphs drawn that were not baked (each would grow or rebuild the glyph texture).
     misses: RefCell<BTreeSet<(char, u16)>>,
 }
 
 impl Text {
+    /// Load the font built into the program and bake it (`from_font`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load() -> Text {
+        Text::from_font(crate::font::FONT_BYTES)
+    }
+
     /// Load the font and bake all steps, largest first: the ladder steps with every
     /// character that is not a Korean letter, the Korean steps with every character.
-    pub fn load() -> Text {
-        let mut font = load_ttf_font_from_bytes(FONT_BYTES).expect("the built-in font loads");
-        font.set_filter(FilterMode::Linear);
+    pub fn from_font(bytes: &[u8]) -> Text {
+        let mut fonts = Vec::new();
         let mut baked = HashSet::new();
         for (size, chars) in bake_plan() {
+            let mut font = load_ttf_font_from_bytes(bytes).expect("the font loads");
+            font.set_filter(FilterMode::Linear);
             font.populate_font_cache(&chars, size);
             baked.extend(chars.iter().map(|&c| (c, size)));
+            let first = chars.iter().copied().find(|c| !c.is_whitespace()).unwrap_or(chars[0]);
+            fonts.push((size, first, font));
+            // The glyph texture goes to the GPU at its first use after it grew; use it once
+            // here, so that happens while loading and not at the first word of the game.
+            Text::draw_out_of_sight(&fonts[fonts.len() - 1]);
         }
-        // The engine bakes ASCII at 15 when it loads a font; 15 is a ladder step.
+        // The engine bakes ASCII at 15 when it loads a font; 15 is a ladder step, and every
+        // font has them.
         baked.extend(Font::ascii_character_list().into_iter().map(|c| (c, 15)));
-        // The glyph texture goes to the GPU at its first use after it grew; use it once
-        // here, so that happens while loading and not at the first word of the game.
+        Text {
+            fonts,
+            baked,
+            misses: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    /// Draw the first glyph of a font out of sight, fully transparent.
+    fn draw_out_of_sight((size, first, font): &(u16, char, Font)) {
         draw_text_ex(
-            "0",
-            -100.0,
-            -100.0,
+            first.to_string(),
+            -300.0,
+            -300.0,
             TextParams {
-                font: Some(&font),
-                font_size: LADDER[0],
+                font: Some(font),
+                font_size: *size,
                 color: Color::new(0.0, 0.0, 0.0, 0.0),
                 ..Default::default()
             },
         );
-        Text {
-            font,
-            baked,
-            misses: RefCell::new(BTreeSet::new()),
-        }
+    }
+
+    /// The step of each engine font, largest first (the order of `bake_plan`).
+    pub fn font_steps(&self) -> Vec<u16> {
+        self.fonts.iter().map(|(s, _, _)| *s).collect()
+    }
+
+    /// Draw one baked glyph of the engine font `i`, out of sight and fully transparent: after
+    /// the drawing is flushed, the glyph texture of that font is the texture bound last.
+    pub fn draw_glyph_of_font(&self, i: usize) {
+        Text::draw_out_of_sight(&self.fonts[i]);
+    }
+
+    /// The engine font of a step (every step the drawing uses is in `bake_plan`).
+    fn font_index(&self, step: u16) -> usize {
+        self.fonts.iter().position(|(s, _, _)| *s == step).unwrap_or(0)
     }
 
     /// Glyphs drawn so far that were not baked.
@@ -391,7 +452,7 @@ impl Text {
             x as f32,
             t.baseline as f32,
             TextParams {
-                font: Some(&self.font),
+                font: Some(&self.fonts[self.font_index(step)].2),
                 font_size: step,
                 font_scale: (t.size / f64::from(step)) as f32,
                 color: Color::new(r, g, b, a),
@@ -706,35 +767,86 @@ fn draw_press_dot(d: &PressDot) {
     draw_circle(x, y, d.radius as f32, c(1.0, 1.0, 1.0, d.alpha as f32));
 }
 
-/// Draw one frame: the G4 view with its panel words and coins, the dark layer, the boxes and
-/// their words, the press dot and the red flash.
+fn fill(b: &crate::screens::FilledBox) {
+    let ((x, y, w, h), [r, g, bl, a]) = *b;
+    draw_rectangle(x as f32, y as f32, w as f32, h as f32, c(r, g, bl, a));
+}
+
+/// Draw one frame, layer by layer in the order of `LAYERS`: the G4 view, its panels with
+/// their words and coins, the dark layer, boxes and edges, the red flash, the bands, the
+/// words and the press dot.
 pub fn draw_frame(art: &Art, text: &Text, fm: &FontMetrics, f: &Frame) {
-    draw_world(art, &f.view);
-    draw_panel_shapes(&f.view, f.show_time);
-    let (hw, hh) = layout::COIN_HALF;
-    for (at, scale, alpha) in &f.coins {
-        let (x, y, s, a) = (at.x as f32, at.y as f32, *scale as f32, *alpha as f32);
-        draw_ellipse(x, y, hw as f32 * s, hh as f32 * s, 0.0, c(0.85, 0.62, 0.15, a));
-        draw_ellipse_lines(x, y, hw as f32 * s, hh as f32 * s, 0.0, 1.5, c(1.0, 0.9, 0.5, a));
+    for layer in LAYERS {
+        match layer {
+            Layer::World => draw_world(art, &f.view),
+            Layer::Panels => {
+                draw_panel_shapes(&f.view, f.show_time);
+                let (hw, hh) = layout::COIN_HALF;
+                for (at, scale, alpha) in &f.coins {
+                    let (x, y, s, a) = (at.x as f32, at.y as f32, *scale as f32, *alpha as f32);
+                    draw_ellipse(x, y, hw as f32 * s, hh as f32 * s, 0.0, c(0.85, 0.62, 0.15, a));
+                    draw_ellipse_lines(x, y, hw as f32 * s, hh as f32 * s, 0.0, 1.5, c(1.0, 0.9, 0.5, a));
+                }
+                for t in &f.panel_texts {
+                    text.draw(fm, t);
+                }
+            }
+            Layer::Dark => {
+                if f.dark > 0.0 {
+                    draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.0, 0.0, 0.0, f.dark as f32));
+                }
+            }
+            Layer::Boxes => f.boxes.iter().for_each(fill),
+            Layer::Edges => {
+                for ((x, y, w, h), [r, g, b, a], width) in &f.edges {
+                    draw_rectangle_lines(*x as f32, *y as f32, *w as f32, *h as f32, *width as f32, c(*r, *g, *b, *a));
+                }
+            }
+            Layer::RedFlash => {
+                if f.red_flash > 0.0 {
+                    draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.95, 0.08, 0.05, f.red_flash as f32));
+                }
+            }
+            Layer::Bands => f.bands.iter().for_each(fill),
+            Layer::Texts => {
+                for t in &f.texts {
+                    text.draw(fm, t);
+                }
+            }
+            Layer::PressDot => {
+                if let Some(d) = &f.press_dot {
+                    draw_press_dot(d);
+                }
+            }
+        }
     }
-    for t in &f.panel_texts {
-        text.draw(fm, t);
+}
+
+/// Draw the upright-phone screen (G6 section 7) in window pixels: black, the two phone
+/// outlines, the arrow and the word.
+pub fn draw_upright(text: &Text, fm: &FontMetrics, u: &UprightScreen) {
+    clear_background(BLACK);
+    set_default_camera();
+    for s in &u.shapes {
+        match s {
+            UprightShape::Lines { points, width, colour } => {
+                let [r, g, b, a] = *colour;
+                for w in points.windows(2) {
+                    draw_line(w[0].x as f32, w[0].y as f32, w[1].x as f32, w[1].y as f32, *width as f32, c(r, g, b, a));
+                }
+                // Round joins, so thick outlines have no gaps at their corners.
+                for p in points {
+                    draw_circle(p.x as f32, p.y as f32, (*width / 2.0) as f32, c(r, g, b, a));
+                }
+            }
+            UprightShape::Triangle { points, colour } => {
+                let [r, g, b, a] = *colour;
+                let v = |p: P2| vec2(p.x as f32, p.y as f32);
+                draw_triangle(v(points[0]), v(points[1]), v(points[2]), c(r, g, b, a));
+            }
+        }
     }
-    if f.dark > 0.0 {
-        draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.0, 0.0, 0.0, f.dark as f32));
-    }
-    for ((x, y, w, h), [r, g, b, a]) in &f.boxes {
-        draw_rectangle(*x as f32, *y as f32, *w as f32, *h as f32, c(*r, *g, *b, *a));
-    }
-    for t in &f.texts {
-        text.draw(fm, t);
-    }
-    if let Some(d) = &f.press_dot {
-        draw_press_dot(d);
-    }
-    if f.red_flash > 0.0 {
-        draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.95, 0.08, 0.05, f.red_flash as f32));
-    }
+    text.draw(fm, &u.word);
 }
 
 /// The loading screen: one word on black, before the pictures of the game are loaded.
@@ -753,6 +865,19 @@ pub fn flip_rows(bytes: &mut [u8], width: usize, height: usize) {
         let (top, bottom) = bytes.split_at_mut((height - 1 - y) * row);
         top[y * row..(y + 1) * row].swap_with_slice(&mut bottom[..row]);
     }
+}
+
+/// Set every alpha of an RGBA picture to 255 and leave red, green and blue as they are (G6
+/// section 10.4: a capture has alpha below 1 in many places).
+pub fn set_opaque(bytes: &mut [u8]) {
+    for px in bytes.chunks_exact_mut(4) {
+        px[3] = 255;
+    }
+}
+
+/// The lowest alpha of an RGBA picture (255 for an empty one).
+pub fn lowest_alpha(bytes: &[u8]) -> u8 {
+    bytes.chunks_exact(4).map(|px| px[3]).min().unwrap_or(255)
 }
 
 /// Count the distinct colours of an RGBA image (stops counting at `limit`).

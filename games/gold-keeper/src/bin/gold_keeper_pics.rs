@@ -15,7 +15,10 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use gold_keeper::font::{Align, FontMetrics};
-use gold_keeper::render::{distinct_colours, draw_frame, flip_rows, texture_probe, Art, Text};
+use gold_keeper::render::{
+    distinct_colours, draw_frame, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
+    MAX_TEXTURE_SIDE,
+};
 use gold_keeper::screens::{
     fit_values, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_MAX_WIDTH, WHITE,
 };
@@ -27,6 +30,9 @@ use macroquad::prelude::*;
 const TIME_LIMIT: f64 = 50.0;
 
 fn conf() -> Conf {
+    // Before the window opens: a panic ends the program with exit code 1 and no summary,
+    // never an abort.
+    gold_keeper::render::exit_on_panic();
     Conf {
         window_title: "Gold Keeper pictures".to_string(),
         window_width: SCREEN_W as i32,
@@ -130,6 +136,160 @@ mod place {
     }
 }
 
+/// The size of a glyph texture as the graphics card holds it.
+#[cfg(target_os = "macos")]
+mod gpu {
+    use macroquad::miniquad::gl::{glActiveTexture, glGetIntegerv, GL_TEXTURE0, GL_TEXTURE_2D};
+
+    const GL_TEXTURE_BINDING_2D: u32 = 0x8069;
+    const GL_TEXTURE_WIDTH: u32 = 0x1000;
+    const GL_TEXTURE_HEIGHT: u32 = 0x1001;
+
+    // Not among the engine's GL functions; part of the system's OpenGL, which the engine uses.
+    #[link(name = "OpenGL", kind = "framework")]
+    extern "C" {
+        fn glGetTexLevelParameteriv(target: u32, level: i32, pname: u32, params: *mut i32);
+    }
+
+    /// The GL name, width and height of the texture bound to unit 0, read from the graphics
+    /// card. Call it right after the drawing was flushed.
+    pub fn bound_texture() -> Option<(u32, u32, u32)> {
+        let (mut name, mut w, mut h) = (0i32, 0i32, 0i32);
+        unsafe {
+            glActiveTexture(GL_TEXTURE0);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &mut name);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &mut w);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &mut h);
+        }
+        (name > 0 && w > 0 && h > 0).then_some((name as u32, w as u32, h as u32))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod gpu {
+    /// No size query of the graphics card is used on this system.
+    pub fn bound_texture() -> Option<(u32, u32, u32)> {
+        None
+    }
+}
+
+/// Ends the program with exit code 1, without a summary, when a screen capture is not
+/// 1280 x 720.
+fn check_capture_size(img: &Image, what: &str, summary: &str) {
+    if f64::from(img.width) != SCREEN_W || f64::from(img.height) != SCREEN_H {
+        eprint!("{summary}");
+        eprintln!("capture {what}: {} x {}, not {SCREEN_W} x {SCREEN_H}", img.width, img.height);
+        std::process::exit(1);
+    }
+}
+
+/// The direction check before the scenes: one white box at x 20, y 20, 60 x 30 px on black,
+/// drawn once with the engine's default camera and once through `set_virtual_screen`, each
+/// captured and saved as a PNG (not a scene), then read back from disk: the pixel at x 50,
+/// y 35 must be white and the one at x 50, y 685 black in both. Ends the program with exit
+/// code 1, without a summary, when not.
+async fn direction_check(dir: &std::path::Path, summary: &mut String) {
+    let box_white = Color::new(1.0, 1.0, 1.0, 1.0);
+    let mut failed = Vec::new();
+    for (file, virtual_screen) in [("00_direction_default_camera.png", false), ("00_direction_virtual_screen.png", true)] {
+        // A few frames first, so the window is on screen before the capture.
+        for i in 0..=20 {
+            if virtual_screen {
+                set_virtual_screen();
+            } else {
+                set_default_camera();
+            }
+            clear_background(BLACK);
+            draw_rectangle(20.0, 20.0, 60.0, 30.0, box_white);
+            if i == 20 {
+                let img = get_screen_data();
+                check_capture_size(&img, file, summary);
+                // The capture comes bottom row first; `export_png` turns it over once.
+                img.export_png(dir.join(file).to_str().expect("path"));
+            }
+            next_frame().await;
+        }
+        set_default_camera();
+        let bytes = std::fs::read(dir.join(file)).expect("direction picture");
+        let read = Image::from_file_with_format(&bytes, None).expect("a PNG");
+        let rgb = |x: u32, y: u32| {
+            let i = ((y * u32::from(read.width) + x) * 4) as usize;
+            [read.bytes[i], read.bytes[i + 1], read.bytes[i + 2]]
+        };
+        let (top, bottom) = (rgb(50, 35), rgb(50, 685));
+        let ok = top == [255, 255, 255] && bottom == [0, 0, 0];
+        if !ok {
+            failed.push(file);
+        }
+        writeln!(
+            summary,
+            "direction {file}: {} x {} read back from disk; pixel (50, 35) {top:?} {}, pixel (50, 685) {bottom:?} {}",
+            read.width,
+            read.height,
+            if top == [255, 255, 255] { "white" } else { "NOT WHITE" },
+            if bottom == [0, 0, 0] { "black" } else { "NOT BLACK" }
+        )
+        .unwrap();
+    }
+    if !failed.is_empty() {
+        eprint!("{summary}");
+        eprintln!("direction check failed: {failed:?}");
+        std::process::exit(1);
+    }
+}
+
+/// One summary line per bake step: the sizes of its glyph textures (one per engine font of the
+/// step), read from the graphics card: each font's glyph is drawn alone and flushed, and the
+/// texture bound last is its glyph texture. Ends the program with exit code 1, without a
+/// summary, when a size cannot be read, two fonts show the same texture, or a side is above
+/// `MAX_TEXTURE_SIDE`.
+fn glyph_texture_lines(text: &Text, when: &str, summary: &mut String) {
+    let mut seen: Vec<u32> = Vec::new();
+    let mut failed = Vec::new();
+    let steps = text.font_steps();
+    let mut largest = 0;
+    let mut i = 0;
+    while i < steps.len() {
+        let step = steps[i];
+        let mut sizes = Vec::new();
+        while i < steps.len() && steps[i] == step {
+            unsafe { get_internal_gl().flush() };
+            text.draw_glyph_of_font(i);
+            unsafe { get_internal_gl().flush() };
+            match gpu::bound_texture() {
+                Some((name, w, h)) => {
+                    if seen.contains(&name) {
+                        failed.push(format!("step {step}: GL texture {name} again"));
+                    }
+                    seen.push(name);
+                    if w > MAX_TEXTURE_SIDE || h > MAX_TEXTURE_SIDE {
+                        failed.push(format!("step {step}: {w} x {h} is above {MAX_TEXTURE_SIDE}"));
+                    }
+                    largest = largest.max(w).max(h);
+                    sizes.push(format!("{w} x {h} (GL texture {name})"));
+                }
+                None => {
+                    failed.push(format!("step {step}: size not read"));
+                    sizes.push("NOT READ".to_string());
+                }
+            }
+            i += 1;
+        }
+        writeln!(summary, "glyph textures {when}, step {step}: {}", sizes.join(", ")).unwrap();
+    }
+    writeln!(
+        summary,
+        "glyph textures {when}: {} textures, read from the graphics card; largest side {largest} (limit {MAX_TEXTURE_SIDE})",
+        steps.len()
+    )
+    .unwrap();
+    if !failed.is_empty() {
+        eprint!("{summary}");
+        eprintln!("glyph texture check failed {when}: {failed:?}");
+        std::process::exit(1);
+    }
+}
+
 /// One summary line for the window frame read back, with a clear note when it lies further
 /// than the tolerance from the place asked for.
 fn frame_line(when: &str, asked: Option<(f64, f64)>, frame: Option<WindowFrame>) -> String {
@@ -227,7 +387,12 @@ async fn main() {
         None => false,
     };
     let frame_after_move = frame_line("after the move", asked, place::frame());
-    let dir = PathBuf::from(std::env::args().nth(1).expect("give the output folder"));
+    let dir = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .filter(|d| !d.is_empty())
+            .expect("give the output folder"),
+    );
     std::fs::create_dir_all(&dir).expect("output folder");
 
     let mut summary = String::new();
@@ -243,8 +408,23 @@ async fn main() {
     // Check 3: the font is loaded and every step baked; then every key of both files at
     // every size; the glyph texture must not grow or be rebuilt.
     let fm = FontMetrics::built_in();
+    let first = texture_probe();
+    let loading = get_time();
     let text = Text::load();
+    let loading = get_time() - loading;
     let before = texture_probe();
+    // One glyph texture per engine font, made at 512 x 512 and made once more at its first
+    // use when its glyphs did not fit: at most twice as many textures as fonts.
+    writeln!(
+        summary,
+        "font loading: {:.2} s; {} textures made for {} engine fonts of {} steps",
+        loading,
+        before - first - 1,
+        text.font_steps().len(),
+        gold_keeper::render::bake_plan().len()
+    )
+    .unwrap();
+    glyph_texture_lines(&text, "after loading", &mut summary);
     let words_all = every_word(&fm);
     clear_background(BLACK);
     gold_keeper::render::set_virtual_screen();
@@ -280,6 +460,8 @@ async fn main() {
     }
     writeln!(summary, "text boxes inside 1280x720 in every scene: {boxes_inside}").unwrap();
 
+    direction_check(&dir, &mut summary).await;
+
     // The art and the scenes are ready; from here on only screen captures make textures
     // (one each).
     let mid = texture_probe();
@@ -287,6 +469,7 @@ async fn main() {
     let mut warm = 0;
     let mut next = 0;
     let mut empty = 0;
+    let mut lowest_written = 255u8;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let (name, g) = &scenes[next];
         let f = frame(g, &art.stage, &words, &fm);
@@ -295,9 +478,15 @@ async fn main() {
         if warm < 20 {
             warm += 1;
         } else {
+            // The capture comes bottom row first (the GL order); `export_png` turns it over
+            // once, so the file is the right way round.
             let mut img = get_screen_data();
-            let (w, h) = (img.width as usize, img.height as usize);
-            flip_rows(&mut img.bytes, w, h);
+            check_capture_size(&img, name, &summary);
+            // G6 section 10.4: every alpha 255, red, green and blue as read.
+            let read_alpha = lowest_alpha(&img.bytes);
+            set_opaque(&mut img.bytes);
+            let written_alpha = lowest_alpha(&img.bytes);
+            lowest_written = lowest_written.min(written_alpha);
             let colours = distinct_colours(&img, 100_000);
             if colours <= 1 {
                 empty += 1;
@@ -307,7 +496,7 @@ async fn main() {
             let words_line: Vec<&str> = f.texts.iter().map(|t| t.key).collect();
             writeln!(
                 summary,
-                "{file} phase={:?} clock={} size={}x{} colours={} {} words={words_line:?}",
+                "{file} phase={:?} clock={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={} {} words={words_line:?}",
                 g.real().phase(),
                 g.real().clock(),
                 img.width,
@@ -332,12 +521,13 @@ async fn main() {
     .unwrap();
     writeln!(
         summary,
-        "pictures {}/{}; empty {empty}; seconds {:.1}",
+        "pictures {}/{}; empty {empty}; lowest alpha written over all PNGs {lowest_written}; seconds {:.1}",
         next,
         scenes.len(),
         get_time() - start
     )
     .unwrap();
+    glyph_texture_lines(&text, "after all scenes", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");
     print!("{summary}");

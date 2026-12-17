@@ -12,9 +12,15 @@
 //! The words, screens and sound (G5) are built the same way: `words` holds the two word
 //! sets, `font` the size ladder and text widths from the font file, `screens` the start,
 //! match and result screens as pure frames, and `sound` the pure sound rules.
+//!
+//! The web page (G6) adds `board` (the stored scores and their two modes), `keypad` (the name
+//! keypad), `upright` (the upright-phone pause) and `web` (the page around the game: the
+//! materials it loads, the name flow and the BEST 3 board box, and the browser's storage).
 
 pub mod autoplay;
+pub mod board;
 pub mod font;
+pub mod keypad;
 pub mod lines;
 pub mod pacing;
 pub mod plan;
@@ -23,7 +29,9 @@ pub mod rules;
 pub mod screens;
 pub mod sheet;
 pub mod sound;
+pub mod upright;
 pub mod view;
+pub mod web;
 pub mod words;
 
 pub use autoplay::{play, play_with, Autoplayer};
