@@ -26,6 +26,8 @@ The menu page `web/index.html` picks one of the two games and shows the best sco
 
 The same pages in English: serve the `web_en/` folder instead and open it the same way. It holds the same files at the same places, with English words and the English `.wasm` files, and never points to `web/`. Both sets use the same storage keys, so served from one address they share the boards and the name.
 
+At a booth, serve a set with the booth server `tools/booth-serve` (standard library only, no internet): `BOOTH.md` tells the people at the booth how to start it, which pages to open, what to do when a game stops and how to save the day's scores.
+
 ## Check it
 
 Run `cargo test --offline --locked` at the top of the repository. It runs the tests of the whole workspace: Gold Keeper, the glyph sheets and Frontline Swap.
@@ -33,6 +35,8 @@ Run `cargo test --offline --locked` at the top of the repository. It runs the te
 Gold Keeper: the rules tests, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed. The autoplay reference file `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` (SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437`) holds the results of the six autoplayers for seeds 1207 and 4242, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file`.
 
 Frontline Swap: `cargo test --offline --locked -p frontline_swap` runs its rules tests, including the acceptance checks of `docs/spec/G7_frontline_swap_rules.md`. The default seed of Frontline Swap is 2026; a test keeps it fixed. The autoplay reference file `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` (SHA-256 `3dca7d14b357711853ee34d351a9011260e057197183109203dd57d7c5281e94`) holds the results of the five autoplayers for seeds 2026 and 4242 and their totals over seeds 1 to 500, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file`.
+
+Booth server: `cargo test --offline --locked -p booth-serve` runs its tests (types, paths, ranges, real requests on both web sets, the lines of its window). The ten-minute booth soak, three clients on the release build, is not part of the normal run and is asked for by name: `cargo test --release --offline --locked -p booth-serve --test soak`.
 
 ## Build the web files
 

@@ -1,0 +1,26 @@
+[package]
+name = "booth-serve"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Booth server: serves one web set from the booth computer without the internet (G15)"
+
+# Standard library only: no dependencies.
+
+[lib]
+name = "booth_serve"
+# The crate has no examples in its doc comments; all checks are in tests/.
+doctest = false
+
+[[bin]]
+name = "booth-serve"
+path = "src/main.rs"
+
+# The booth soak of G15 section 8: asked for by name, not part of the normal test run.
+# cargo test --release --offline --locked -p booth-serve --test soak
+[[test]]
+name = "soak"
+path = "tests/soak.rs"
+harness = false
+test = false
