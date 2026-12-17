@@ -1,0 +1,14 @@
+[package]
+name = "frontline_swap"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Frontline Swap: the rules of one match, its autoplayers and tests"
+
+[lib]
+# The crate has no examples in its doc comments; all checks are in tests/.
+doctest = false
+
+# No outside crate: the rules, the seeded generator and the autoplayers are all here.
+[dependencies]
