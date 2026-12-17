@@ -146,6 +146,10 @@ dependencies = [
 [[package]]
 name = "frontline_swap"
 version = "0.1.0"
+dependencies = [
+ "glyph_sheet",
+ "macroquad",
+]
 
 [[package]]
 name = "glam"

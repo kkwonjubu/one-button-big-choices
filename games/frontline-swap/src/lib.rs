@@ -9,6 +9,10 @@
 //! All numbers are whole numbers: HP in tenths, distance in millimetres.
 
 pub mod autoplay;
+// G8: the match in a window. These files only use the rules; they change none.
+pub mod board;
+pub mod control;
+pub mod window;
 
 pub use autoplay::{play, play_with, Autoplayer};
 
@@ -237,6 +241,18 @@ pub struct Counts {
     pub big_taken: [u32; 2],
 }
 
+/// What `Match::by_hand` sets up (G8 section 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HandSetUp {
+    pub seed: u64,
+    pub clock: u32,
+    pub front: Unit,
+    /// HP in tenths, BIG first.
+    pub hp: [i32; 2],
+    /// The whole hit list; landing clocks rise strictly, from `clock` on.
+    pub hits: Vec<Hit>,
+}
+
 /// One match of Frontline Swap.
 #[derive(Clone, Debug)]
 pub struct Match {
@@ -289,6 +305,35 @@ impl Match {
             log: Vec::new(),
             clear_events: false,
         }
+    }
+
+    /// A match set up by hand (G8 section 4: the preview before the first match): in Walking
+    /// at the clock of the set-up, both units standing with the HP of the set-up, the unit of
+    /// the set-up in front, no crossing, counts and distance 0, and only the hits of the set-up.
+    /// The normal start of a match (`Match::new` and the start press) never gives this; the
+    /// rules after it are the same rules.
+    pub fn by_hand(set_up: HandSetUp) -> Match {
+        let HandSetUp {
+            seed,
+            clock,
+            front,
+            hp,
+            hits,
+        } = set_up;
+        assert!(clock < MATCH_STEPS, "the clock of a set-up lies inside the match");
+        for (unit, hp) in Unit::BOTH.into_iter().zip(hp) {
+            assert!((1..=unit.full_hp()).contains(&hp), "a set-up unit stands with 1 to full HP");
+        }
+        assert!(
+            hits.iter().all(|h| h.clock >= clock && h.clock < MATCH_STEPS),
+            "the hits of a set-up land at its clock or later, inside the match"
+        );
+        let mut m = Match::with_hits(seed, hits);
+        m.phase = Phase::Walking;
+        m.clock = clock;
+        m.front = front;
+        m.hp = hp;
+        m
     }
 
     pub fn seed(&self) -> u64 {

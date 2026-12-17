@@ -4,11 +4,23 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Frontline Swap: the rules of one match, its autoplayers and tests"
+description = "Frontline Swap: the rules of one match, its autoplayers, the match in a window and tests"
 
 [lib]
 # The crate has no examples in its doc comments; all checks are in tests/.
 doctest = false
 
-# No outside crate: the rules, the seeded generator and the autoplayers are all here.
+[[bin]]
+name = "frontline_swap"
+path = "src/main.rs"
+
+[[bin]]
+name = "frontline_swap_pics"
+path = "src/bin/frontline_swap_pics.rs"
+
+# The rules, the seeded generator and the autoplayers use no outside crate. The window part
+# uses the shared glyph sheets and the engine, at the version and with the feature list that
+# Cargo.lock and the Gold Keeper manifest already have.
 [dependencies]
+glyph_sheet = { path = "../../shared/glyph_sheet" }
+macroquad = { version = "=0.4.16", default-features = false, features = ["audio"] }
