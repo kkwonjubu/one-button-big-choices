@@ -83,6 +83,7 @@ pub enum Leave {
 pub struct Booth {
     on: bool,
     idle: u64,
+    held: bool,
     leaving: Option<Leave>,
     out: Vec<BoothOut>,
 }
@@ -119,7 +120,7 @@ impl Booth {
         if !self.on || self.leaving.is_some() {
             return false;
         }
-        if !counting || input {
+        if self.held || !counting || input {
             self.idle = 0;
             return false;
         }
@@ -129,6 +130,15 @@ impl Booth {
             return self.go(MENU_ADDRESS, Leave::Idle);
         }
         false
+    }
+
+    /// Hold the idle count at 0 (`true`), or let it run again (`false`). Either way the count
+    /// starts again from 0: the page holds it until the ready signal of the page shell (G12
+    /// section 3), and keeps holding it when the answer says that a help screen stays up
+    /// (G12 section 5.1).
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+        self.idle = 0;
     }
 
     /// Tell the page to change to `address`. Refused (and the page stays) when the booth is

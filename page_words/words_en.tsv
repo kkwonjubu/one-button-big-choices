@@ -1,0 +1,11 @@
+key	text
+cover_load	Loading {n}/{total}
+cover_ready	Getting ready
+cover_mb	{mb} MB
+cover_slow	The network is slow. Still trying.
+cover_noopen	The game did not open
+cover_stopped	The game stopped
+cover_again	Starting again in {n} s
+cover_help	Press Reload. If this comes back, open the page in Chrome or another browser.
+cover_help_app	KakaoTalk opened this page in its own browser. Tap the three-dot button, choose to open it in another browser, and use Chrome.
+cover_reload	Reload

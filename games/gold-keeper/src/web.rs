@@ -6,6 +6,7 @@
 //! return and the shared name.
 
 pub mod booth;
+pub mod shell;
 
 use crate::board::{Board, Got, Row, Store, NO_NAME};
 use booth::{clean_name, micros, on_button, Booth, BoothOut, Leave, MENU_ADDRESS, NAME_KEY};
@@ -256,6 +257,12 @@ impl<S: Store> Page<S> {
 
     pub fn booth(&self) -> &Booth {
         &self.booth
+    }
+
+    /// Hold the idle count of the booth at 0, or let it run again from 0 (G12 sections 3 and
+    /// 5.1: held until the ready signal, and while a help screen stays up).
+    pub fn hold_idle(&mut self, held: bool) {
+        self.booth.hold(held);
     }
 
     /// What the page has to do outside the game (write or clear the name, change the page).

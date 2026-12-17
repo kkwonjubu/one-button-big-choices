@@ -127,6 +127,11 @@ async fn main() {
     let mut page = Page::new(DEFAULT_SEED, frontline_swap::board::scores::MapStore::new());
     #[cfg(target_arch = "wasm32")]
     let mut page = Page::with_booth(DEFAULT_SEED, frontline_swap::board::scores::browser::WebStore);
+    // The idle time of the booth starts from 0 at the ready signal of the page shell (G12).
+    #[cfg(target_arch = "wasm32")]
+    page.hold_idle(true);
+    #[cfg(target_arch = "wasm32")]
+    let mut ready = frontline_swap::control::shell::ReadySignal::new();
     let mut input = InputEvents::new();
     let mut buttons = Buttons::new();
     let mut look = Look::new();
@@ -164,6 +169,13 @@ async fn main() {
         } else {
             let (pictures, _) = page_screen(&page, &look, &talk, &art.art, digits.sheets().layout(), &words);
             draw_pictures(&pictures, &art, &mut digits);
+        }
+        // Every material is in before this loop; the preview (or the upright screen in its
+        // place) is the screen it starts on.
+        #[cfg(target_arch = "wasm32")]
+        if ready.after_frame(true, frontline_swap::control::shell::drawn(page.upright(), page.control().preview().is_some())) {
+            let help_stays = frontline_swap::control::shell::browser::ready();
+            page.hold_idle(help_stays);
         }
         next_frame().await;
     }

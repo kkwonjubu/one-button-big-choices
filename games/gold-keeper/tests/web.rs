@@ -445,13 +445,13 @@ fn check5_engine_loader_files_are_byte_same_and_listed() {
     let mut lines = table.lines();
     assert_eq!(lines.next(), Some("path\tsha256\tsource\tpath_in_crate\tlicense"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split('\t').collect()).collect();
-    assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/gold-keeper/")).count(), 2);
+    assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/shared/")).count(), 2);
     for (file, krate, inner) in [("gl.js", "miniquad", "js/gl.js"), ("audio.js", "quad-snd", "js/audio.js")] {
         let version = locked(krate);
-        let ours = repo("web/gold-keeper").join(file);
+        let ours = repo("web/shared").join(file);
         let theirs = crate_dir(krate, &version).join(inner);
         assert_eq!(std::fs::read(&ours).unwrap(), std::fs::read(&theirs).unwrap(), "{file} is byte-same to {krate} {version} {inner}");
-        let row = rows.iter().find(|r| r[0] == format!("web/gold-keeper/{file}")).expect("a row");
+        let row = rows.iter().find(|r| r[0] == format!("web/shared/{file}")).expect("a row");
         assert_eq!(row.len(), 5);
         assert_eq!(row[1], sha_of(&ours));
         assert_eq!(row[2], format!("{krate} {version}"));
@@ -471,21 +471,23 @@ fn page_file_follows_section_1() {
     let korean = Words::parse(KOREAN).unwrap();
     let title_line = format!("<title>{}</title>", korean.text("title", &[]));
     let hangul: Vec<&str> = html.lines().filter(|l| l.chars().any(gold_keeper::words::is_hangul)).collect();
-    assert_eq!(hangul, [title_line.as_str()], "the title line is the only Hangul");
+    let page_words: Vec<String> = std::fs::read_to_string(repo("docs/spec/G12_words_ko.tsv")).unwrap().lines().skip(1).map(|l| l.split_once('\t').map(|(k, t)| format!("\"{k}\": \"{t}\"")).unwrap()).collect();
+    assert_eq!(hangul[0], title_line.as_str(), "the title line is the first Hangul");
+    assert!(hangul[1..].iter().all(|l| page_words.iter().any(|w| l.trim_end_matches(',') == w)), "the other Hangul lines are the words of G12_words_ko.tsv in the data block");
     // The page icon: no request for /favicon.ico, so no 404 in the console.
     let head = &html[html.find("<head>").expect("head")..html.find("</head>").expect("end of head")];
     assert!(head.lines().any(|l| l.trim() == "<link rel=\"icon\" href=\"data:,\">"), "the icon line in the head");
-    let order = ["src=\"gl.js\"", "src=\"audio.js\"", "src=\"sound_wake.js\"", "src=\"local_store.js\"", "load(\"gold_keeper.wasm\")"];
+    let order = ["\"wasm\": \"gold_keeper.wasm\"", "src=\"../shared/shell.js\"", "src=\"../shared/gl.js\"", "src=\"../shared/audio.js\"", "src=\"../shared/sound_wake.js\"", "src=\"../shared/local_store.js\""];
     let at: Vec<usize> = order.iter().map(|s| html.find(s).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "script order {at:?}");
     for js in ["sound_wake.js", "local_store.js"] {
-        let text = std::fs::read_to_string(repo("web/gold-keeper").join(js)).unwrap();
+        let text = std::fs::read_to_string(repo("web/shared").join(js)).unwrap();
         assert!(text.starts_with("// ") && text.lines().next().unwrap().len() > 20, "{js}: a one-line header");
         assert!(text.is_ascii());
     }
-    let store = std::fs::read_to_string(repo("web/gold-keeper/local_store.js")).unwrap();
+    let store = std::fs::read_to_string(repo("web/shared/local_store.js")).unwrap();
     assert!(!store.contains("fetch(") && !store.contains("XMLHttpRequest") && !store.contains("sessionStorage") && !store.contains("indexedDB"), "no server, no other storage");
-    let wake = std::fs::read_to_string(repo("web/gold-keeper/sound_wake.js")).unwrap();
+    let wake = std::fs::read_to_string(repo("web/shared/sound_wake.js")).unwrap();
     for e in ["touchend", "pointerup", "click", "keydown"] {
         assert!(wake.contains(&format!("\"{e}\"")), "{e}");
     }

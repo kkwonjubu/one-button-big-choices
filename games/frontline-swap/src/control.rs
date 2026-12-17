@@ -10,6 +10,7 @@
 //! step and the sums of frame times do not drift.
 
 pub mod booth;
+pub mod shell;
 
 use crate::board::keypad::{on_name_line, KeyIn, Keypad};
 use crate::board::scores::{Board, Got, Row, Store, NO_NAME};
@@ -495,6 +496,12 @@ impl<S: Store> Page<S> {
 
     pub fn booth(&self) -> &Booth {
         &self.booth
+    }
+
+    /// Hold the idle count of the booth at 0, or let it run again from 0 (G12 sections 3 and
+    /// 5.1: held until the ready signal, and while a help screen stays up).
+    pub fn hold_idle(&mut self, held: bool) {
+        self.booth.hold(held);
     }
 
     /// What the page has to do outside the game (write or clear the name, change the page).

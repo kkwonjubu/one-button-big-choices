@@ -33,15 +33,141 @@ canvas {
   background: #000000;
   touch-action: none;
 }
+#cover {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #14161c;
+  background-size: cover;
+  background-position: center;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  outline: none;
+  touch-action: none;
+}
+#cover .box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px;
+}
+#cover h1 {
+  margin: 0 0 14px;
+  font-size: 34px;
+  font-weight: bold;
+  color: #ffffff;
+}
+#cover .status {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: #c8c8d0;
+}
+#cover .amount {
+  font-size: 14px;
+  color: #96969e;
+}
+#cover h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffffff;
+}
+#cover p {
+  margin: 0 0 18px;
+  max-width: 24em;
+  font-size: 16px;
+  line-height: 1.4;
+  color: #e6e6ea;
+}
+#cover button {
+  min-height: 48px;
+  margin: 0 0 16px;
+  padding: 0 28px;
+  font-size: 17px;
+}
+#cover .detail {
+  max-width: 90vw;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #96969e;
+  overflow-wrap: anywhere;
+}
 </style>
 </head>
 <body>
 <canvas id="glcanvas" tabindex="1"></canvas>
-<script src="gl.js"></script>
-<script src="audio.js"></script>
-<script src="sound_wake.js"></script>
-<script src="local_store.js"></script>
-<script src="booth.js"></script>
-<script>load("frontline_swap.wasm");</script>
+<div id="cover"></div>
+<script type="application/json" id="page-data">
+{
+"wasm": "frontline_swap.wasm",
+"cover": "",
+"files": [
+"assets/font/c9_ko_subset.otf",
+"assets/frontline-swap/art/big_stand.png",
+"assets/frontline-swap/art/big_stand.txt",
+"assets/frontline-swap/art/big_walk.png",
+"assets/frontline-swap/art/big_walk.txt",
+"assets/frontline-swap/art/big_hit.png",
+"assets/frontline-swap/art/big_hit.txt",
+"assets/frontline-swap/art/big_brace.png",
+"assets/frontline-swap/art/big_brace.txt",
+"assets/frontline-swap/art/big_fall.png",
+"assets/frontline-swap/art/big_fall.txt",
+"assets/frontline-swap/art/small_stand.png",
+"assets/frontline-swap/art/small_stand.txt",
+"assets/frontline-swap/art/small_walk.png",
+"assets/frontline-swap/art/small_walk.txt",
+"assets/frontline-swap/art/small_hit.png",
+"assets/frontline-swap/art/small_hit.txt",
+"assets/frontline-swap/art/small_brace.png",
+"assets/frontline-swap/art/small_brace.txt",
+"assets/frontline-swap/art/small_fall.png",
+"assets/frontline-swap/art/small_fall.txt",
+"assets/frontline-swap/art/hunter_run.png",
+"assets/frontline-swap/art/hunter_run.txt",
+"assets/frontline-swap/art/hunter_reach.png",
+"assets/frontline-swap/art/hunter_reach.txt",
+"assets/frontline-swap/art/bg8_wall.png",
+"assets/frontline-swap/art/bg8_glow.png",
+"assets/frontline-swap/art/bg8_ground_m.png",
+"assets/frontline-swap/art/bg8_crease.png",
+"assets/sound/whoosh.wav",
+"assets/sound/click.ogg",
+"assets/sound/latch.ogg",
+"assets/sound/step_0.wav",
+"assets/sound/step_1.wav",
+"assets/sound/step_2.wav",
+"assets/sound/step_3.wav",
+"assets/sound/step_4.wav"
+],
+"words": {
+"cover_load": "불러오는 중 {n}/{total}",
+"cover_ready": "준비하는 중",
+"cover_mb": "{mb} MB",
+"cover_slow": "인터넷이 느려요. 계속 불러오고 있어요.",
+"cover_noopen": "게임이 열리지 않았어요",
+"cover_stopped": "게임이 멈췄어요",
+"cover_again": "{n}초 뒤에 다시 시작해요",
+"cover_help": "다시 불러오기를 눌러 주세요. 또 이 화면이 나오면 크롬이나 다른 브라우저에서 열어 주세요.",
+"cover_help_app": "카카오톡 안의 브라우저로 열렸어요. 점 세 개 단추를 눌러 다른 브라우저로 열기를 고르고, 크롬에서 열어 주세요.",
+"cover_reload": "다시 불러오기"
+}
+}
+</script>
+<script src="../shared/shell.js" onerror="var w=JSON.parse(document.getElementById('page-data').textContent).words,c=document.getElementById('cover'),b=document.createElement('button');c.textContent='';[['h2',w.cover_noopen],['p',w.cover_help]].forEach(function(x){var e=document.createElement(x[0]);e.textContent=x[1];c.appendChild(e)});b.type='button';b.textContent=w.cover_reload;b.onclick=function(){location.reload()};c.appendChild(b);b.focus()"></script>
+<script src="../shared/gl.js"></script>
+<script src="../shared/audio.js"></script>
+<script src="../shared/sound_wake.js"></script>
+<script src="../shared/local_store.js"></script>
+<script src="../shared/booth.js"></script>
 </body>
 </html>

@@ -1,0 +1,11 @@
+key	text
+cover_load	불러오는 중 {n}/{total}
+cover_ready	준비하는 중
+cover_mb	{mb} MB
+cover_slow	인터넷이 느려요. 계속 불러오고 있어요.
+cover_noopen	게임이 열리지 않았어요
+cover_stopped	게임이 멈췄어요
+cover_again	{n}초 뒤에 다시 시작해요
+cover_help	다시 불러오기를 눌러 주세요. 또 이 화면이 나오면 크롬이나 다른 브라우저에서 열어 주세요.
+cover_help_app	카카오톡 안의 브라우저로 열렸어요. 점 세 개 단추를 눌러 다른 브라우저로 열기를 고르고, 크롬에서 열어 주세요.
+cover_reload	다시 불러오기

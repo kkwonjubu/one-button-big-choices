@@ -437,7 +437,7 @@ fn check8_old_keys_unused_and_byte_same() {
     }
     assert_ne!(NAME_KEY, OLD[0].0);
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for f in ["src/control/booth.rs", "src/control.rs", "src/main.rs", "src/window.rs", "../../web/frontline-swap/booth.js"] {
+    for f in ["src/control/booth.rs", "src/control.rs", "src/main.rs", "src/window.rs", "../../web/shared/booth.js"] {
         let text = std::fs::read_to_string(root.join(f)).unwrap();
         assert!(!text.contains("c9.bundle"), "{f} names no old key");
     }
@@ -445,24 +445,23 @@ fn check8_old_keys_unused_and_byte_same() {
 }
 
 #[test]
-fn page_change_script_is_the_same_in_both_web_folders() {
+fn page_change_script_is_one_file_for_both_pages() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web");
-    let gk = std::fs::read(root.join("gold-keeper/booth.js")).unwrap();
-    let fs = std::fs::read(root.join("frontline-swap/booth.js")).unwrap();
-    assert_eq!(gk, fs, "the same bytes");
-    let text = String::from_utf8(fs).unwrap();
+    let one = std::fs::read(root.join("shared/booth.js")).unwrap();
+    assert!(!root.join("gold-keeper/booth.js").exists() && !root.join("frontline-swap/booth.js").exists(), "one file");
+    let text = String::from_utf8(one.clone()).unwrap();
     assert!(text.is_ascii());
     for needle in ["\"booth.v1.reset\"", "location.replace(", "name: \"booth\"", "version: 1"] {
         assert!(text.contains(needle), "{needle}");
     }
     for page in ["gold-keeper", "frontline-swap"] {
         let html = std::fs::read_to_string(root.join(page).join("index.html")).unwrap();
-        let store = html.find("<script src=\"local_store.js\"></script>").expect("local_store.js");
-        let booth = html.find("<script src=\"booth.js\"></script>").expect("booth.js");
+        let store = html.find("<script src=\"../shared/local_store.js\"></script>").expect("local_store.js");
+        let booth = html.find("<script src=\"../shared/booth.js\"></script>").expect("booth.js");
         assert!(store < booth, "{page}: booth.js after local_store.js");
         assert_eq!(html.matches("booth.js").count(), 1, "{page}");
     }
-    println!("booth.js: {} bytes, the same in web/gold-keeper and web/frontline-swap, loaded once after local_store.js on both pages", gk.len());
+    println!("booth.js: {} bytes, one file in web/shared for both pages, loaded once after local_store.js on both pages", one.len());
 }
 
 /// The values of the G10a fit check.

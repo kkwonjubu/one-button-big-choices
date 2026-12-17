@@ -144,6 +144,11 @@ async fn main() {
     let mut page = Page::new(DEFAULT_SEED, store);
     #[cfg(target_arch = "wasm32")]
     let mut page = Page::with_booth(DEFAULT_SEED, gold_keeper::web::browser::WebStore);
+    // The idle time of the booth starts from 0 at the ready signal of the page shell (G12).
+    #[cfg(target_arch = "wasm32")]
+    page.hold_idle(true);
+    #[cfg(target_arch = "wasm32")]
+    let mut ready = gold_keeper::web::shell::ReadySignal::new();
     let button = games_button(&words);
     loop {
         let (w, h) = (f64::from(screen_width()), f64::from(screen_height()));
@@ -173,6 +178,13 @@ async fn main() {
             if page.games_button_shown() {
                 draw_games_button(&text, &fm, &button);
             }
+        }
+        // Every material is in before this loop; the preview (or the upright screen in its
+        // place) is the screen it starts on.
+        #[cfg(target_arch = "wasm32")]
+        if ready.after_frame(true, gold_keeper::web::shell::drawn(page.upright(), page.game().preview().is_some())) {
+            let help_stays = gold_keeper::web::shell::browser::ready();
+            page.hold_idle(help_stays);
         }
         next_frame().await;
     }

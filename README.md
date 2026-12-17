@@ -16,9 +16,11 @@ Frontline Swap in a window, with English words, pictures and sound (Space, a lef
 
 Frontline Swap with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap --features korean`.
 
-Play in the browser: serve the folder `web/gold-keeper/` or `web/frontline-swap/` with any static file server and open its `index.html` (each game with Korean words; the scores stay in the browser, under the keys `gold-keeper.v1.board` and `frontline-swap.v1.board`). The `.wasm` of Frontline Swap is built as the Gold Keeper one below, with `-p frontline_swap --bin frontline_swap --features korean`, and copied to `web/frontline-swap/frontline_swap.wasm`.
+Play in the browser: serve the `web/` folder with any static file server and open `gold-keeper/` or `frontline-swap/` there (the pages load `../shared/`; each game with Korean words; the scores stay in the browser, under the keys `gold-keeper.v1.board` and `frontline-swap.v1.board`). The `.wasm` of Frontline Swap is built as the Gold Keeper one below, with `-p frontline_swap --bin frontline_swap --features korean`, and copied to `web/frontline-swap/frontline_swap.wasm`.
 
 On the two web pages, the GAMES button (or Esc) goes back to the menu page `../index.html`, 20 s without input outside a match goes back there too and forgets the name, and a name typed in one game (under the key `booth.v1.name`) is used by the other until then.
+
+Both pages show a loading cover with progress until the game is ready, and a help screen with a Reload button when a file or the game fails; their browser files (the new `shell.js`, the engine's `gl.js` and `audio.js`, `sound_wake.js`, `local_store.js` and `booth.js`) are one shared set in `web/shared/`, so serve the whole `web/` folder.
 
 ## Check it
 
@@ -36,7 +38,7 @@ Gold Keeper for the Korean set, from the top of the repository (the `wasm32-unkn
 
 `RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean`
 
-Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web/gold-keeper/gold_keeper.wasm`. The two path remaps keep home folder paths out of the file, and two clean builds give the same bytes. The other files of `web/gold-keeper/` are not built: `gl.js` and `audio.js` are the engine's loader files, copied unchanged (see `docs/third-party.tsv`), and `assets/` holds byte-same copies of files under `materials/`.
+Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web/gold-keeper/gold_keeper.wasm`. The two path remaps keep home folder paths out of the file, and two clean builds give the same bytes. The other files of `web/gold-keeper/` are not built: `assets/` holds byte-same copies of files under `materials/`. The engine's loader files `gl.js` and `audio.js` in `web/shared/` are not built either, but copied unchanged (see `docs/third-party.tsv`).
 
 ## How it was built
 

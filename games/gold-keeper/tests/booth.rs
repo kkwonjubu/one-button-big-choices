@@ -430,7 +430,7 @@ fn check8_old_keys_unused_and_byte_same() {
     }
     assert_ne!(NAME_KEY, OLD[0].0);
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for f in ["src/web/booth.rs", "src/web.rs", "src/main.rs", "../../web/gold-keeper/booth.js"] {
+    for f in ["src/web/booth.rs", "src/web.rs", "src/main.rs", "../../web/shared/booth.js"] {
         let text = std::fs::read_to_string(root.join(f)).unwrap();
         assert!(!text.contains("c9.bundle"), "{f} names no old key");
     }

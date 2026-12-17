@@ -344,14 +344,14 @@ fn check6_loader_files_are_the_engine_files_and_listed() {
     let mut lines = table.lines();
     assert_eq!(lines.next(), Some("path\tsha256\tsource\tpath_in_crate\tlicense"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split('\t').collect()).collect();
-    assert_eq!(rows.len(), 4, "two rows of each web page");
-    assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/frontline-swap/")).count(), 2);
+    assert_eq!(rows.len(), 2, "the two rows of the shared folder");
+    assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/shared/")).count(), 2);
     for (file, krate, inner) in [("gl.js", "miniquad", "js/gl.js"), ("audio.js", "quad-snd", "js/audio.js")] {
         let version = locked(krate);
-        let ours = repo("web/frontline-swap").join(file);
+        let ours = repo("web/shared").join(file);
         let theirs = crate_dir(krate, &version).join(inner);
         assert_eq!(std::fs::read(&ours).unwrap(), std::fs::read(&theirs).unwrap(), "{file} is byte-same to {krate} {version} {inner}");
-        let row = rows.iter().find(|r| r[0] == format!("web/frontline-swap/{file}")).expect("a row");
+        let row = rows.iter().find(|r| r[0] == format!("web/shared/{file}")).expect("a row");
         assert_eq!(row.len(), 5);
         assert_eq!(row[1], sha_of(&ours));
         assert_eq!(row[2], format!("{krate} {version}"));
@@ -364,10 +364,8 @@ fn check6_loader_files_are_the_engine_files_and_listed() {
 #[test]
 fn check6_small_scripts_and_assets_are_byte_same() {
     for js in ["sound_wake.js", "local_store.js"] {
-        let ours = std::fs::read(repo("web/frontline-swap").join(js)).unwrap();
-        let theirs = std::fs::read(repo("web/gold-keeper").join(js)).unwrap();
-        assert_eq!(ours, theirs, "{js} is byte-same to the one of web/gold-keeper/");
-        println!("check6: {js} byte-same to web/gold-keeper/{js}, SHA-256 {}", sha_of(&repo("web/frontline-swap").join(js)));
+        assert!(repo("web/shared").join(js).is_file() && !repo("web/frontline-swap").join(js).exists() && !repo("web/gold-keeper").join(js).exists(), "{js} is one file, in web/shared/");
+        println!("check6: {js} is one file for both pages, web/shared/{js}, SHA-256 {}", sha_of(&repo("web/shared").join(js)));
     }
     let base = repo("web/frontline-swap/assets");
     let mut found = Vec::new();
@@ -392,7 +390,7 @@ fn check6_web_folder_holds_the_named_files() {
     // The built `.wasm` comes from the web build, which runs after the tests of this crate; its
     // bytes are checked by the build check (check 5).
     top.retain(|f| f != "frontline_swap.wasm");
-    assert_eq!(top, ["assets", "audio.js", "booth.js", "gl.js", "index.html", "local_store.js", "sound_wake.js"]);
+    assert_eq!(top, ["assets", "index.html"]);
     println!("check6: web/frontline-swap/ holds {top:?} besides the .wasm");
 }
 
@@ -406,7 +404,9 @@ fn page_file_follows_section_1() {
     let korean = Words::parse(Lang::Korean, KOREAN).unwrap();
     let title_line = format!("<title>{}</title>", korean.text("title", &[]));
     let hangul: Vec<&str> = html.lines().filter(|l| has_hangul(l)).collect();
-    assert_eq!(hangul, [title_line.as_str()], "the title line is the only Hangul");
+    let page_words: Vec<String> = std::fs::read_to_string(repo("docs/spec/G12_words_ko.tsv")).unwrap().lines().skip(1).map(|l| l.split_once('\t').map(|(k, t)| format!("\"{k}\": \"{t}\"")).unwrap()).collect();
+    assert_eq!(hangul[0], title_line.as_str(), "the title line is the first Hangul");
+    assert!(hangul[1..].iter().all(|l| page_words.iter().any(|w| l.trim_end_matches(',') == w)), "the other Hangul lines are the words of G12_words_ko.tsv in the data block");
     let head = &html[html.find("<head>").expect("head")..html.find("</head>").expect("end of head")];
     assert!(head.lines().any(|l| l.trim() == "<link rel=\"icon\" href=\"data:,\">"), "the icon line in the head");
     // The page is #14161c, the canvas element #000000.
@@ -416,7 +416,7 @@ fn page_file_follows_section_1() {
     let canvas_css = &html[html.find("canvas {").unwrap()..];
     let canvas_css = &canvas_css[..canvas_css.find('}').unwrap()];
     assert!(canvas_css.contains("background: #000000;"));
-    let order = ["src=\"gl.js\"", "src=\"audio.js\"", "src=\"sound_wake.js\"", "src=\"local_store.js\"", "load(\"frontline_swap.wasm\")"];
+    let order = ["\"wasm\": \"frontline_swap.wasm\"", "src=\"../shared/shell.js\"", "src=\"../shared/gl.js\"", "src=\"../shared/audio.js\"", "src=\"../shared/sound_wake.js\"", "src=\"../shared/local_store.js\""];
     let at: Vec<usize> = order.iter().map(|s| html.find(s).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "script order {at:?}");
     println!("page: lang ko, UTF-8, no zoom, no scroll or selection or touch gestures, page #14161c, canvas #000000, script order kept, title line {title_line}, icon line data:, in the head");
