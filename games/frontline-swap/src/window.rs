@@ -7,7 +7,8 @@ use glyph_sheet::GpuSheets;
 use macroquad::miniquad::{self, KeyCode, KeyMods, MouseButton, TouchPhase};
 use macroquad::prelude::*;
 
-use crate::board::{glyph_sheets, text_quads, Board, Rgba, Shape, SCREEN_H, SCREEN_W};
+use crate::board::view::{view_glyph_sheets, Clip, Draw, Layer, Loaded, Pictures, Sprite};
+use crate::board::{text_quads, Board, Rgba, Shape, SCREEN_H, SCREEN_W};
 use crate::control::RawInput;
 
 /// The camera of the virtual screen for a window of `sw` x `sh` pixels: the screen scaled by
@@ -138,10 +139,11 @@ pub struct Digits {
 }
 
 impl Digits {
-    /// Build the sheets of the board's plan and send them to the graphics card.
+    /// Build the sheets of the one plan (the digits of the board and the letters of the name
+    /// tags) and send them to the graphics card.
     pub fn load() -> Digits {
         Digits {
-            sheets: GpuSheets::upload(glyph_sheets()),
+            sheets: GpuSheets::upload(view_glyph_sheets()),
             misses: 0,
         }
     }
@@ -182,34 +184,168 @@ impl Digits {
     }
 }
 
+fn draw_shape(shape: &Shape, digits: &mut Digits) {
+    match shape {
+        Shape::Rect { x, y, w, h, colour: c } => {
+            draw_rectangle(*x as f32, *y as f32, *w as f32, *h as f32, colour(*c));
+        }
+        Shape::Edge { x, y, w, h, thickness, colour: c } => {
+            draw_rectangle_lines(*x as f32, *y as f32, *w as f32, *h as f32, (*thickness * 2.0) as f32, colour(*c));
+        }
+        Shape::Circle { x, y, r, colour: c } => {
+            draw_circle(*x as f32, *y as f32, *r as f32, colour(*c));
+        }
+        Shape::Ring { x, y, r, thickness, colour: c } => {
+            draw_poly_lines(*x as f32, *y as f32, 64, (*r - *thickness / 2.0) as f32, 0.0, *thickness as f32, colour(*c));
+        }
+        Shape::Triangle { a, b, c: p, colour: c } => {
+            draw_triangle(
+                vec2(a.0 as f32, a.1 as f32),
+                vec2(b.0 as f32, b.1 as f32),
+                vec2(p.0 as f32, p.1 as f32),
+                colour(*c),
+            );
+        }
+        Shape::Text { .. } => digits.draw(shape),
+    }
+}
+
 /// Draw one board on the virtual screen of the window as it is now: black bars around it.
 pub fn draw_board(board: &Board, digits: &mut Digits) {
     set_default_camera();
     clear_background(BLACK);
     set_camera(&virtual_camera(screen_width(), screen_height()));
     for item in &board.items {
-        match &item.shape {
-            Shape::Rect { x, y, w, h, colour: c } => {
-                draw_rectangle(*x as f32, *y as f32, *w as f32, *h as f32, colour(*c));
+        draw_shape(&item.shape, digits);
+    }
+}
+
+/// The pictures that loaded, sent to the graphics card once while loading: the 12 sheets, a
+/// one-colour copy of the two hunter sheets (white with the sheet's alpha) for the outline, and
+/// the layers.
+pub struct ArtTextures {
+    pub art: crate::board::view::Art,
+    clips: Vec<Texture2D>,
+    outlines: Vec<Option<Texture2D>>,
+    layers: Vec<Option<Texture2D>>,
+}
+
+fn texture_of(image: &Image) -> Texture2D {
+    let t = Texture2D::from_image(image);
+    t.set_filter(FilterMode::Linear);
+    t
+}
+
+impl ArtTextures {
+    pub fn upload(loaded: &Loaded) -> ArtTextures {
+        let clips: Vec<Texture2D> = loaded.clip_images.iter().map(texture_of).collect();
+        let outlines = if loaded.art.one_colour {
+            loaded
+                .clip_images
+                .iter()
+                .zip(Clip::ALL)
+                .map(|(image, clip)| {
+                    matches!(clip, Clip::HunterRun | Clip::HunterReach).then(|| {
+                        let mut one = image.clone();
+                        for px in one.bytes.chunks_exact_mut(4) {
+                            px[0] = 255;
+                            px[1] = 255;
+                            px[2] = 255;
+                        }
+                        texture_of(&one)
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let layers = loaded.layer_images.iter().map(|i| i.as_ref().map(texture_of)).collect();
+        ArtTextures { art: loaded.art.clone(), clips, outlines, layers }
+    }
+
+    /// Every texture with its name, for the size checks.
+    pub fn textures(&self) -> Vec<(String, &Texture2D)> {
+        let mut all = Vec::new();
+        for (clip, t) in Clip::ALL.iter().zip(&self.clips) {
+            all.push((format!("{}.png", clip.stem()), t));
+        }
+        for (clip, t) in Clip::ALL.iter().zip(&self.outlines) {
+            if let Some(t) = t {
+                all.push((format!("{}.png (one colour)", clip.stem()), t));
             }
-            Shape::Edge { x, y, w, h, thickness, colour: c } => {
-                draw_rectangle_lines(*x as f32, *y as f32, *w as f32, *h as f32, (*thickness * 2.0) as f32, colour(*c));
+        }
+        for (layer, t) in Layer::ALL.iter().zip(&self.layers) {
+            if let Some(t) = t {
+                all.push((layer.file().to_string(), t));
             }
-            Shape::Circle { x, y, r, colour: c } => {
-                draw_circle(*x as f32, *y as f32, *r as f32, colour(*c));
+        }
+        all
+    }
+}
+
+fn draw_sprite(s: &Sprite, art: &ArtTextures) {
+    let texture = if s.one_colour {
+        art.outlines.get(s.clip.index()).and_then(Option::as_ref)
+    } else {
+        art.clips.get(s.clip.index())
+    };
+    let Some(texture) = texture else {
+        return;
+    };
+    let (sx, sy, sw, sh) = s.source;
+    let (dx, dy, dw, dh) = s.dest;
+    draw_texture_ex(
+        texture,
+        dx as f32,
+        dy as f32,
+        colour(s.colour),
+        DrawTextureParams {
+            dest_size: Some(vec2(dw as f32, dh as f32)),
+            source: Some(Rect::new(sx as f32, sy as f32, sw as f32, sh as f32)),
+            ..Default::default()
+        },
+    );
+}
+
+/// An ellipse at `c` in the middle, falling to nothing at its edge.
+fn draw_halo(x: f64, y: f64, rx: f64, ry: f64, c: Rgba) {
+    const SIDES: u16 = 40;
+    let mid = colour(c);
+    let edge = Color::new(mid.r, mid.g, mid.b, 0.0);
+    let mut vertices = vec![Vertex::new(x as f32, y as f32, 0.0, 0.0, 0.0, mid)];
+    let mut indices = Vec::new();
+    for i in 0..=SIDES {
+        let a = f64::from(i) / f64::from(SIDES) * std::f64::consts::TAU;
+        vertices.push(Vertex::new((x + rx * a.cos()) as f32, (y + ry * a.sin()) as f32, 0.0, 0.0, 0.0, edge));
+        if i > 0 {
+            indices.extend([0, i, i + 1]);
+        }
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// Draw one picture board on the virtual screen of the window as it is now.
+pub fn draw_pictures(p: &Pictures, art: &ArtTextures, digits: &mut Digits) {
+    set_default_camera();
+    clear_background(BLACK);
+    set_camera(&virtual_camera(screen_width(), screen_height()));
+    for item in &p.items {
+        match &item.draw {
+            Draw::Shape(shape) => draw_shape(shape, digits),
+            Draw::Tile { layer, x, y, w, h } => {
+                if let Some(Some(t)) = art.layers.get(layer.index()) {
+                    draw_texture_ex(
+                        t,
+                        *x as f32,
+                        *y as f32,
+                        WHITE,
+                        DrawTextureParams { dest_size: Some(vec2(*w as f32, *h as f32)), ..Default::default() },
+                    );
+                }
             }
-            Shape::Ring { x, y, r, thickness, colour: c } => {
-                draw_poly_lines(*x as f32, *y as f32, 64, (*r - *thickness / 2.0) as f32, 0.0, *thickness as f32, colour(*c));
-            }
-            Shape::Triangle { a, b, c: p, colour: c } => {
-                draw_triangle(
-                    vec2(a.0 as f32, a.1 as f32),
-                    vec2(b.0 as f32, b.1 as f32),
-                    vec2(p.0 as f32, p.1 as f32),
-                    colour(*c),
-                );
-            }
-            Shape::Text { .. } => digits.draw(&item.shape),
+            Draw::Sprite(s) => draw_sprite(s, art),
+            Draw::Ellipse { x, y, rx, ry, colour: c } => draw_ellipse(*x as f32, *y as f32, *rx as f32, *ry as f32, 0.0, colour(*c)),
+            Draw::Halo { x, y, rx, ry, colour: c } => draw_halo(*x, *y, *rx, *ry, *c),
         }
     }
 }

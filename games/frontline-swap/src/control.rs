@@ -131,6 +131,11 @@ impl Places {
         Places { big, small }
     }
 
+    /// Places as given (G9 check 2: units drawn where the view keeps them, mid crossing too).
+    pub fn given(big: f64, small: f64) -> Places {
+        Places { big, small }
+    }
+
     pub fn x(&self, unit: Unit) -> f64 {
         match unit {
             Unit::Big => self.big,
@@ -270,6 +275,8 @@ pub struct Control {
     over_micros: u64,
     preview: Option<Preview>,
     started: bool,
+    /// Matches begun again after Over (G9: the view starts its marks again with each match).
+    replays: u64,
 }
 
 impl Control {
@@ -290,7 +297,13 @@ impl Control {
             over_micros: 0,
             preview: preview.then(Preview::new),
             started: !preview,
+            replays: 0,
         }
+    }
+
+    /// How many times a press in Over has begun a new match.
+    pub fn replays(&self) -> u64 {
+        self.replays
     }
 
     pub fn seed(&self) -> u64 {
@@ -350,6 +363,7 @@ impl Control {
                         self.places = Places::at_rest(self.real.front());
                         self.carry = 0;
                         self.over_micros = 0;
+                        self.replays += 1;
                         report.replays += 1;
                     } else {
                         report.ignored += 1;

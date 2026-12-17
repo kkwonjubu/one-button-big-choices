@@ -7,6 +7,10 @@ use glyph_sheet::{Layout, Quad};
 use crate::control::{Control, Places, FRONT_X, PREVIEW_PRESS};
 use crate::{HitSize, Match, Phase, Unit, MATCH_STEPS, VIEW_STEPS};
 
+// G9: the imported pictures on this board (src/board/view.rs). Declared here so that the rules
+// source src/lib.rs does not change.
+pub mod view;
+
 /// The virtual screen.
 pub const SCREEN_W: f64 = 960.0;
 pub const SCREEN_H: f64 = 540.0;

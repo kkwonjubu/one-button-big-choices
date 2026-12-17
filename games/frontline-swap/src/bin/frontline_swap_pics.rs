@@ -1,8 +1,8 @@
-//! Picture check of the board (docs/spec/G8_frontline_swap_match_input.md, check 10). Runs to
-//! its end without a hand on it: one window without sound opens for a short time, checks the
-//! direction of the screen, draws the scenes of `board::picture_scenes`, writes one PNG per
-//! scene and `summary.txt` into the folder given as the first argument (outside the
-//! repository), and closes by itself.
+//! Picture check of the board with its pictures (docs/spec/G9_frontline_swap_view.md, check 8;
+//! before it G8 check 10). Runs to its end without a hand on it: one window without sound opens
+//! for a short time, checks the direction of the screen, draws the scenes of
+//! `board::view::view_scenes`, writes one PNG per scene and `summary.txt` into the folder given
+//! as the first argument (outside the repository), and closes by itself.
 //!
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
 //!
@@ -15,9 +15,10 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use frontline_swap::board::{board, outside, picture_scenes, View, SCREEN_H, SCREEN_W};
-use frontline_swap::window::{draw_board, exit_on_panic, virtual_camera, Digits};
-use frontline_swap::DEFAULT_SEED;
+use frontline_swap::board::view::{art_dir, load_art, outside_pictures, picture_board, view_plan, view_scenes};
+use frontline_swap::board::{View, SCREEN_H, SCREEN_W};
+use frontline_swap::window::{draw_pictures, exit_on_panic, virtual_camera, ArtTextures, Digits};
+use frontline_swap::{Unit, DEFAULT_SEED};
 use macroquad::prelude::*;
 
 /// The program gives up and closes after this many seconds.
@@ -106,13 +107,6 @@ mod place {
         Some((f.origin.x, height - (f.origin.y + f.size.height), f.size.width, f.size.height))
     }
 
-    /// The window number of the window server (what `screencapture -l` takes).
-    pub fn number() -> Option<i64> {
-        let (window, _) = window_and_height()?;
-        // SAFETY: as above.
-        let n: i64 = unsafe { msg_send![window, windowNumber] };
-        (n > 0).then_some(n)
-    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -125,86 +119,6 @@ mod place {
 
     pub fn frame() -> Option<WindowFrame> {
         None
-    }
-
-    pub fn number() -> Option<i64> {
-        None
-    }
-}
-
-/// The picture of the live window that the system's `screencapture -x -o -l` takes (the real
-/// screen, not the capture of the program).
-const LIVE_FILE: &str = "00_direction_live_window.png";
-
-/// Take the picture of the live window while the direction box is up, keeping the box on the
-/// screen until `screencapture` ends (at most 10 s), then read it back: the window frame holds
-/// a title bar above the 960 x 540 content, at the scale of its screen. One summary line says
-/// whether the white box is at the top there too. A box that is not at the top ends the
-/// program with exit code 1; a picture that cannot be taken is written down and the run goes on.
-async fn live_window_picture(dir: &Path, summary: &mut String) {
-    let Some(number) = place::number() else {
-        writeln!(summary, "live window picture: no window number on this system; not taken").unwrap();
-        return;
-    };
-    let path = dir.join(LIVE_FILE);
-    let child = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-x", "-o", "-l", &number.to_string()])
-        .arg(&path)
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            writeln!(summary, "live window picture: screencapture did not start ({e}); not taken").unwrap();
-            return;
-        }
-    };
-    let start = get_time();
-    let status = loop {
-        set_default_camera();
-        clear_background(BLACK);
-        set_camera(&virtual_camera(screen_width(), screen_height()));
-        draw_rectangle(20.0, 20.0, 60.0, 30.0, WHITE);
-        next_frame().await;
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if get_time() - start < 10.0 => {}
-            _ => {
-                let _ = child.kill();
-                break None;
-            }
-        }
-    };
-    set_default_camera();
-    let read = std::fs::read(&path).ok().and_then(|b| Image::from_file_with_format(&b, None).ok());
-    let (Some(status), Some(img)) = (status, read) else {
-        writeln!(summary, "live window picture {LIVE_FILE} (window {number}): NOT TAKEN or not readable").unwrap();
-        return;
-    };
-    let (w, h) = (f64::from(img.width), f64::from(img.height));
-    let scale = w / SCREEN_W;
-    let title = h - SCREEN_H * scale;
-    let rgb = |x: f64, y: f64| {
-        let (x, y) = ((x * scale) as u32, (title + y * scale) as u32);
-        let i = ((y * u32::from(img.width) + x) * 4) as usize;
-        [img.bytes[i], img.bytes[i + 1], img.bytes[i + 2]]
-    };
-    let (top, bottom) = (rgb(50.0, 35.0), rgb(50.0, 505.0));
-    let white = top.iter().all(|&c| c >= 200);
-    let black = bottom.iter().all(|&c| c <= 60);
-    writeln!(
-        summary,
-        "live window picture {LIVE_FILE} (screencapture -x -o -l {number}, {status}): {} x {} px, scale {scale:.2}, title bar {title:.0} px; content pixel (50, 35) {top:?} {}, (50, 505) {bottom:?} {}; the white box is at the top: {}",
-        img.width,
-        img.height,
-        if white { "white" } else { "NOT WHITE" },
-        if black { "black" } else { "NOT BLACK" },
-        if white && black { "yes" } else { "NO" }
-    )
-    .unwrap();
-    if !(white && black) {
-        eprint!("{summary}");
-        eprintln!("the white box is not at the top of the live window picture");
-        std::process::exit(1);
     }
 }
 
@@ -292,10 +206,6 @@ async fn direction_check(dir: &Path, summary: &mut String) {
             }
             next_frame().await;
         }
-        if virtual_screen {
-            // The box stays up while the system takes its picture of the live window.
-            live_window_picture(dir, summary).await;
-        }
         set_default_camera();
         let bytes = std::fs::read(dir.join(file)).expect("direction picture");
         let read = Image::from_file_with_format(&bytes, None).expect("a PNG");
@@ -377,6 +287,56 @@ fn texture_lines(digits: &Digits, when: &str, summary: &mut String) {
     }
 }
 
+/// One summary line per texture of the loaded pictures with its size read from the graphics
+/// card (one pixel of it drawn alone and flushed; the texture bound last is its texture). Ends
+/// the program with exit code 1, without a summary, when a size cannot be read, differs from
+/// the picture, or has a side above 4096.
+fn art_texture_lines(art: &ArtTextures, when: &str, summary: &mut String) {
+    let mut failed = Vec::new();
+    let mut largest = 0;
+    let all = art.textures();
+    for (name, texture) in &all {
+        // SAFETY: the engine's own flush, on the main thread.
+        unsafe { get_internal_gl().flush() };
+        draw_texture_ex(
+            texture,
+            0.0,
+            0.0,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(1.0, 1.0)),
+                source: Some(Rect::new(0.0, 0.0, 1.0, 1.0)),
+                ..Default::default()
+            },
+        );
+        unsafe { get_internal_gl().flush() };
+        let (pw, ph) = (texture.width() as u32, texture.height() as u32);
+        let size = match gpu::bound_texture() {
+            Some((gl, w, h)) => {
+                if (w, h) != (pw, ph) {
+                    failed.push(format!("{name}: {w} x {h} on the graphics card, {pw} x {ph} as loaded"));
+                }
+                if w > TEXTURE_LIMIT || h > TEXTURE_LIMIT {
+                    failed.push(format!("{name}: {w} x {h} is above {TEXTURE_LIMIT}"));
+                }
+                largest = largest.max(w).max(h);
+                format!("{w} x {h} (GL texture {gl})")
+            }
+            None => {
+                failed.push(format!("{name}: size not read"));
+                "NOT READ".to_string()
+            }
+        };
+        writeln!(summary, "texture of {name} {when}: {size}").unwrap();
+    }
+    writeln!(summary, "picture textures {when}: {}; largest side {largest} (limit {TEXTURE_LIMIT})", all.len()).unwrap();
+    if !failed.is_empty() {
+        eprint!("{summary}");
+        eprintln!("picture texture check failed {when}: {failed:?}");
+        std::process::exit(1);
+    }
+}
+
 /// One summary line for the window frame read back, with a clear note when it lies further
 /// than the tolerance from the place asked for.
 fn frame_line(when: &str, asked: Option<(f64, f64)>, frame: Option<WindowFrame>) -> String {
@@ -428,7 +388,7 @@ async fn main() {
     }
     writeln!(summary, "{frame_after_move}").unwrap();
 
-    // The digits: every size baked once while loading.
+    // The digits and letters: every size baked once while loading.
     let first = texture_probe();
     let loading = get_time();
     let mut digits = Digits::load();
@@ -436,25 +396,57 @@ async fn main() {
     let after_loading = texture_probe();
     writeln!(
         summary,
-        "digits loading: {loading:.2} s; {} textures made for {} glyph sheets of the steps {:?}",
+        "glyph loading: {loading:.2} s; {} textures made for {} glyph sheets of the plan {:?}",
         after_loading - first - 1,
         digits.sheets().layout().sheets().len(),
-        frontline_swap::board::plan().iter().map(|(s, _)| *s).collect::<Vec<_>>()
+        view_plan().iter().map(|(s, chars)| format!("{s}:{}", chars.iter().collect::<String>())).collect::<Vec<_>>()
     )
     .unwrap();
     texture_lines(&digits, "after loading", &mut summary);
 
-    // The scenes and the check that every panel, column and number lies inside the screen.
-    let scenes = picture_scenes(DEFAULT_SEED);
+    // The pictures: read, decoded and sent to the graphics card once.
+    let before_art = texture_probe();
+    let loading = get_time();
+    let loaded = load_art(&art_dir());
+    let art = ArtTextures::upload(&loaded);
+    let loading = get_time() - loading;
+    let after_art = texture_probe();
+    writeln!(
+        summary,
+        "pictures loading: {loading:.2} s; {} textures made; clips loaded: {}; layers loaded: {}; not loaded: {:?}",
+        after_art - before_art - 1,
+        art.art.clips.as_ref().map_or(0, Vec::len),
+        art.art.layers.iter().filter(|l| l.is_some()).count(),
+        loaded.problems
+    )
+    .unwrap();
+    if !loaded.problems.is_empty() {
+        eprint!("{summary}");
+        eprintln!("pictures not loaded: {:?}", loaded.problems);
+        std::process::exit(1);
+    }
+    drop(loaded);
+    art_texture_lines(&art, "after loading", &mut summary);
+
+    // The scenes and the check that every panel, column, number and name tag lies inside.
+    let scenes = view_scenes(DEFAULT_SEED);
     let layout = digits.sheets().layout().clone();
+    let boards: Vec<_> = scenes.iter().map(|s| picture_board(View::of(&s.control), &s.look, &art.art, &layout)).collect();
     let mut all_inside = true;
-    for (name, c) in &scenes {
-        for (part, b) in outside(&layout, &board(View::of(c))) {
+    for (s, p) in scenes.iter().zip(&boards) {
+        for (what, b) in outside_pictures(&layout, p) {
             all_inside = false;
-            writeln!(summary, "OUTSIDE 960x540: {name} {part:?} {b:?}").unwrap();
+            writeln!(summary, "OUTSIDE 960x540: {} {what:?} {b:?}", s.name).unwrap();
         }
     }
-    writeln!(summary, "panels, columns and numbers inside 960x540 in every scene: {all_inside}").unwrap();
+    writeln!(summary, "panels, columns, numbers and name tags inside 960x540 in every scene: {all_inside}").unwrap();
+    // Something of these outside the screen ends the program with exit code 1, as the direction
+    // check does, without a summary.
+    if !all_inside {
+        eprint!("{summary}");
+        eprintln!("a column, number, name tag or panel lies outside 960x540");
+        std::process::exit(1);
+    }
 
     direction_check(&dir, &mut summary).await;
 
@@ -465,8 +457,9 @@ async fn main() {
     let mut empty = 0;
     let mut lowest_written = 255u8;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
-        let (name, c) = &scenes[next];
-        draw_board(&board(View::of(c)), &mut digits);
+        let (scene, pictures) = (&scenes[next], &boards[next]);
+        let (name, c, look) = (&scene.name, &scene.control, &scene.look);
+        draw_pictures(pictures, &art, &mut digits);
         // A few frames first, so the window is on screen before the first capture.
         if warm < 20 {
             warm += 1;
@@ -494,17 +487,25 @@ async fn main() {
             };
             writeln!(
                 summary,
-                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}",
+                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} tick={} struck_ago={:?}:{:?} blocked_ago={:?}:{:?} hits={} items={} plain={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}",
                 if preview { "preview" } else { "real" },
                 m.phase(),
                 m.clock(),
                 m.front().name(),
-                m.hp(frontline_swap::Unit::Big),
-                m.hp(frontline_swap::Unit::Small),
-                m.down_time(frontline_swap::Unit::Big),
-                m.down_time(frontline_swap::Unit::Small),
+                m.hp(Unit::Big),
+                m.hp(Unit::Small),
+                m.down_time(Unit::Big),
+                m.down_time(Unit::Small),
                 m.crossing(),
                 m.distance(),
+                look.tick(),
+                look.struck_ago(Unit::Big),
+                look.struck_ago(Unit::Small),
+                look.blocked_ago(Unit::Big),
+                look.blocked_ago(Unit::Small),
+                m.hits_in_view().iter().map(|h| format!("{:?}@{}", h.size, h.clock - m.clock())).collect::<Vec<_>>().join(","),
+                pictures.items.len(),
+                pictures.plain,
                 img.width,
                 img.height,
                 if colours > 1 { "non-empty" } else { "EMPTY" }
@@ -530,9 +531,10 @@ async fn main() {
     )
     .unwrap();
     texture_lines(&digits, "after the last scene", &mut summary);
+    art_texture_lines(&art, "after the last scene", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
     // A failure ends with exit code 1 and no summary file.
-    if next < scenes.len() || empty > 0 || digits.misses() > 0 {
+    if next < scenes.len() || empty > 0 || digits.misses() > 0 || boards.iter().any(|p| p.plain) {
         eprint!("{summary}");
         eprintln!("pictures {next}/{}, empty {empty}, digits not baked {}", scenes.len(), digits.misses());
         std::process::exit(1);

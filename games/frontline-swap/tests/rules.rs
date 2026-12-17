@@ -388,6 +388,7 @@ fn check8_mashing_loses_and_planning_wins() {
 fn check9_small_takes_between_30_and_60_percent_of_planners_big_hits() {
     let t = totals();
     let [big, small] = t.planner_big;
+    assert!(big + small > 0, "the SMALL share is divided by the big hits taken, which must be above 0");
     let share = small as f64 * 100.0 / (big + small) as f64;
     println!("check 9: Planner big hits taken in front with no crossing: BIG {big}, SMALL {small}; SMALL share {share:.1}%");
     assert!(small * 100 >= (big + small) * 30, "at least 30%");
