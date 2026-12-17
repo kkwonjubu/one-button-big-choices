@@ -344,7 +344,7 @@ fn check6_loader_files_are_the_engine_files_and_listed() {
     let mut lines = table.lines();
     assert_eq!(lines.next(), Some("path\tsha256\tsource\tpath_in_crate\tlicense"));
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split('\t').collect()).collect();
-    assert_eq!(rows.len(), 2, "the two rows of the shared folder");
+    assert_eq!(rows.iter().map(|r| r[0]).collect::<Vec<_>>(), ["web/shared/gl.js", "web/shared/audio.js", "web/licenses-rust-std.html", "web_en/licenses-rust-std.html"], "the two rows of the shared folder and the two rows of the Rust standard library notices");
     assert_eq!(rows.iter().filter(|r| r[0].starts_with("web/shared/")).count(), 2);
     for (file, krate, inner) in [("gl.js", "miniquad", "js/gl.js"), ("audio.js", "quad-snd", "js/audio.js")] {
         let version = locked(krate);

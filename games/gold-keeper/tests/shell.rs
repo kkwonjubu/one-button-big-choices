@@ -158,7 +158,7 @@ fn check3_shared_folder() {
         assert!(found.iter().all(|f| !f.ends_with(".js")), "no .js in web/{page}/");
     }
     let rows: Vec<String> = read("docs/third-party.tsv").lines().skip(1).map(|l| l.split('\t').next().unwrap().to_string()).collect();
-    assert_eq!(rows, ["web/shared/gl.js", "web/shared/audio.js"], "the two loader rows");
+    assert_eq!(rows, ["web/shared/gl.js", "web/shared/audio.js", "web/licenses-rust-std.html", "web_en/licenses-rust-std.html"], "the two loader rows and the two rows of the Rust standard library notices");
     // The shell holds no on-screen words, no game names and no file list.
     let shell = read("web/shared/shell.js");
     for (key, text) in word_rows("page_words/words_en.tsv") {

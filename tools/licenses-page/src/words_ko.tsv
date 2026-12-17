@@ -1,0 +1,39 @@
+key	text
+title	라이선스
+back	처음으로
+intro	금 지키기와 앞줄 교대는 비공식 게임입니다. 이 쪽은 두 웹판에 들어간 것을 적었습니다.
+mit	이 저장소를 위해 쓴 코드와 글은 MIT 라이선스입니다(저장소의 LICENSE). 글꼴, Rust 크레이트, 엔진의 브라우저 파일, 그림, 소리, 불러오기 덮개, 미리보기 영상은 이 라이선스에 들지 않으며, 그 조건은 아래에 있습니다.
+riot_ko	한국어 번역(참고용, 원문은 위 영어): 이 게임 묶음은 Riot Games의 보증을 받지 않았으며, Riot Games 또는 Riot Games 자산의 제작·관리에 공식적으로 관여한 누구의 견해나 의견도 반영하지 않습니다. Riot Games와 관련된 모든 자산은 Riot Games, Inc.의 상표 또는 등록 상표입니다.
+air_line	HOLD
+h_art	1. 그림
+art_ko	한국어 번역: 게임 그림은 AI 이미지 도구와 이미지 스크립트로 만들었고, 불러오기 덮개와 미리보기 포스터는 게임 화면 갈무리입니다.
+art_groups	그림은 AI 이미지 도구와 이미지 스크립트로 만들었고 세 묶음입니다: Higgsfield 2D 출력(OpenAI GPT Image 2.6)을 가공한 것, Higgsfield를 거쳐 Hyper3D Rodin 2.5로 만든 3D 모델을 Blender(bpy) 스크립트로 렌더한 인물 장, Blender(bpy) 스크립트와 ImageMagick 명령으로 만든 것. 파일마다 어느 쪽인지는 표에 있습니다.
+art_c2pa	{bg}와 {wall}의 바탕인 Higgsfield 첫 출력에는 출처 표시(C2PA)가 들어 있으나, Higgsfield가 그것을 넓힌 출력(우리 작업 폴더에 있는 것)과 이 두 파일에는 없습니다.
+art_caps	불러오기 덮개, 미리보기 포스터, 미리보기 영상(소리 없음)은 두 게임의 화면 갈무리이며 새 그림이 아닙니다.
+art_riot	게임에는 Riot Games의 이름·그림·소리 등 자산을 쓰지 않았습니다.
+art_data	프레임 자료 파일(.txt) {count}개에는 이름이 같은 인물 장의 3D 렌더에서 얻은 숫자가 들어 있습니다.
+th_path	파일(저장소 안 자리)
+th_made	만든 방법
+th_license	라이선스
+h_sound	2. 소리
+sound_1	소리는 Kenney의 두 묶음 Impact Sounds(1.0)와 RPG Audio에서 왔으며 둘 다 CC0 1.0입니다. 두 파일은 그대로이고, 나머지는 ffmpeg로 가공했습니다.
+sound_wind	금 지키기의 바람 소리는 Kenney 것이 아닙니다. 소프트웨어(ffmpeg 분홍 잡음)로 만들었습니다.
+sound_credit	CC0는 이름을 밝히라고 하지 않지만, 여기에 Kenney를 밝히고 라이선스 글 둘을 아래에 그대로 둡니다.
+h_font	3. 글꼴
+font_noto	화면 글은 Noto Sans CJK KR Medium(2.004)으로 그리며, SIL Open Font License 1.1입니다. Copyright 2014-2021 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc. {font} 파일에는 게임에 쓰는 글자만 들어 있으므로 고친 판입니다. 라이선스 글은 아래에 그대로 있습니다.
+font_proggy	macroquad 엔진 안에는 기본 글꼴 ProggyClean이 들어 있습니다: Copyright (c) 2004, 2005 Tristan Grimmer, MIT License. 글꼴 파일을 다 불러오기 전이나 불러오지 못했을 때 보일 수 있습니다. 엔진 꾸러미에는 이 글꼴의 라이선스 글이 없으며, 조건은 ProggyClean.ttf에 대한 Dear ImGui·Qt 고지에 적힌 대로이고 MIT 조건은 4절에 있습니다.
+h_crates	4. 웹판에 들어간 Rust 크레이트
+crates_1	두 게임은 macroquad 엔진을 쓴 Rust를 WebAssembly로 만든 것입니다. 표에는 두 웹판에 들어간 크레이트가 모두 있습니다({count}줄). 라이선스를 고를 수 있는 크레이트는 MIT를 쓰고, 하나만 있는 크레이트는 그것을 씁니다.
+th_crate	크레이트
+th_version	버전
+th_offers	라이선스(Cargo.toml)
+th_used	쓰는 것
+crates_nofile	꾸러미에 라이선스 파일이 없는 것: {names}. 이들의 Cargo.toml에는 표에 있는 라이선스가 적혀 있습니다. 같은 저작자의 macroquad·miniquad MIT 글은 아래에 있습니다.
+crates_full	라이선스 전문(원문 그대로)
+std_1	웹판에는 Rust 표준 라이브러리({version})와 그것을 이루는 크레이트의 일부도 들어 있습니다. 함께 오는 고지 파일을 그대로 두었습니다:
+std_link	Rust 표준 라이브러리 고지(영어)
+h_browser	5. 브라우저 파일
+loader_1	엔진 꾸러미에 들어 있는 브라우저 파일 {count}개를 그대로 씁니다:
+th_from	나온 곳
+loader_own	나머지 JavaScript 파일은 이 저장소를 위해 쓴 것이며 저장소의 MIT 라이선스입니다.
+loader_swap	쪽이 도는 동안 불러오기 스크립트가 엔진 브라우저 파일의 파일 불러오기 함수를 자기 함수로 바꿔 끼웁니다. 파일 자체는 그대로입니다.

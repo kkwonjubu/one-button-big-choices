@@ -75,3 +75,4 @@ deleted on the staff page, so the board of the next day still shows the all-time
 1. Play one match of each game to its result screen.
 2. See that both scores are on the scoreboard page.
 3. See that no `404` line is in the server window.
+   One `404 GET /favicon.ico` after opening `licenses-rust-std.html` does not count.

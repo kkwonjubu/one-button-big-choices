@@ -1,0 +1,18 @@
+[package]
+name = "licenses-page"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Writes and checks the licenses pages of both web sets (G16)"
+
+# Standard library only: no dependencies.
+
+[lib]
+name = "licenses_page"
+# The crate has no examples in its doc comments; all checks are in tests/.
+doctest = false
+
+[[bin]]
+name = "licenses-page"
+path = "src/main.rs"

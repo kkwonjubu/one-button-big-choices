@@ -65,3 +65,11 @@ The pictures, sounds and the font are in `materials/`, with their SHA-256 list i
 ## Licenses
 
 The license of this repository and the licenses of the materials and outside crates.
+
+`LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the materials, the Rust crates or the engine's browser files.
+
+The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (English), linked from each menu page, list the pictures, sounds, font, Rust crates and browser files of the web builds with their license texts; `licenses-rust-std.html` next to each is the notice file of the Rust standard library, copied unchanged from the toolchain.
+
+The pages are written by `tools/licenses-page` (standard library only): `cargo run --offline --locked -p licenses-page -- write` writes both pages, and `cargo run --offline --locked -p licenses-page -- check` checks that the committed pages equal what it would write and that both copies of the notice file equal the toolchain's.
+
+`materials/licenses/` holds the license texts of the sound packs and the font and `provenance.tsv`, where each material file came from; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere (the engine's `gl.js` and `audio.js` and the notice file of the Rust standard library), with their SHA-256 and source.
