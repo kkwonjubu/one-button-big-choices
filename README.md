@@ -8,7 +8,9 @@ Two short booth games for a phone or a laptop. Each game is played with one butt
 
 How to start the games and the scoreboard on a local machine.
 
-Gold Keeper in a window (labels are placeholders for now; Space, a left click or a touch is the one button): `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper`.
+Gold Keeper in a window, with English words (Space, a left click or a touch is the one button): `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper`.
+
+The same with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper --features korean`.
 
 ## Check it
 

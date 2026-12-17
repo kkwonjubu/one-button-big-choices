@@ -1,16 +1,22 @@
-//! Drawing a `ViewState` with the engine. Everything here only draws; it never touches the
-//! rules. Labels are placeholders of the same size and place until words come in G5.
+//! Drawing a `Frame` with the engine: the G4 view, the words with the imported font, the
+//! boxes of the start and result screens. Everything here only draws; it never touches the
+//! rules.
+
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashSet};
 
 use macroquad::miniquad::{
     BlendFactor, BlendState, BlendValue, Equation, PipelineParams, ShaderSource,
 };
 use macroquad::prelude::*;
 
+use crate::font::{step_for, Align, FontMetrics, EXTRA_CHARS, FONT_BYTES, KOREAN_STEPS, LADDER};
+use crate::screens::{Frame, PressDot, TextItem};
 use crate::sheet::{find_marks, ClipId, Marks, Rig, SheetData, P2};
 use crate::view::{
-    cell_dest, layout, map_path, to_screen, Stage, TimeColour, ViewState, BG_WORLD, CAMP_S, K,
-    SCREEN_H, SCREEN_W,
+    cell_dest, layout, map_path, to_screen, Stage, ViewState, BG_WORLD, K, SCREEN_H, SCREEN_W,
 };
+use crate::words::{is_hangul, Words, ENGLISH, KOREAN};
 
 /// The data files and sheets of the nine clips, built into the program.
 const DATA: [&str; 9] = [
@@ -79,6 +85,8 @@ pub struct Art {
     /// Hunter marks per clip (scout clips: empty).
     marks: Vec<Vec<Marks>>,
     soft: Texture2D,
+    column: Texture2D,
+    column_foot: Texture2D,
     additive: Material,
 }
 
@@ -108,6 +116,8 @@ impl Art {
         let bg = Texture2D::from_file_with_format(BG, Some(ImageFormat::Png));
         bg.set_filter(FilterMode::Linear);
         let soft = soft_texture();
+        let column = column_texture();
+        let column_foot = column_foot_texture();
         let additive = load_material(
             ShaderSource::Glsl {
                 vertex: GLOW_VERTEX,
@@ -132,6 +142,8 @@ impl Art {
             sheets,
             marks,
             soft,
+            column,
+            column_foot,
             additive,
         }
     }
@@ -140,6 +152,58 @@ impl Art {
     pub fn marks(&self, id: ClipId, frame: usize) -> Marks {
         self.marks[id.index()].get(frame).copied().unwrap_or_default()
     }
+}
+
+/// The opacity of the Recall column (G5 section 10.2) at `across` (0 left .. 1 right) and
+/// `up` (0 at its foot .. 1 at its top): COLUMN_ALPHA at the foot in the middle, falling
+/// smoothly to nothing at the top, the left and the right. Across, it is full in the middle
+/// and falls off over the outer 35% of each half (a smoothstep), so it shows on both sides
+/// of the scout who stands in front of it.
+pub fn column_alpha(across: f64, up: f64) -> f64 {
+    let from_edge = across.clamp(0.0, 1.0).min(1.0 - across.clamp(0.0, 1.0));
+    let s = (from_edge / COLUMN_EDGE).min(1.0);
+    let side = s * s * (3.0 - 2.0 * s);
+    layout::COLUMN_ALPHA * side * (1.0 - up.clamp(0.0, 1.0))
+}
+
+/// The part of each half of the column's width over which it fades out at the sides.
+const COLUMN_EDGE: f64 = 0.35;
+
+/// The column's foot band: COLUMN_FOOT px (at zoom 1) below G, where the column fades out
+/// downwards, so its foot shows no straight edge.
+pub const COLUMN_FOOT: f64 = 16.0;
+
+/// The opacity of the foot band at `across` and `down` (0 at G .. 1 at its bottom): the
+/// column's foot opacity at the top, nothing at the bottom, smooth between.
+pub fn column_foot_alpha(across: f64, down: f64) -> f64 {
+    let d = down.clamp(0.0, 1.0);
+    column_alpha(across, 0.0) * (1.0 - d * d * (3.0 - 2.0 * d))
+}
+
+/// A picture of `w` x `h` with white colour and the opacity `alpha(x, y)` (both 0..1, y
+/// from the top), drawn stretched with a linear filter.
+fn alpha_texture(w: usize, h: usize, alpha: impl Fn(f64, f64) -> f64) -> Texture2D {
+    let mut bytes = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let a = alpha(x as f64 / (w - 1) as f64, y as f64 / (h - 1) as f64);
+            bytes.extend_from_slice(&[255, 255, 255, (a * 255.0).round() as u8]);
+        }
+    }
+    let t = Texture2D::from_rgba8(w as u16, h as u16, &bytes);
+    t.set_filter(FilterMode::Linear);
+    t
+}
+
+/// The column as one picture, stretched when drawn (linear filter, so no steps show): white,
+/// with the opacity of `column_alpha`; row 0 is the top.
+fn column_texture() -> Texture2D {
+    alpha_texture(64, 128, |across, y| column_alpha(across, 1.0 - y))
+}
+
+/// The foot band as one picture; row 0 is at G.
+fn column_foot_texture() -> Texture2D {
+    alpha_texture(64, 16, column_foot_alpha)
 }
 
 /// A round soft spot: white, alpha falling from the centre to the edge.
@@ -191,7 +255,6 @@ fn lamp_colour(near: f32) -> Color {
 }
 
 const CYAN: Color = Color::new(0.35, 0.9, 1.0, 1.0);
-const GOLD: Color = Color::new(1.0, 0.8, 0.28, 1.0);
 const TEAL: Color = Color::new(0.04, 0.2, 0.22, 0.92);
 
 fn soft_spot(art: &Art, centre: P2, w: f64, h: f64, colour: Color) {
@@ -207,15 +270,148 @@ fn soft_spot(art: &Art, centre: P2, w: f64, h: f64, colour: Color) {
     );
 }
 
-fn placeholder(r: (f64, f64, f64, f64)) {
-    let (x, y, w, h) = (r.0 as f32, r.1 as f32, r.2 as f32, r.3 as f32);
-    draw_rectangle(x, y, w, h, c(1.0, 1.0, 1.0, 0.14));
-    draw_rectangle_lines(x, y, w, h, 1.5, c(1.0, 1.0, 1.0, 0.45));
+/// The characters baked at every step of the ladder: everything of both word files that is
+/// not a Korean letter, and the extra characters of G5 section 3.
+pub fn ladder_chars() -> Vec<char> {
+    let mut set: Vec<char> = all_word_chars().into_iter().filter(|c| !is_hangul(*c)).collect();
+    set.sort_unstable();
+    set.dedup();
+    set
 }
 
-fn text_centred(t: &str, cx: f32, cy: f32, size: f32, colour: Color) {
-    let d = measure_text(t, None, size as u16, 1.0);
-    draw_text(t, cx - d.width / 2.0, cy + d.offset_y / 2.0 - 2.0, size, colour);
+/// Every visible character of both word files (placeholders filled with digits) and the
+/// extra characters.
+pub fn all_word_chars() -> Vec<char> {
+    let mut set: Vec<char> = EXTRA_CHARS.chars().collect();
+    for file in [ENGLISH, KOREAN] {
+        let w = Words::parse(file).expect("word file parses");
+        for t in w.visible_with_digits() {
+            set.extend(t.chars());
+        }
+    }
+    set.sort_unstable();
+    set.dedup();
+    set
+}
+
+/// What the loading bakes, largest step first: each ladder step with `ladder_chars`, each
+/// Korean step with every character of both word files and the extra characters.
+pub fn bake_plan() -> Vec<(u16, Vec<char>)> {
+    let ladder = ladder_chars();
+    let all = all_word_chars();
+    let mut steps: Vec<(u16, Vec<char>)> = LADDER.iter().map(|&s| (s, ladder.clone())).collect();
+    steps.extend(KOREAN_STEPS.iter().map(|&s| (s, all.clone())));
+    steps.sort_by(|a, b| b.0.cmp(&a.0));
+    steps
+}
+
+/// Whether drawing `t` uses only glyphs of the bake plan (`plan` as from `bake_plan`).
+pub fn missing_glyphs(plan: &[(u16, Vec<char>)], t: &TextItem) -> Vec<(char, u16)> {
+    let step = step_for(t.size, &t.text);
+    let chars = plan.iter().find(|(s, _)| *s == step).map(|(_, c)| c.as_slice()).unwrap_or(&[]);
+    t.text.chars().filter(|c| !chars.contains(c)).map(|c| (c, step)).collect()
+}
+
+/// The imported font with every step baked into its glyph texture once, while loading.
+pub struct Text {
+    font: Font,
+    baked: HashSet<(char, u16)>,
+    /// Glyphs drawn that were not baked (each would grow or rebuild the glyph texture).
+    misses: RefCell<BTreeSet<(char, u16)>>,
+}
+
+impl Text {
+    /// Load the font and bake all steps, largest first: the ladder steps with every
+    /// character that is not a Korean letter, the Korean steps with every character.
+    pub fn load() -> Text {
+        let mut font = load_ttf_font_from_bytes(FONT_BYTES).expect("the built-in font loads");
+        font.set_filter(FilterMode::Linear);
+        let mut baked = HashSet::new();
+        for (size, chars) in bake_plan() {
+            font.populate_font_cache(&chars, size);
+            baked.extend(chars.iter().map(|&c| (c, size)));
+        }
+        // The engine bakes ASCII at 15 when it loads a font; 15 is a ladder step.
+        baked.extend(Font::ascii_character_list().into_iter().map(|c| (c, 15)));
+        // The glyph texture goes to the GPU at its first use after it grew; use it once
+        // here, so that happens while loading and not at the first word of the game.
+        draw_text_ex(
+            "0",
+            -100.0,
+            -100.0,
+            TextParams {
+                font: Some(&font),
+                font_size: LADDER[0],
+                color: Color::new(0.0, 0.0, 0.0, 0.0),
+                ..Default::default()
+            },
+        );
+        Text {
+            font,
+            baked,
+            misses: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    /// Glyphs drawn so far that were not baked.
+    pub fn misses(&self) -> usize {
+        self.misses.borrow().len()
+    }
+
+    /// The (character, step) pairs drawn that were not baked.
+    pub fn missed(&self) -> Vec<(char, u16)> {
+        self.misses.borrow().iter().copied().collect()
+    }
+
+    /// Glyphs baked while loading.
+    pub fn baked(&self) -> usize {
+        self.baked.len()
+    }
+
+    /// Draw one text: from its nearest step, scaled to its size.
+    pub fn draw(&self, fm: &FontMetrics, t: &TextItem) {
+        if t.text.is_empty() || t.size <= 0.0 {
+            return;
+        }
+        let step = step_for(t.size, &t.text);
+        for ch in t.text.chars() {
+            if !self.baked.contains(&(ch, step)) {
+                self.misses.borrow_mut().insert((ch, step));
+            }
+        }
+        let w = fm.width(&t.text, t.size);
+        let x = match t.align {
+            Align::Left => t.x,
+            Align::Centre => t.x - w / 2.0,
+            Align::Right => t.x - w,
+        };
+        let [r, g, b, a] = t.colour;
+        draw_text_ex(
+            &t.text,
+            x as f32,
+            t.baseline as f32,
+            TextParams {
+                font: Some(&self.font),
+                font_size: step,
+                font_scale: (t.size / f64::from(step)) as f32,
+                color: Color::new(r, g, b, a),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+/// The id of a new 1 x 1 texture: miniquad gives ids in order, so two probes made around
+/// some drawing differ by exactly 1 when that drawing made no texture (the glyph texture
+/// neither grew nor was rebuilt).
+pub fn texture_probe() -> u64 {
+    let t = Texture2D::from_rgba8(1, 1, &[0, 0, 0, 0]);
+    let id = format!("{:?}", t.raw_miniquad_id());
+    id.chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0)
 }
 
 fn sprite(art: &Art, s: &crate::view::SpriteDraw, cam: P2, zoom: f64, tint: Color) {
@@ -256,8 +452,41 @@ fn hexagon(cx: f32, cy: f32, w: f32, h: f32, fill: Color, edge: Color) {
     }
 }
 
-/// Draw one tick of the play view.
-pub fn draw_view(art: &Art, v: &ViewState) {
+/// The cyan Recall column (G5 section 10.2): `width` x `height`, its foot centred at `foot`;
+/// the column picture stretched over it and, under it without overlap, the foot band that
+/// fades it out downwards; both tinted cyan.
+fn draw_column(art: &Art, foot: P2, width: f64, height: f64) {
+    if height <= 0.0 {
+        return;
+    }
+    let tint = c(0.35, 0.9, 1.0, 1.0);
+    let left = (foot.x - width / 2.0) as f32;
+    draw_texture_ex(
+        &art.column,
+        left,
+        (foot.y - height) as f32,
+        tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(width as f32, height as f32)),
+            ..Default::default()
+        },
+    );
+    let band = COLUMN_FOOT * width / layout::COLUMN_SIZE.0;
+    draw_texture_ex(
+        &art.column_foot,
+        left,
+        foot.y as f32,
+        tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(width as f32, band as f32)),
+            ..Default::default()
+        },
+    );
+}
+
+/// Draw the world of one tick of the play view: background, ground marks, characters, glows
+/// and the moments (G4, with the corrections of G5 section 10).
+pub fn draw_world(art: &Art, v: &ViewState) {
     clear_background(BLACK);
     set_virtual_screen();
     let (cam, z) = (v.cam, v.zoom);
@@ -277,8 +506,8 @@ pub fn draw_view(art: &Art, v: &ViewState) {
         },
     );
 
-    // Camp spot: where gold piles up.
-    let s_scr = to_screen(CAMP_S, cam, z);
+    // Camp spot: where gold piles up, centred at the foot point G.
+    let s_scr = to_screen(v.ground, cam, z);
     let (ew, eh) = (
         layout::CAMP_SPOT_WORLD.0 * K * z / 2.0,
         layout::CAMP_SPOT_WORLD.1 * K * z / 2.0,
@@ -293,7 +522,12 @@ pub fn draw_view(art: &Art, v: &ViewState) {
         let half = 32f64.to_radians();
         let steps = 24;
         let col = c(1.0, 0.12, 0.08, w.arc_alpha as f32);
-        let pt = |a: f64| vec2((s_scr.x + r * a.cos()) as f32, (s_scr.y + 0.42 * r * a.sin()) as f32);
+        let pt = |a: f64| {
+            vec2(
+                (s_scr.x + r * a.cos()) as f32,
+                (s_scr.y + layout::GROUND_FLAT * r * a.sin()) as f32,
+            )
+        };
         for i in 0..steps {
             let a0 = facing - half + 2.0 * half * f64::from(i) / f64::from(steps);
             let a1 = facing - half + 2.0 * half * f64::from(i + 1) / f64::from(steps);
@@ -302,40 +536,29 @@ pub fn draw_view(art: &Art, v: &ViewState) {
         }
     }
 
-    // Soft shadows under the characters.
-    let shadow = |s: &crate::view::SpriteDraw| {
+    // Soft shadows under the characters: the scout's at its shadow point (G while it
+    // stands), the hunter's at its ground origin.
+    let shadow = |s: &crate::view::SpriteDraw, at: P2| {
         let board = stage.rig.clip(s.clip).board;
-        let at = to_screen(s.at, cam, z);
         soft_spot(
             art,
-            at,
+            to_screen(at, cam, z),
             150.0 * board * K * z,
             48.0 * board * K * z,
             c(0.0, 0.0, 0.0, 0.3 * s.alpha as f32),
         );
     };
-    if let Some(s) = &v.scout {
-        shadow(s);
+    if let (Some(s), Some(at)) = (&v.scout, v.scout_shadow) {
+        shadow(s, at);
     }
     if let Some(h) = &v.hunter {
-        shadow(h);
+        shadow(h, h.at);
     }
 
-    // Recall: a cyan column of light behind the scout.
+    // Recall: a cyan column of light behind the scout, its foot at G.
     if let Some(u) = v.recall_column {
-        let height = 320.0 * u * z;
-        let strips = 24;
-        for i in 0..strips {
-            let f = f64::from(i) / f64::from(strips);
-            let y = s_scr.y - height * (f + 1.0 / f64::from(strips));
-            draw_rectangle(
-                (s_scr.x - 30.0 * z) as f32,
-                y as f32,
-                (60.0 * z) as f32,
-                (height / f64::from(strips)) as f32 + 1.0,
-                c(0.35, 0.9, 1.0, (0.45 * (1.0 - f)) as f32),
-            );
-        }
+        let (w, h) = layout::COLUMN_SIZE;
+        draw_column(art, s_scr, w * z, h * u * z);
     }
 
     // The hunter's lantern pool lies on the ground, so it goes under the characters: a soft
@@ -393,9 +616,18 @@ pub fn draw_view(art: &Art, v: &ViewState) {
     }
     gl_use_default_material();
 
-    // Homeward: a ring from the scout's feet and a cyan flash.
+    // Homeward: a ring on the ground around G and a cyan flash.
     if let Some((r, a)) = v.ring {
-        draw_circle_lines(s_scr.x as f32, s_scr.y as f32, (r * z) as f32, 4.0, c(0.35, 0.9, 1.0, a as f32));
+        let rx = (r * z) as f32;
+        draw_ellipse_lines(
+            s_scr.x as f32,
+            s_scr.y as f32,
+            rx,
+            rx * layout::GROUND_FLAT as f32,
+            0.0,
+            4.0,
+            c(0.35, 0.9, 1.0, a as f32),
+        );
     }
     if v.flash > 0.0 {
         draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.35, 0.9, 1.0, v.flash as f32 * 0.5));
@@ -416,51 +648,19 @@ pub fn draw_view(art: &Art, v: &ViewState) {
         }
     }
 
-    draw_panels(art, v);
 }
 
-fn draw_panels(art: &Art, v: &ViewState) {
+/// The shapes of the G4 panels; their words and numbers come with the frame.
+fn draw_panel_shapes(v: &ViewState, show_time: bool) {
     // Kept gold.
     let (hx, hy) = (layout::HEX_CENTRE.0 as f32, layout::HEX_CENTRE.1 as f32);
     hexagon(hx, hy, layout::HEX_SIZE.0 as f32, layout::HEX_SIZE.1 as f32, TEAL, CYAN);
-    placeholder(layout::HEX_LABEL);
-    let size = (layout::SCORE_SIZE * v.score_scale) as f32;
-    text_centred(&v.score.to_string(), hx, layout::SCORE_CENTRE_Y as f32, size, GOLD);
 
     // Time left.
-    if let Some((t, size, colour)) = &v.time_text {
+    if show_time && v.time_text.is_some() {
         let (bx, by, bw, bh) = layout::TIME_BAR;
         draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.15));
         draw_rectangle(bx as f32, by as f32, (bw * v.time_fraction.clamp(0.0, 1.0)) as f32, bh as f32, c(0.55, 0.8, 1.0, 1.0));
-        let col = match colour {
-            TimeColour::Normal => c(0.92, 0.96, 1.0, 1.0),
-            TimeColour::White => WHITE,
-            TimeColour::Orange => c(1.0, 0.6, 0.15, 1.0),
-        };
-        let d = measure_text(t, None, *size as u16, 1.0);
-        let right = (bx - layout::TIME_GAP) as f32;
-        draw_text(t, right - d.width, (by + bh / 2.0) as f32 + d.offset_y / 2.0 - 2.0, *size as f32, col);
-    }
-
-    // Carried gold over the scout's head; flies to the hexagon in Homeward.
-    if let Some(cg) = v.carried {
-        let stand = SpriteDrawHead::head(art, v);
-        let target = P2::new(layout::HEX_CENTRE.0, layout::HEX_CENTRE.1 + layout::HEX_SIZE.1 / 2.0);
-        let f = cg.fly;
-        let at = P2::new(lerp(stand.x as f32, target.x as f32, f as f32) as f64, lerp(stand.y as f32, target.y as f32, f as f32) as f64);
-        let scale = (1.0 - 0.5 * f) as f32;
-        let alpha = (1.0 - f) as f32;
-        let text = format!("+{}", cg.gold);
-        let size = layout::CARRIED_SIZE as f32 * scale;
-        let d = measure_text(&text, None, size as u16, 1.0);
-        let tx = at.x as f32 - d.width / 2.0;
-        draw_text(&text, tx, at.y as f32, size, Color::new(GOLD.r, GOLD.g, GOLD.b, alpha));
-        for i in 0..cg.coins {
-            let cx = tx - 18.0 * scale;
-            let cy = at.y as f32 - 8.0 * scale - i as f32 * 6.0 * scale;
-            draw_ellipse(cx, cy, 13.0 * scale, 5.0 * scale, 0.0, Color::new(0.85, 0.62, 0.15, alpha));
-            draw_ellipse_lines(cx, cy, 13.0 * scale, 5.0 * scale, 0.0, 1.5, Color::new(1.0, 0.9, 0.5, alpha));
-        }
     }
 
     // Bank button.
@@ -468,8 +668,6 @@ fn draw_panels(art: &Art, v: &ViewState) {
     let fill = if v.bank_lit { c(0.1, 0.55, 0.62, 0.95) } else { TEAL };
     draw_rectangle(x as f32, y as f32, w as f32, h as f32, fill);
     draw_rectangle_lines(x as f32, y as f32, w as f32, h as f32, 3.0, CYAN);
-    placeholder(layout::BANK_LABEL);
-    placeholder(layout::BANK_HINT);
     let (bx, by, bw, bh) = layout::BANK_BAR;
     if v.bank_bar > 0.0 {
         draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.12));
@@ -480,7 +678,6 @@ fn draw_panels(art: &Art, v: &ViewState) {
     let (mx, my, mw, mh) = layout::MAP_BOX;
     draw_rectangle(mx as f32, my as f32, mw as f32, mh as f32, c(0.0, 0.0, 0.0, 0.5));
     draw_rectangle_lines(mx as f32, my as f32, mw as f32, mh as f32, 2.0, c(0.7, 0.9, 1.0, 0.6));
-    placeholder(layout::MAP_LABEL);
     let (cx, cy) = (layout::MAP_CENTRE.0 as f32, layout::MAP_CENTRE.1 as f32);
     draw_circle(cx, cy, layout::MAP_RADIUS as f32, c(0.04, 0.09, 0.11, 0.9));
     draw_circle_lines(cx, cy, layout::MAP_RADIUS as f32, 2.0, c(0.7, 0.9, 1.0, 0.5));
@@ -500,21 +697,51 @@ fn draw_panels(art: &Art, v: &ViewState) {
     }
 }
 
-/// Where the carried gold sits: above the head of the last stop frame at the camp.
-struct SpriteDrawHead;
-
-impl SpriteDrawHead {
-    fn head(art: &Art, v: &ViewState) -> P2 {
-        let s = crate::view::SpriteDraw {
-            clip: ClipId::ScoutStop,
-            frame: art.stage.rig.clip(ClipId::ScoutStop).frames - 1,
-            at: CAMP_S,
-            flip: true,
-            alpha: 1.0,
-        };
-        let (x, y, w, _) = cell_dest(&art.stage.rig, &s, v.cam, v.zoom);
-        P2::new(x + w / 2.0, y - 8.0)
+/// The finger mark of the preview: a white dot, and after the press a cyan ring.
+fn draw_press_dot(d: &PressDot) {
+    let (x, y) = (d.at.x as f32, d.at.y as f32);
+    if let Some((r, a)) = d.ring {
+        draw_circle_lines(x, y, r as f32, 4.0, c(0.35, 0.9, 1.0, a as f32));
     }
+    draw_circle(x, y, d.radius as f32, c(1.0, 1.0, 1.0, d.alpha as f32));
+}
+
+/// Draw one frame: the G4 view with its panel words and coins, the dark layer, the boxes and
+/// their words, the press dot and the red flash.
+pub fn draw_frame(art: &Art, text: &Text, fm: &FontMetrics, f: &Frame) {
+    draw_world(art, &f.view);
+    draw_panel_shapes(&f.view, f.show_time);
+    let (hw, hh) = layout::COIN_HALF;
+    for (at, scale, alpha) in &f.coins {
+        let (x, y, s, a) = (at.x as f32, at.y as f32, *scale as f32, *alpha as f32);
+        draw_ellipse(x, y, hw as f32 * s, hh as f32 * s, 0.0, c(0.85, 0.62, 0.15, a));
+        draw_ellipse_lines(x, y, hw as f32 * s, hh as f32 * s, 0.0, 1.5, c(1.0, 0.9, 0.5, a));
+    }
+    for t in &f.panel_texts {
+        text.draw(fm, t);
+    }
+    if f.dark > 0.0 {
+        draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.0, 0.0, 0.0, f.dark as f32));
+    }
+    for ((x, y, w, h), [r, g, b, a]) in &f.boxes {
+        draw_rectangle(*x as f32, *y as f32, *w as f32, *h as f32, c(*r, *g, *b, *a));
+    }
+    for t in &f.texts {
+        text.draw(fm, t);
+    }
+    if let Some(d) = &f.press_dot {
+        draw_press_dot(d);
+    }
+    if f.red_flash > 0.0 {
+        draw_rectangle(0.0, 0.0, SCREEN_W as f32, SCREEN_H as f32, c(0.95, 0.08, 0.05, f.red_flash as f32));
+    }
+}
+
+/// The loading screen: one word on black, before the pictures of the game are loaded.
+pub fn draw_loading(text: &Text, fm: &FontMetrics, words: &Words) {
+    clear_background(BLACK);
+    set_virtual_screen();
+    text.draw(fm, &crate::screens::loading_item(words));
 }
 
 /// Turn the rows of an RGBA picture upside down, in place. A screen capture comes bottom row

@@ -1,0 +1,41 @@
+key	text
+title	금 지키기
+loading	불러오는 중...
+tag_preview	아직 시작 전
+band_start	누르면 시작
+start_1	적진에 머물면 금이 쌓인다.
+start_2	추적자가 닿기 전에 눌러서 맡겨라.
+hud_kept	지킨 금
+btn_bank	맡기기
+btn_hint	스페이스·터치
+map_label	지도
+pop_kept	+{gold} 지킴
+pop_lost	잃음  -{gold}
+pop_wasted	헛누름
+lost_wait	{secs}초 뒤 도착
+res_title	지킨 금
+fix_expired	가장 큰 잃음: 시간 끝에 든 금 {gold}.
+fix_late	가장 큰 잃음: 출격 {sortie}, 금 {gold}. 경고 {secs}초 뒤에 누름.
+fix_never	가장 큰 잃음: 출격 {sortie}, 금 {gold}. 안 맡김 — 추적자가 경고 {secs}초 뒤에 옴.
+fix_wasted	적진 밖 누름 {count}번. 한 번 누르면 맡김.
+fix_zero	지킨 금 없음. 적진에 머물러야 금이 쌓임.
+fix_best	잃음 없음. 최고 출격: {sortie}, 금 {gold} 지킴.
+best_first	이 씨앗으로 첫 판.
+best_new	최고 기록! 전보다 {diff} 더 ({best}).
+best_same	최고와 같음 ({best}).
+best_below	최고까지 {diff} ({best}).
+res_counts	출격 {sorties}  지킴 {kept}  잃음 {lost}  헛누름 {wasted}   씨앗 {seed}
+res_again	스페이스·터치: 같은 씨앗({seed}) 다시
+name_title	이름
+name_sub	베스트 3 기록판에 남김
+name_empty	이름(영문·숫자 8자까지) 넣고 확인
+name_next	확인·스페이스: 다음    지움·백스페이스: 고침
+key_del	지움
+key_ok	확인
+name_line	이름: {name}   (누르면 바꿈)
+start_line	스페이스·터치: 시작
+res_enter_name	누르면 이름 넣기
+board_title	베스트 3
+board_mine	이번 판: {rank}위   {name}   {score}
+rotate	폰을 가로로 돌려
+btn_games	고르기

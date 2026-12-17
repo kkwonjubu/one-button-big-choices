@@ -1,0 +1,41 @@
+key	text
+title	Gold Keeper
+loading	loading...
+tag_preview	NOT STARTED YET
+band_start	PRESS TO START
+start_1	Stay in the camp to pile up gold.
+start_2	Press to bank before the hunter reaches you.
+hud_kept	KEPT GOLD
+btn_bank	BANK
+btn_hint	SPACE / TAP
+map_label	MAP
+pop_kept	+{gold} KEPT
+pop_lost	LOST  -{gold}
+pop_wasted	wasted press
+lost_wait	back in {secs}s
+res_title	KEPT GOLD
+fix_expired	Biggest loss: {gold} gold still held when time ran out.
+fix_late	Biggest loss: sortie {sortie}, {gold} gold. You pressed BANK {secs}s after the warning.
+fix_never	Biggest loss: sortie {sortie}, {gold} gold. You never banked; the hunter came {secs}s after the warning.
+fix_wasted	{count} presses outside the camp. One press banks.
+fix_zero	No gold kept. Gold piles up while you stay in the camp.
+fix_best	No loss. Best sortie: {sortie}, {gold} gold kept.
+best_first	First try with this seed.
+best_new	New best! {diff} above the old best ({best}).
+best_same	Same as the best ({best}).
+best_below	{diff} to the best ({best}).
+res_counts	sorties {sorties}  kept {kept}  lost {lost}  wasted presses {wasted}   seed {seed}
+res_again	SPACE or tap: same seed ({seed}) again
+name_title	YOUR NAME
+name_sub	for the BEST 3 board
+name_empty	TYPE YOUR NAME (up to 8 letters), then OK
+name_next	OK / SPACE: next    DEL / Backspace: fix
+key_del	DEL
+key_ok	OK
+name_line	NAME: {name}   (tap to change)
+start_line	press SPACE or tap: start
+res_enter_name	tap: enter your name
+board_title	BEST 3
+board_mine	YOUR RUN: #{rank}   {name}   {score}
+rotate	Rotate your phone
+btn_games	GAMES

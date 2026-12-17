@@ -18,5 +18,9 @@ path = "src/main.rs"
 name = "gold_keeper_pics"
 path = "src/bin/gold_keeper_pics.rs"
 
+[features]
+# The Korean word set (G5 section 1). English is the default.
+korean = []
+
 [dependencies]
-macroquad = { version = "=0.4.16", default-features = false }
+macroquad = { version = "=0.4.16", default-features = false, features = ["audio"] }

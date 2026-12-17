@@ -8,15 +8,23 @@
 //! The play view (G4) is built on top: `view` turns a rules state into a drawing state (a
 //! pure function, tested without a window), `pacing` turns real time into ticks, `sheet`
 //! reads the frame data files, and `render` draws with the engine.
+//!
+//! The words, screens and sound (G5) are built the same way: `words` holds the two word
+//! sets, `font` the size ladder and text widths from the font file, `screens` the start,
+//! match and result screens as pure frames, and `sound` the pure sound rules.
 
 pub mod autoplay;
+pub mod font;
 pub mod lines;
 pub mod pacing;
 pub mod plan;
 pub mod render;
 pub mod rules;
+pub mod screens;
 pub mod sheet;
+pub mod sound;
 pub mod view;
+pub mod words;
 
 pub use autoplay::{play, play_with, Autoplayer};
 pub use lines::{best_line, fix_line, tenths, BestLine, FixLine};

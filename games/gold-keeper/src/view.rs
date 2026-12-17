@@ -63,6 +63,32 @@ pub mod layout {
     pub const MAP_HUNTER_START: f64 = 52.0;
     pub const CARRIED_SIZE: f64 = 60.0;
     pub const CAMP_SPOT_WORLD: (f64, f64) = (260.0, 86.0);
+    /// The cyan Recall column (G5 section 10.2): width, and height at full Recall progress.
+    pub const COLUMN_SIZE: (f64, f64) = (180.0, 360.0);
+    /// Its brightest alpha, at its foot in the middle.
+    pub const COLUMN_ALPHA: f64 = 0.45;
+    /// Height of a ground ellipse as a part of its width (the ground arc and the ring).
+    pub const GROUND_FLAT: f64 = 0.42;
+    /// Coins of the carried gold (G5 section 10.4): half width and half height of one coin,
+    /// the rise from one coin to the next in a pile, the most coins in a pile, the gap
+    /// between piles, and the highest y a coin may reach while the scout is in Camp or Recall.
+    pub const COIN_HALF: (f64, f64) = (13.0, 5.0);
+    pub const COIN_RISE: f64 = 5.0;
+    pub const PILE_MAX: u32 = 5;
+    pub const PILE_GAP: f64 = 2.0;
+    pub const COIN_TOP_LIMIT: f64 = 130.0;
+    /// The first pile stands this far left of the carried-gold text, its lowest coin this far
+    /// above the text's base line.
+    pub const COIN_LEFT: f64 = 18.0;
+    pub const COIN_DROP: f64 = 8.0;
+
+    /// The box of the time text at a size: right-aligned TIME_GAP left of the bar, as wide as
+    /// `width`, one em high and centred on the bar.
+    pub fn time_text_box(width: f64, size: f64) -> (f64, f64, f64, f64) {
+        let right = TIME_BAR.0 - TIME_GAP;
+        let cy = TIME_BAR.1 + TIME_BAR.3 / 2.0;
+        (right - width, cy - size / 2.0, width, size)
+    }
 
     /// Every fixed panel rectangle, with a name.
     pub fn panels() -> Vec<(&'static str, (f64, f64, f64, f64))> {
@@ -186,6 +212,11 @@ pub struct ViewState {
     /// Map: the scout dot (screen) and, after the warning, the red dot and its ring pulse.
     pub map_scout: P2,
     pub map_hunter: Option<(P2, f64)>,
+    /// Foot point G (world): the centre of the camp-spot ellipse, the ground arc, the Recall
+    /// column and the Homeward ring (G5 section 10.1).
+    pub ground: P2,
+    /// Centre of the scout's soft shadow (world), when the scout is drawn.
+    pub scout_shadow: Option<P2>,
 }
 
 /// Map a world point to the virtual screen.
@@ -226,6 +257,9 @@ pub struct Stage {
     pub hunter_pace: f64,
     /// Where the hunter stops.
     pub hunter_stop: P2,
+    /// Foot point G (world): the middle of the two ground points of the last stop frame drawn
+    /// at S (G5 section 10), worked out from the foot data.
+    pub ground: P2,
 }
 
 impl Stage {
@@ -250,15 +284,16 @@ impl Stage {
         for j in 0..stop.frames {
             outbound.push(stop_origin(j));
         }
+        let f_stop = stop.feet[last_stop];
+        let rel_stop = f_stop
+            .left
+            .mid(f_stop.right)
+            .sub(rig.origin(ClipId::ScoutStop))
+            .scale(board)
+            .flip_x();
+        let ground = CAMP_S.add(rel_stop);
         let camp_spot = {
-            let f_stop = stop.feet[last_stop];
             let f_idle = rig.clip(ClipId::ScoutIdle).feet[0];
-            let rel_stop = f_stop
-                .left
-                .mid(f_stop.right)
-                .sub(rig.origin(ClipId::ScoutStop))
-                .scale(board)
-                .flip_x();
             let rel_idle = f_idle
                 .left
                 .mid(f_idle.right)
@@ -278,7 +313,15 @@ impl Stage {
             hunter_dir,
             hunter_pace,
             hunter_stop,
+            ground,
         }
+    }
+
+    /// Where the carried gold sits (screen): above the head of the last stop frame at S.
+    pub fn carried_anchor(&self, cam: P2, zoom: f64) -> P2 {
+        let s = self.last_stop(1.0);
+        let (x, y, w, _) = cell_dest(&self.rig, &s, cam, zoom);
+        P2::new(x + w / 2.0, y - 8.0)
     }
 
     /// The scout drawn at the camp with a standing clip.
@@ -434,6 +477,8 @@ pub fn view_state(m: &Match, stage: &Stage) -> ViewState {
         carried: None,
         map_scout: map_path(0.0),
         map_hunter: None,
+        ground: stage.ground,
+        scout_shadow: None,
     };
     // The clock that animations follow; it stands still during a hold.
     let mut anim_clock = m.clock();
@@ -617,5 +662,35 @@ pub fn view_state(m: &Match, stage: &Stage) -> ViewState {
             (text, layout::TIME_SIZE, TimeColour::Normal)
         });
     }
+
+    // The scout's soft shadow lies at G while it stands at the camp spot or at S; in Outbound
+    // at the clip's ground origin plus (G - S), so it comes to G without a jump.
+    v.scout_shadow = v.scout.map(|s| {
+        if phase == Phase::Outbound {
+            s.at.add(stage.ground.sub(CAMP_S))
+        } else {
+            stage.ground
+        }
+    });
     v
+}
+
+/// The coins of the carried gold (G5 section 10.4), as screen centres: one coin per 10 gold,
+/// 1 to 14, in piles of at most 5. The first pile stands COIN_LEFT left of the text's left
+/// edge `text_left`, its lowest coin COIN_DROP above the base line; each further pile stands
+/// PILE_GAP to the left of the one before. `scale` shrinks everything (the flight to the
+/// hexagon in Homeward).
+pub fn coin_centres(text_left: f64, baseline: f64, coins: u32, scale: f64) -> Vec<P2> {
+    let (hw, _) = layout::COIN_HALF;
+    (0..coins)
+        .map(|i| {
+            let pile = i / layout::PILE_MAX;
+            let level = i % layout::PILE_MAX;
+            let x = text_left
+                - layout::COIN_LEFT * scale
+                - f64::from(pile) * (2.0 * hw + layout::PILE_GAP) * scale;
+            let y = baseline - layout::COIN_DROP * scale - f64::from(level) * layout::COIN_RISE * scale;
+            P2::new(x, y)
+        })
+        .collect()
 }
