@@ -3,12 +3,20 @@
 //! This crate holds only the rules: fixed ticks, the phases of a sortie, the seeded plan of
 //! each sortie, gold, the end of the match, what the match reports, the result lines (as
 //! meanings, not words) and the autoplayers used by the tests. There is no window, drawing,
-//! sound or storage here.
+//! sound or storage in the rules.
+//!
+//! The play view (G4) is built on top: `view` turns a rules state into a drawing state (a
+//! pure function, tested without a window), `pacing` turns real time into ticks, `sheet`
+//! reads the frame data files, and `render` draws with the engine.
 
 pub mod autoplay;
 pub mod lines;
+pub mod pacing;
 pub mod plan;
+pub mod render;
 pub mod rules;
+pub mod sheet;
+pub mod view;
 
 pub use autoplay::{play, play_with, Autoplayer};
 pub use lines::{best_line, fix_line, tenths, BestLine, FixLine};
