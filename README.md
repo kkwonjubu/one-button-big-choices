@@ -10,7 +10,7 @@ How to start the games and the scoreboard on a local machine.
 
 ## Check it
 
-The tests and checks to run, and what each one shows.
+Run `cargo test --offline --locked` at the top of the repository. It runs the rules tests of Gold Keeper, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed.
 
 ## Build the web files
 

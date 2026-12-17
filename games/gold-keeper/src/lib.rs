@@ -1,0 +1,35 @@
+//! Gold Keeper: the rules of one match.
+//!
+//! This crate holds only the rules: fixed ticks, the phases of a sortie, the seeded plan of
+//! each sortie, gold, the end of the match, what the match reports, the result lines (as
+//! meanings, not words) and the autoplayers used by the tests. There is no window, drawing,
+//! sound or storage here.
+
+pub mod autoplay;
+pub mod lines;
+pub mod plan;
+pub mod rules;
+
+pub use autoplay::{play, play_with, Autoplayer};
+pub use lines::{best_line, fix_line, tenths, BestLine, FixLine};
+pub use plan::{gold_at, Plan, SplitMix64};
+pub use rules::{
+    Counts, Event, LossKind, LossTiming, Match, Outcome, Phase, Press, Recall, WorstLoss,
+};
+
+/// Ticks per second of the fixed step.
+pub const TICKS_PER_SECOND: u32 = 60;
+/// Length of one match in ticks of match clock (45 s).
+pub const MATCH_TICKS: u32 = 2700;
+/// Length of the Outbound phase (1.0 s).
+pub const OUTBOUND_TICKS: u32 = 60;
+/// Length of the Recall phase (0.5 s).
+pub const RECALL_TICKS: u32 = 30;
+/// Length of the Homeward phase (0.8 s).
+pub const HOMEWARD_TICKS: u32 = 48;
+/// Length of the Lost phase (2.0 s).
+pub const LOST_TICKS: u32 = 120;
+
+/// The default seed of the game, chosen by acceptance check 11 of the spec and kept fixed by
+/// a test.
+pub const DEFAULT_SEED: u64 = 1207;
