@@ -7,7 +7,8 @@ use glyph_sheet::GpuSheets;
 use macroquad::miniquad::{self, KeyCode, KeyMods, MouseButton, TouchPhase};
 use macroquad::prelude::*;
 
-use crate::board::view::{view_glyph_sheets, Clip, Draw, Layer, Loaded, Pictures, Sprite};
+use crate::board::view::{Clip, Draw, Layer, Loaded, Pictures, Sprite};
+use crate::board::words::{word_glyph_sheets, Label};
 use crate::board::{text_quads, Board, Rgba, Shape, SCREEN_H, SCREEN_W};
 use crate::control::RawInput;
 
@@ -139,12 +140,38 @@ pub struct Digits {
 }
 
 impl Digits {
-    /// Build the sheets of the one plan (the digits of the board and the letters of the name
-    /// tags) and send them to the graphics card.
+    /// Build the sheets of the one plan (the digits of the board and every word of both word
+    /// sets at every size it is drawn at) and send them to the graphics card.
     pub fn load() -> Digits {
         Digits {
-            sheets: GpuSheets::upload(view_glyph_sheets()),
+            sheets: GpuSheets::upload(word_glyph_sheets()),
             misses: 0,
+        }
+    }
+
+    /// Draw a line of words from its step, scaled.
+    pub fn draw_label(&mut self, label: &Label) {
+        let (quads, missing) = label.quads(self.sheets.layout());
+        self.misses += missing.len();
+        self.draw_quads(&quads, label.colour);
+    }
+
+    fn draw_quads(&self, quads: &[glyph_sheet::Quad], c: Rgba) {
+        let textures = self.sheets.textures();
+        for q in quads {
+            let (sx, sy, sw, sh) = q.source;
+            let (dx, dy, dw, dh) = q.dest;
+            draw_texture_ex(
+                &textures[q.sheet as usize],
+                dx,
+                dy,
+                colour(c),
+                DrawTextureParams {
+                    dest_size: Some(vec2(dw, dh)),
+                    source: Some(Rect::new(sx as f32, sy as f32, sw as f32, sh as f32)),
+                    ..Default::default()
+                },
+            );
         }
     }
 
@@ -165,22 +192,7 @@ impl Digits {
             return;
         };
         self.misses += missing.len();
-        let textures = self.sheets.textures();
-        for q in quads {
-            let (sx, sy, sw, sh) = q.source;
-            let (dx, dy, dw, dh) = q.dest;
-            draw_texture_ex(
-                &textures[q.sheet as usize],
-                dx,
-                dy,
-                colour(*c),
-                DrawTextureParams {
-                    dest_size: Some(vec2(dw, dh)),
-                    source: Some(Rect::new(sx as f32, sy as f32, sw as f32, sh as f32)),
-                    ..Default::default()
-                },
-            );
-        }
+        self.draw_quads(&quads, *c);
     }
 }
 
@@ -346,6 +358,15 @@ pub fn draw_pictures(p: &Pictures, art: &ArtTextures, digits: &mut Digits) {
             Draw::Sprite(s) => draw_sprite(s, art),
             Draw::Ellipse { x, y, rx, ry, colour: c } => draw_ellipse(*x as f32, *y as f32, *rx as f32, *ry as f32, 0.0, colour(*c)),
             Draw::Halo { x, y, rx, ry, colour: c } => draw_halo(*x, *y, *rx, *ry, *c),
+            Draw::Label(l) => digits.draw_label(l),
         }
     }
+}
+
+/// Draw one line of words alone on black (the loading screen).
+pub fn draw_alone(label: &Label, digits: &mut Digits) {
+    set_default_camera();
+    clear_background(BLACK);
+    set_camera(&virtual_camera(screen_width(), screen_height()));
+    digits.draw_label(label);
 }

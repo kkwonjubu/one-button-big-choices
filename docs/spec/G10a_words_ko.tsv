@@ -1,0 +1,47 @@
+key	text
+title	앞줄 교대
+loading	불러오는 중...
+tag_preview	아직 시작 전
+band_start	누르면 시작
+unit_big	덩치
+unit_small	꼬마
+start_1	누르면 앞뒤 교대
+start_2	적은 앞사람만 친다 — 큰 적엔 덩치를 앞에
+start_line	스페이스·터치: 교대하며 시작
+hud_distance	거리 {m} m
+hud_wasted	헛누름: {count}
+btn_swap	교대
+btn_hint	스페이스·터치
+will_fall	곧 쓰러짐
+unit_down	쓰러짐 {secs}초
+pop_both	교대 중 둘 다 맞음
+pop_fell	{unit} 쓰러짐
+pop_back	{unit} 일어남
+pop_wasted	헛누름
+sign_took	{unit}가 받았다!
+res_title	둘 다 서서 걸은 거리
+res_distance	{m} m
+fall_crossing	고칠 쓰러짐, {secs}초: 교대 중에 {dmg}짜리 공격이 둘 다 맞힘.
+fall_other	고칠 쓰러짐, {secs}초: {unit}가 {dmg} 맞음(체력 {hp}). 뒤의 {other}는 체력 {other_hp}.
+fall_nobody	고칠 쓰러짐, {secs}초: {unit}가 {dmg} 맞음(체력 {hp}). 받아 줄 쪽이 없었음.
+fall_none	쓰러짐 없음. 둘 다 끝까지 걸음.
+next_crossing	다음엔: 공격이 오기 전에 교대를 끝내.
+next_other	다음엔: 그 {dmg}짜리 공격 전에 {other}를 앞에.
+next_nobody	다음엔: 일찍 바꿔서 다친 쪽이 뒤에서 낫게.
+next_none	다음엔: 같은 씨앗, 교대 줄이기.
+res_counts	교대 {swaps}   헛누름 {wasted}   큰 공격 막음 {blocked}
+res_again	누르면 다시 — 같은 씨앗 {seed}
+res_enter_name	누르면 이름 넣기
+name_title	이름
+name_sub	베스트 3 기록판에 남김
+name_sub_run	베스트 3 기록판에 남김   {m} m
+name_empty	이름(영문·숫자 8자까지) 넣고 확인
+name_next	확인·스페이스: 다음    지움·백스페이스: 고침
+key_del	지움
+key_ok	확인
+name_line	이름: {name}   (누르면 바꿈)
+board_title	베스트 3
+board_seed	씨앗 {seed}
+board_mine	이번 판: {rank}위   {name}   {m} m
+rotate	폰을 가로로 돌려
+btn_games	고르기

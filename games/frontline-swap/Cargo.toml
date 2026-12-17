@@ -18,6 +18,10 @@ path = "src/main.rs"
 name = "frontline_swap_pics"
 path = "src/bin/frontline_swap_pics.rs"
 
+[features]
+# The Korean word set (G10a section 1). English is the default.
+korean = []
+
 # The rules, the seeded generator and the autoplayers use no outside crate. The window part
 # uses the shared glyph sheets and the engine, at the version and with the feature list that
 # Cargo.lock and the Gold Keeper manifest already have.

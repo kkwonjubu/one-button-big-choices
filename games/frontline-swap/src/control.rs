@@ -394,6 +394,11 @@ impl Control {
         report
     }
 
+    /// Whether a press in Over goes to Ready now (1.5 s after the match ended).
+    pub fn replay_ready(&self) -> bool {
+        self.real.phase() == Phase::Over && self.over_micros >= REPLAY_AFTER_MICROS
+    }
+
     /// True once the first start press came (no preview after that).
     pub fn started(&self) -> bool {
         self.started

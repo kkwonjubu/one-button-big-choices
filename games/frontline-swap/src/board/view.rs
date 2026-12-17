@@ -9,6 +9,8 @@ use glyph_sheet::Layout;
 use macroquad::prelude::ImageFormat;
 use macroquad::texture::Image;
 
+use crate::board::screen::Talk;
+use crate::board::words::Label;
 use crate::board::{self, at, autoplay_frame, block_size, bounds, unit_colour, Part, Rgba, Shape, View, GROUND_Y, SCREEN_W, WHITE};
 use crate::control::{units_of, Control, Press, UNITS_PER_STEP};
 use crate::{Autoplayer, Event, HitSize, Match, Phase, Unit, DOWN_STEPS, VIEW_STEPS, WALK_MM};
@@ -582,6 +584,10 @@ pub enum What {
     Hunter(usize),
     DamagePlate(usize),
     BlockRing(Unit),
+    /// A line of words (G10a), by its key.
+    Word(&'static str),
+    /// A box or band under words (G10a), by the key of its words.
+    WordBox(&'static str),
 }
 
 impl What {
@@ -589,7 +595,7 @@ impl What {
     pub fn must_be_inside(self) -> bool {
         match self {
             What::G8(p) => p.must_be_inside(),
-            What::TagPlate(_) | What::Tag(_) | What::DamagePlate(_) => true,
+            What::TagPlate(_) | What::Tag(_) | What::DamagePlate(_) | What::Word(_) | What::WordBox(_) => true,
             _ => false,
         }
     }
@@ -632,6 +638,8 @@ pub enum Draw {
     Ellipse { x: f64, y: f64, rx: f64, ry: f64, colour: Rgba },
     /// An ellipse at `colour` in the middle, falling to nothing at its edge.
     Halo { x: f64, y: f64, rx: f64, ry: f64, colour: Rgba },
+    /// A line of words from the glyph sheets (G10a).
+    Label(Label),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -844,6 +852,7 @@ pub fn picture_bounds(layout: &Layout, draw: &Draw) -> Option<(f64, f64, f64, f6
         Draw::Tile { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
         Draw::Sprite(s) => Some(s.dest),
         Draw::Ellipse { x, y, rx, ry, .. } | Draw::Halo { x, y, rx, ry, .. } => Some((x - rx, y - ry, 2.0 * rx, 2.0 * ry)),
+        Draw::Label(l) => l.glyph_box(layout),
     }
 }
 
@@ -884,17 +893,19 @@ pub fn view_glyph_sheets() -> glyph_sheet::Sheets {
     glyph_sheet::build(board::FONT_BYTES, &view_plan()).unwrap_or_else(|e| panic!("glyph sheets: {e}"))
 }
 
-/// A scene of the picture check: the control and the look as they are then.
+/// A scene of the picture check: the control, the look and the pop-up words as they are then.
 #[derive(Clone, Debug)]
 pub struct ViewScene {
     pub name: String,
     pub control: Control,
     pub look: Look,
+    pub talk: Talk,
 }
 
-fn tick(c: &mut Control, look: &mut Look, presses: &[Press]) {
+fn tick(c: &mut Control, look: &mut Look, talk: &mut Talk, presses: &[Press]) {
     c.frame(1.0 / 60.0, presses);
     look.frame(1.0 / 60.0, c);
+    talk.frame(look, c);
 }
 
 /// The scenes of G9 check 8, each after frames of 1/60 s: Ready after one match; the preview
@@ -902,68 +913,74 @@ fn tick(c: &mut Control, look: &mut Look, presses: &[Press]) {
 /// crossing; 12 ticks after a blocked big hit; a unit down at L = 100; the three hit sizes in
 /// view (one picture, or one for each size when they never are in view together); Over.
 pub fn view_scenes(seed: u64) -> Vec<ViewScene> {
-    let scene = |name: &str, c: &Control, look: &Look| ViewScene { name: name.to_string(), control: c.clone(), look: look.clone() };
+    let scene = |name: &str, c: &Control, look: &Look, talk: &Talk| {
+        ViewScene { name: name.to_string(), control: c.clone(), look: look.clone(), talk: talk.clone() }
+    };
 
     // The preview, as the game opens.
     let mut previews = Vec::new();
     let mut c = Control::new(seed);
     let mut look = Look::new();
+    let mut talk = Talk::new();
     for clock in [35, 71, 100] {
         while c.preview().map(|p| p.rules().clock()) != Some(clock) {
-            tick(&mut c, &mut look, &[]);
+            tick(&mut c, &mut look, &mut talk, &[]);
         }
-        previews.push(scene(&format!("preview_clock_{clock}"), &c, &look));
+        previews.push(scene(&format!("preview_clock_{clock}"), &c, &look, &talk));
     }
 
     // The real match with the Planner.
     let mut c = Control::new(seed);
     let mut look = Look::new();
+    let mut talk = Talk::new();
     let (mut w60, mut w1500, mut crossing, mut blocked, mut down, mut all_sizes) = (None, None, None, None, None, None);
     let mut each_size: [Option<ViewScene>; 3] = [None, None, None];
     let sizes = [HitSize::Small, HitSize::Medium, HitSize::Big];
     while c.real().phase() != Phase::Over {
         autoplay_frame(&mut c, Autoplayer::Planner);
         look.frame(1.0 / 60.0, &c);
+        talk.frame(&look, &c);
         let m = c.real();
         if m.phase() != Phase::Walking {
             continue;
         }
         if m.clock() == 60 {
-            w60 = Some(scene("walking_clock_60", &c, &look));
+            w60 = Some(scene("walking_clock_60", &c, &look, &talk));
         }
         if m.clock() == 1500 {
-            w1500 = Some(scene("walking_clock_1500", &c, &look));
+            w1500 = Some(scene("walking_clock_1500", &c, &look, &talk));
         }
         if crossing.is_none() && m.clock() > 60 && m.crossing() == 9 && m.both_stand() {
-            crossing = Some(scene("crossing_half_way", &c, &look));
+            crossing = Some(scene("crossing_half_way", &c, &look, &talk));
         }
         if blocked.is_none() && Unit::BOTH.iter().any(|&u| look.blocked_ago(u) == Some(12)) {
-            blocked = Some(scene("blocked_hit_12_ticks", &c, &look));
+            blocked = Some(scene("blocked_hit_12_ticks", &c, &look, &talk));
         }
         if down.is_none() && Unit::BOTH.iter().any(|&u| m.down_time(u) == 100) {
-            down = Some(scene("unit_down_l_100", &c, &look));
+            down = Some(scene("unit_down_l_100", &c, &look, &talk));
         }
         let in_view: Vec<HitSize> = m.hits_in_view().iter().map(|h| h.size).collect();
         if all_sizes.is_none() && sizes.iter().all(|s| in_view.contains(s)) {
-            all_sizes = Some(scene("hits_all_sizes", &c, &look));
+            all_sizes = Some(scene("hits_all_sizes", &c, &look, &talk));
         }
         for (k, size) in sizes.iter().enumerate() {
             let shown = m.hits_in_view().iter().any(|h| h.size == *size && (30..=70).contains(&(h.clock - m.clock())));
             if each_size[k].is_none() && shown {
-                each_size[k] = Some(scene(&format!("hit_{}", ["small", "medium", "big"][k]), &c, &look));
+                each_size[k] = Some(scene(&format!("hit_{}", ["small", "medium", "big"][k]), &c, &look, &talk));
             }
         }
     }
-    let over = scene("over", &c, &look);
+    let over = scene("over", &c, &look, &talk);
 
     // Ready after one match: 1.5 s in Over, then a press.
     c.frame(1.5, &[]);
     look.frame(1.5, &c);
-    tick(&mut c, &mut look, &[Press::Pointer]);
+    talk.frame(&look, &c);
+    tick(&mut c, &mut look, &mut talk, &[Press::Pointer]);
     assert_eq!(c.real().phase(), Phase::Ready, "the press after 1.5 s goes to Ready");
 
     let need = |s: Option<ViewScene>, what: &str| s.unwrap_or_else(|| panic!("seed {seed}: no scene {what}"));
-    let mut all = vec![scene("ready_after_one_match", &c, &look)];
+    let mut all = vec![scene("ready_after_one_match", &c, &look, &talk)];
     all.extend(previews);
     all.push(need(w60, "walking_clock_60"));
     all.push(need(w1500, "walking_clock_1500"));

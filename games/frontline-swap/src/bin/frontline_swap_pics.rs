@@ -1,8 +1,10 @@
-//! Picture check of the board with its pictures (docs/spec/G9_frontline_swap_view.md, check 8;
-//! before it G8 check 10). Runs to its end without a hand on it: one window without sound opens
-//! for a short time, checks the direction of the screen, draws the scenes of
-//! `board::view::view_scenes`, writes one PNG per scene and `summary.txt` into the folder given
-//! as the first argument (outside the repository), and closes by itself.
+//! Picture check of the board with its pictures and words (docs/spec/G10a_frontline_swap_words_sound.md,
+//! checks 3 and 9; before it G9 check 8 and G8 check 10). Runs to its end without a hand on it:
+//! one window without sound opens for a short time, draws every word of both word sets at every
+//! size the game uses for it, checks the direction of the screen, draws the scenes of
+//! `board::screen::word_scenes` in the words of this build (English by default, Korean with
+//! `--features korean`), writes one PNG per scene and `summary.txt` into the folder given as
+//! the first argument (outside the repository), and closes by itself. It plays no sound.
 //!
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
 //!
@@ -15,10 +17,12 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use frontline_swap::board::view::{art_dir, load_art, outside_pictures, picture_board, view_plan, view_scenes};
-use frontline_swap::board::{View, SCREEN_H, SCREEN_W};
+use frontline_swap::board::screen::{labels, screen, touching_result_lines, word_scenes};
+use frontline_swap::board::view::{art_dir, load_art, outside_pictures};
+use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS};
+use frontline_swap::board::{SCREEN_H, SCREEN_W};
 use frontline_swap::window::{draw_pictures, exit_on_panic, virtual_camera, ArtTextures, Digits};
-use frontline_swap::{Unit, DEFAULT_SEED};
+use frontline_swap::{Phase, Unit, DEFAULT_SEED};
 use macroquad::prelude::*;
 
 /// The program gives up and closes after this many seconds.
@@ -237,12 +241,13 @@ async fn direction_check(dir: &Path, summary: &mut String) {
 /// One summary line per texture of the glyph sheets with its size read from the graphics card
 /// (a pixel of the sheet drawn alone and flushed; the texture bound last is its texture). Ends
 /// the program with exit code 1, without a summary, when a size cannot be read, differs from
-/// the layout, or has a side above 4096.
-fn texture_lines(digits: &Digits, when: &str, summary: &mut String) {
+/// the layout, or has a side above 4096. Returns the sizes read and the layout value.
+fn texture_lines(digits: &Digits, when: &str, summary: &mut String) -> (Vec<(u32, u32)>, u64) {
     let sheets = digits.sheets();
     let layout = sheets.layout();
     let mut failed = Vec::new();
     let mut largest = 0;
+    let mut read = Vec::new();
     for (i, &(lw, lh)) in layout.sheets().iter().enumerate() {
         // SAFETY: the engine's own flush, on the main thread.
         unsafe { get_internal_gl().flush() };
@@ -258,6 +263,7 @@ fn texture_lines(digits: &Digits, when: &str, summary: &mut String) {
                     failed.push(format!("sheet {i}: {w} x {h} is above {TEXTURE_LIMIT}"));
                 }
                 largest = largest.max(w).max(h);
+                read.push((w, h));
                 format!("{w} x {h} (GL texture {name}; layout {lw} x {lh})")
             }
             None => {
@@ -285,6 +291,7 @@ fn texture_lines(digits: &Digits, when: &str, summary: &mut String) {
         eprintln!("texture check failed {when}: {failed:?}");
         std::process::exit(1);
     }
+    (read, layout.value())
 }
 
 /// One summary line per texture of the loaded pictures with its size read from the graphics
@@ -399,10 +406,37 @@ async fn main() {
         "glyph loading: {loading:.2} s; {} textures made for {} glyph sheets of the plan {:?}",
         after_loading - first - 1,
         digits.sheets().layout().sheets().len(),
-        view_plan().iter().map(|(s, chars)| format!("{s}:{}", chars.iter().collect::<String>())).collect::<Vec<_>>()
+        word_plan().iter().map(|(s, chars)| format!("{s}:{}", chars.iter().collect::<String>())).collect::<Vec<_>>()
     )
     .unwrap();
-    texture_lines(&digits, "after loading", &mut summary);
+    let sheets_after_loading = texture_lines(&digits, "after loading", &mut summary);
+
+    // Check 3: every key of both word sets at every size the game draws it at (each unit name
+    // and digits in its placeholders) is drawn once; no glyph outside the plan may be asked for.
+    let words = Words::active();
+    let mut drawn = 0;
+    set_default_camera();
+    clear_background(BLACK);
+    set_camera(&virtual_camera(screen_width(), screen_height()));
+    for lang in Lang::BOTH {
+        let set = Words::of(lang);
+        for key in KEYS {
+            for &size in sizes(key, lang) {
+                for text in sample_texts(&set, key) {
+                    digits.draw_label(&Label::left(key, text, size, 0.0, 100.0, [255, 255, 255, 255]));
+                    drawn += 1;
+                }
+            }
+        }
+    }
+    next_frame().await;
+    writeln!(
+        summary,
+        "words drawn after loading: {drawn} lines of both word sets at every size the game uses; glyphs asked for outside the plan: {}; words of this build: {:?}",
+        digits.misses(),
+        words.lang
+    )
+    .unwrap();
 
     // The pictures: read, decoded and sent to the graphics card once.
     let before_art = texture_probe();
@@ -428,23 +462,31 @@ async fn main() {
     drop(loaded);
     art_texture_lines(&art, "after loading", &mut summary);
 
-    // The scenes and the check that every panel, column, number and name tag lies inside.
-    let scenes = view_scenes(DEFAULT_SEED);
+    // The scenes and the check that every panel, column, number, name tag and text lies inside,
+    // and that no two lines of a result screen touch.
+    let scenes = word_scenes(DEFAULT_SEED);
     let layout = digits.sheets().layout().clone();
-    let boards: Vec<_> = scenes.iter().map(|s| picture_board(View::of(&s.control), &s.look, &art.art, &layout)).collect();
+    let boards: Vec<_> = scenes.iter().map(|s| screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words)).collect();
     let mut all_inside = true;
+    let mut none_touch = true;
     for (s, p) in scenes.iter().zip(&boards) {
         for (what, b) in outside_pictures(&layout, p) {
             all_inside = false;
             writeln!(summary, "OUTSIDE 960x540: {} {what:?} {b:?}", s.name).unwrap();
         }
+        let touching = touching_result_lines(&layout, p);
+        if !touching.is_empty() {
+            none_touch = false;
+            writeln!(summary, "RESULT LINES TOUCH: {} {touching:?}", s.name).unwrap();
+        }
     }
-    writeln!(summary, "panels, columns, numbers and name tags inside 960x540 in every scene: {all_inside}").unwrap();
-    // Something of these outside the screen ends the program with exit code 1, as the direction
-    // check does, without a summary.
-    if !all_inside {
+    writeln!(summary, "panels, columns, numbers, name tags and texts inside 960x540 in every scene: {all_inside}").unwrap();
+    writeln!(summary, "no two lines of a result screen touch: {none_touch}").unwrap();
+    // Something of these outside the screen, or two result lines that touch, end the program
+    // with exit code 1, as the direction check does, without a summary.
+    if !all_inside || !none_touch {
         eprint!("{summary}");
-        eprintln!("a column, number, name tag or panel lies outside 960x540");
+        eprintln!("a column, number, name tag, panel or text lies outside 960x540, or two result lines touch");
         std::process::exit(1);
     }
 
@@ -458,7 +500,7 @@ async fn main() {
     let mut lowest_written = 255u8;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let (scene, pictures) = (&scenes[next], &boards[next]);
-        let (name, c, look) = (&scene.name, &scene.control, &scene.look);
+        let (name, c, look, talk) = (&scene.name, &scene.control, &scene.look, &scene.talk);
         draw_pictures(pictures, &art, &mut digits);
         // A few frames first, so the window is on screen before the first capture.
         if warm < 20 {
@@ -487,7 +529,7 @@ async fn main() {
             };
             writeln!(
                 summary,
-                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} tick={} struck_ago={:?}:{:?} blocked_ago={:?}:{:?} hits={} items={} plain={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}",
+                "{file} {} phase={:?} clock={} front={} hp={}:{} down={}:{} crossing={} mm={} tick={} struck_ago={:?}:{:?} blocked_ago={:?}:{:?} hits={} pops={} wasted_ago={:?} over={} words={} items={} plain={} size={}x{} lowest alpha read={read_alpha} written={written_alpha} colours={colours} {}",
                 if preview { "preview" } else { "real" },
                 m.phase(),
                 m.clock(),
@@ -504,6 +546,10 @@ async fn main() {
                 look.blocked_ago(Unit::Big),
                 look.blocked_ago(Unit::Small),
                 m.hits_in_view().iter().map(|h| format!("{:?}@{}", h.size, h.clock - m.clock())).collect::<Vec<_>>().join(","),
+                talk.shown().iter().map(|(p, _)| p.key).collect::<Vec<_>>().join(","),
+                talk.wasted_ago(),
+                if m.phase() == Phase::Over { format!("{:.1}s", c.over_seconds()) } else { "-".to_string() },
+                labels(pictures).iter().map(|l| l.key).collect::<Vec<_>>().join(","),
                 pictures.items.len(),
                 pictures.plain,
                 img.width,
@@ -530,13 +576,20 @@ async fn main() {
         get_time() - start
     )
     .unwrap();
-    texture_lines(&digits, "after the last scene", &mut summary);
+    let sheets_at_end = texture_lines(&digits, "after the last scene", &mut summary);
+    let sheets_same = sheets_at_end == sheets_after_loading;
+    writeln!(
+        summary,
+        "glyph sheets after loading and after the last scene: count, sizes and layout value {}",
+        if sheets_same { "the same" } else { "NOT THE SAME" }
+    )
+    .unwrap();
     art_texture_lines(&art, "after the last scene", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
     // A failure ends with exit code 1 and no summary file.
-    if next < scenes.len() || empty > 0 || digits.misses() > 0 || boards.iter().any(|p| p.plain) {
+    if next < scenes.len() || empty > 0 || digits.misses() > 0 || boards.iter().any(|p| p.plain) || !sheets_same {
         eprint!("{summary}");
-        eprintln!("pictures {next}/{}, empty {empty}, digits not baked {}", scenes.len(), digits.misses());
+        eprintln!("pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}", scenes.len(), digits.misses());
         std::process::exit(1);
     }
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");

@@ -14,6 +14,8 @@ The same with Korean words: add `--features korean`, as in `cargo run --release 
 
 Frontline Swap in a window (Space, a left click or a touch is the one button; a plain board of shapes and digits, no words or sound yet): `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap`.
 
+Frontline Swap with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap --features korean`.
+
 Play in the browser: serve the folder `web/gold-keeper/` with any static file server and open its `index.html` (Gold Keeper with Korean words; the scores stay in the browser, under the key `gold-keeper.v1.board`).
 
 ## Check it
