@@ -10,3 +10,4 @@ These rules hold for every step and every commit.
 6. Materials (pictures, sounds, fonts) come in only through an import step that lists each file with its SHA-256 and its source. Materials are never edited in place; a changed material is a new import.
 7. Every commit ends with exactly two trailers, `Tool: Air` and `Session: docs/air-sessions/05.md`, and no other trailers.
 8. One step is one commit, unless the instruction says otherwise.
+9. Run the repository check, `cargo run --release --locked -p repo-check -- --words FILE` with the private word list outside the repository as `FILE`, before every commit (on the staged files) and again after it (on the commit).

@@ -1,0 +1,18 @@
+[package]
+name = "repo-check"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Checks the whole repository and its history (G17)"
+
+# Standard library only: no dependencies. It runs the git program to read the repository.
+
+[lib]
+name = "repo_check"
+# The crate has no examples in its doc comments; all checks are in tests/.
+doctest = false
+
+[[bin]]
+name = "repo-check"
+path = "src/main.rs"

@@ -2,74 +2,127 @@
 
 ## What the two games are
 
-Two short booth games for a phone or a laptop. Each game is played with one button, and a scoreboard runs on a second screen.
+Two short booth games for a phone or a laptop. Each game is played with one button, a match lasts 45 seconds, and a scoreboard follows both games on a second screen.
+
+| Game | What the player does | Score | Source |
+|---|---|---|---|
+| Gold Keeper | A scout picks up gold in an enemy camp, faster the longer it stays; one press starts the way home, and the gold counts only if the scout gets back before the hunter arrives. | The gold kept | `games/gold-keeper/` |
+| Frontline Swap | Two units, BIG and SMALL, walk in a line while hits land on the one in front; one press swaps them. | The distance walked with both units standing | `games/frontline-swap/` |
+
+Names and scores stay in the browser's storage; the games send nothing to a server.
 
 ## Run it
 
-How to start the games and the scoreboard on a local machine.
+You need a desktop browser and Rust 1.100.0. From the top of the repository, start the booth server with the English set:
 
-Gold Keeper in a window, with English words (Space, a left click or a touch is the one button): `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper`.
+```
+cargo run --release --locked -p booth-serve
+```
 
-The same with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p gold_keeper --bin gold_keeper --features korean`.
+Then open http://127.0.0.1:8080/ in the browser. The web files are committed, so nothing else is built. The first start compiles the server; here that took 1.5 s.
 
-Frontline Swap in a window, with English words, pictures and sound (Space, a left click or a touch is the one button; after the first match a name keypad and the BEST 3 box, with the scores kept for the run only): `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap`.
+To play, press Space, click or tap.
 
-Frontline Swap with Korean words: add `--features korean`, as in `cargo run --release --offline --locked -p frontline_swap --bin frontline_swap --features korean`.
-
-Play in the browser: serve the `web/` folder with any static file server and open `gold-keeper/` or `frontline-swap/` there (the pages load `../shared/`; each game with Korean words; the scores stay in the browser, under the keys `gold-keeper.v1.board` and `frontline-swap.v1.board`). The `.wasm` of Frontline Swap is built as the Gold Keeper one below, with `-p frontline_swap --bin frontline_swap --features korean`, and copied to `web/frontline-swap/frontline_swap.wasm`.
-
-On the two web pages, the GAMES button (or Esc) goes back to the menu page `../index.html`, 20 s without input outside a match goes back there too and forgets the name, and a name typed in one game (under the key `booth.v1.name`) is used by the other until then.
-
-Both pages show a loading cover with progress until the game is ready, and a help screen with a Reload button when a file or the game fails; their browser files (the new `shell.js`, the engine's `gl.js` and `audio.js`, `sound_wake.js`, `local_store.js` and `booth.js`) are one shared set in `web/shared/`, so serve the whole `web/` folder.
-
-The menu page `web/index.html` picks one of the two games and shows the best scores of each, and the scoreboard page `web/board.html` follows both boards on a second screen; its staff page, at `board.html#admin`, saves all rows as a file, deletes rows and ends the current player.
-
-The same pages in English: serve the `web_en/` folder instead and open it the same way. It holds the same files at the same places, with English words and the English `.wasm` files, and never points to `web/`. Both sets use the same storage keys, so served from one address they share the boards and the name.
-
-At a booth, serve a set with the booth server `tools/booth-serve` (standard library only, no internet): `BOOTH.md` tells the people at the booth how to start it, which pages to open, what to do when a game stops and how to save the day's scores.
+- The Korean set: `cargo run --release --locked -p booth-serve -- 127.0.0.1:8080 web`.
+- A day at a booth: `BOOTH.md`.
+- Each game in a native window, for development: `cargo run --release --locked -p gold_keeper --bin gold_keeper` and `cargo run --release --locked -p frontline_swap --bin frontline_swap` (add `--features korean` for Korean words).
 
 ## Check it
 
-Run `cargo test --offline --locked` at the top of the repository. It runs the tests of the whole workspace: Gold Keeper, the glyph sheets and Frontline Swap.
+Run these at the top of the repository:
 
-Gold Keeper: the rules tests, including the acceptance checks of `docs/spec/G2_gold_keeper_rules.md`. The default seed of Gold Keeper is 1207; a test keeps it fixed. The autoplay reference file `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` (SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437`) holds the results of the six autoplayers for seeds 1207 and 4242, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file`.
+| What | Command | Expected |
+|---|---|---|
+| All tests of the workspace, English words | `cargo test --locked --workspace` | All pass; 2 are ignored, the two reference file writers below |
+| All tests of the workspace, Korean words | `cargo test --locked --workspace --features gold_keeper/korean,frontline_swap/korean` | The same |
+| Gold Keeper reference file | `cargo test --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file` | Writes `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` again, byte-same: SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437` |
+| Frontline Swap reference file | `cargo test --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file` | Writes `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` again, byte-same: SHA-256 `3dca7d14b357711853ee34d351a9011260e057197183109203dd57d7c5281e94` |
+| The licenses pages | `cargo run --locked -p licenses-page -- check` | Both pages equal what the writer gives, and both notice files equal the toolchain's |
+| The whole repository | `cargo run --release --locked -p repo-check -- --words FILE` | `16 checks: 16 ok, 0 FAIL, 0 SKIPPED` |
+| The booth soak, 10 minutes | `cargo test --release --locked -p booth-serve --test soak` | The last line starts with `soak: pass` |
 
-Frontline Swap: `cargo test --offline --locked -p frontline_swap` runs its rules tests, including the acceptance checks of `docs/spec/G7_frontline_swap_rules.md`. The default seed of Frontline Swap is 2026; a test keeps it fixed. The autoplay reference file `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` (SHA-256 `3dca7d14b357711853ee34d351a9011260e057197183109203dd57d7c5281e94`) holds the results of the five autoplayers for seeds 2026 and 4242 and their totals over seeds 1 to 500, and a test must produce it byte for byte; only this command writes it: `cargo test --offline --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file`.
+The reference file tests in the workspace runs compare each file with what the rules give, byte for byte.
 
-Booth server: `cargo test --offline --locked -p booth-serve` runs its tests (types, paths, ranges, real requests on both web sets, the lines of its window). The ten-minute booth soak, three clients on the release build, is not part of the normal run and is asked for by name: `cargo test --release --offline --locked -p booth-serve --test soak`.
+The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED. Its line for `docs/third-party.tsv` also says SKIPPED where the crate sources or the toolchain files are not on the machine.
+
+The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2026; tests keep both fixed.
 
 ## Build the web files
 
-The build lines that make the web files for the Korean and the English sets.
+This needs the `wasm32-unknown-unknown` target of Rust. From the top of the repository, each build is followed by the copy of its file into its web set (`web/` Korean, `web_en/` English):
 
-Gold Keeper for the Korean set, from the top of the repository (the `wasm32-unknown-unknown` target must be installed):
+```
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean
+cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web/gold-keeper/gold_keeper.wasm
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper
+cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web_en/gold-keeper/gold_keeper.wasm
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap --features korean
+cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web/frontline-swap/frontline_swap.wasm
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap
+cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web_en/frontline-swap/frontline_swap.wasm
+```
 
-`RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean`
+The two path remaps keep home folder paths out of the files. The other files of the web sets are not built: they are pages and scripts kept in the repository, copies of files under `materials/`, and the files listed in `docs/third-party.tsv`.
 
-Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web/gold-keeper/gold_keeper.wasm`. The two path remaps keep home folder paths out of the file, and two clean builds give the same bytes. The other files of `web/gold-keeper/` are not built: `assets/` holds byte-same copies of files under `materials/`. The engine's loader files `gl.js` and `audio.js` in `web/shared/` are not built either, but copied unchanged (see `docs/third-party.tsv`).
+| File | SHA-256 |
+|---|---|
+| `web/gold-keeper/gold_keeper.wasm` | `7289b9fbbc965eb521ab1e2b3b9a4a8cfa231753a8d653b8ce75cb8e9cecb16c` |
+| `web_en/gold-keeper/gold_keeper.wasm` | `bf80995943abbc01c3ecb871f44ea7cca42310b7b399487c8eec449ebd49017b` |
+| `web/frontline-swap/frontline_swap.wasm` | `651ad77d11eade2b5cc8c96e3dc1f5eb409d4caa06d240e36178cba595eecfc4` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `4ea49dcba4fcce5bd40f85c67dc75be6f7ad75f2787f6f4ab093059e181ad1a4` |
 
-For the English set, build the same way without `--features korean`:
-
-`RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --offline --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper`
-
-Then copy `target/wasm32-unknown-unknown/release/gold_keeper.wasm` to `web_en/gold-keeper/gold_keeper.wasm`. Frontline Swap is built the same way with `-p frontline_swap --bin frontline_swap` and copied to `web_en/frontline-swap/frontline_swap.wasm` (with `--features korean`, to `web/frontline-swap/frontline_swap.wasm`). All other files of `web_en/` are the same as in `web/`, apart from the words and `lang` of the four pages.
+The same toolchain version gives the same bytes.
 
 ## How it was built
 
-How the code and prose were written in JetBrains Air sessions, with links to the session notes.
+| Path | What it holds |
+|---|---|
+| `.gitignore` | The build folders and editor files git leaves out |
+| `AGENTS.md` | The house rules for every change |
+| `BOOTH.md` | The guide for the people at the booth |
+| `Cargo.lock` | The exact versions of the Rust crates |
+| `Cargo.toml` | The workspace and its members |
+| `LICENSE` | The MIT License |
+| `README.md` | This page |
+| `docs/` | The design specs, the session notes and the list of third-party files |
+| `games/` | The two games: rules, drawing, words, sound, tests and reference files |
+| `materials/` | The pictures, sounds and font, with their license texts |
+| `page_words/` | The words of the browser pages, the menu and the scoreboard |
+| `shared/` | The glyph sheet code both games use |
+| `tools/` | The booth server, the licenses page writer and the repository check |
+| `web/` | The Korean web set |
+| `web_en/` | The English web set |
+
+Brought in unchanged:
+
+- the design specs in `docs/spec/`, written by the project team as requirements;
+- the materials in `materials/`, with their license texts and provenance table in `materials/licenses/`;
+- the engine's browser files `gl.js` and `audio.js` and the Rust notice file `licenses-rust-std.html`, listed in `docs/third-party.tsv`;
+- the Korean word files that stand next to the sources, each byte-same to its file in `docs/spec/`:
+  - Gold Keeper: `games/gold-keeper/src/words_ko.tsv`, as `docs/spec/G5_words_ko.tsv`;
+  - Frontline Swap: `games/frontline-swap/src/words_ko.tsv`, as `docs/spec/G10a_words_ko.tsv`;
+  - the browser pages: `page_words/words_ko.tsv`, as `docs/spec/G12_words_ko.tsv`;
+  - the menu and scoreboard: `page_words/menu_board_words_ko.tsv`, as `docs/spec/G13_words_ko.tsv`;
+  - the licenses page: `tools/licenses-page/src/words_ko.tsv`, as `docs/spec/G16_licenses_ko.tsv`.
+
+The English words on the screens come from the tables of the design specs; the English word files were written out from those tables.
+
+Every commit has one part in the session notes (`docs/air-sessions/`), with what changed and which checks ran; `docs/SESSIONS.csv` has one row for each session.
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS` and where each came from in `materials/licenses/provenance.tsv`. The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`.
+
+The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 
 ## Licenses
 
-The license of this repository and the licenses of the materials and outside crates.
-
-`LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the materials, the Rust crates or the engine's browser files.
+`LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; their terms are on the licenses pages.
 
 The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (English), linked from each menu page, list the pictures, sounds, font, Rust crates and browser files of the web builds with their license texts; `licenses-rust-std.html` next to each is the notice file of the Rust standard library, copied unchanged from the toolchain.
 
-The pages are written by `tools/licenses-page` (standard library only): `cargo run --offline --locked -p licenses-page -- write` writes both pages, and `cargo run --offline --locked -p licenses-page -- check` checks that the committed pages equal what it would write and that both copies of the notice file equal the toolchain's.
+The pages are written by `tools/licenses-page` (standard library only): `cargo run --locked -p licenses-page -- write` writes both pages, and `cargo run --locked -p licenses-page -- check` checks that the committed pages equal what it would write and that both copies of the notice file equal the toolchain's.
 
 `materials/licenses/` holds the license texts of the sound packs and the font and `provenance.tsv`, where each material file came from; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere (the engine's `gl.js` and `audio.js` and the notice file of the Rust standard library), with their SHA-256 and source.
+
+This game bundle isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
