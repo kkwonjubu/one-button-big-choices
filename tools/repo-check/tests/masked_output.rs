@@ -271,6 +271,40 @@ fn checks01_to_04_mask_a_value_in_the_file_name_of_a_place() {
     }
 }
 
+#[test]
+fn check04_names_a_listed_word_in_a_path_only_by_its_mark() {
+    // docs/spec/G21_repo_check_paths.md, 2.2 and 2.3: the made-up word stands only in a file name,
+    // only in a folder name, or only in a path of an earlier commit (renamed since). Check 4 FAILs,
+    // names the place and the kind, and the whole output holds the word 0 times.
+    let capital = ["Zor", "blat"].concat();
+    for case in ["file", "folder", "earlier"] {
+        let fx = Fx::new();
+        fx.start();
+        let place = match case {
+            "file" => {
+                fx.write(&format!("notes/by-{capital}.txt"), "plain\n");
+                fx.stage();
+                format!("notes/by-{MARK_WORD}.txt private word in the path")
+            }
+            "folder" => {
+                fx.write(&format!("{}/a/plain.txt", word().to_ascii_uppercase()), "plain\n");
+                fx.stage();
+                format!("{MARK_WORD}/a/plain.txt private word in the path")
+            }
+            _ => {
+                fx.write(&format!("old/{}.txt", word()), "plain\n");
+                let id = fx.commit(&trailers("Add a list"));
+                fx.git(&["mv", &format!("old/{}.txt", word()), "old/list.txt"]);
+                fx.commit(&trailers("Rename the list"));
+                format!("old/{MARK_WORD}.txt (commit {}) private word in the path", &id[..7])
+            }
+        };
+        let out = fx.run();
+        assert_place(&out, &[word()], MARK_WORD, 4, "FAIL", &[&place], None);
+        assert_eq!(out.code, Some(1), "{case}: {}", out.show());
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Checks 5 to 8: file names of the web sets and addresses in pages
 

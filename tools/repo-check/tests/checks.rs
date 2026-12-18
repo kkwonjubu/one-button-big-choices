@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use repo_check::{mail_addresses, report, run, sha256, Line, Options, Status, Toolchain, ART_LINE, RIOT};
+use repo_check::{mail_addresses, report, run, sha256, Line, Options, Status, Toolchain, ART_LINE, MARK_WORD, RIOT};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -487,6 +487,55 @@ fn check04_fail_unreadable_word_list() {
     let l = fx.line_with(4, &opts);
     assert_status(&l, Status::Fail);
     assert_eq!(l.text, "the word list cannot be read");
+}
+
+// Check 4 on the paths (docs/spec/G21_repo_check_paths.md, 2.3): the made-up word stands only in a
+// path, never in the bytes of a file or in a commit message.
+
+/// The line of check 4 FAILs, names `place`, and holds the word 0 times in any letter case.
+fn assert_path_finding(fx: &Fx, place: &str) {
+    let l = fx.line(4);
+    assert_status(&l, Status::Fail);
+    assert!(l.text.contains(place), "{}", l.text);
+    assert!(!l.text.to_ascii_lowercase().contains(&word()), "the word is never printed: {}", l.text);
+    let all = report(&run(&fx.options(true)).unwrap()).to_ascii_lowercase();
+    assert_eq!(all.matches(&word()).count(), 0, "no line holds the word");
+}
+
+#[test]
+fn check04_pass_no_listed_word_in_any_path_file_or_message() {
+    let fx = base();
+    let l = fx.line(4);
+    assert_status(&l, Status::Ok);
+    let paths = fx.git(&["ls-files"]).lines().count();
+    assert!(l.text.ends_with(&format!(", {paths} paths, with the word list")), "{}", l.text);
+}
+
+#[test]
+fn check04_fail_word_only_in_a_file_name() {
+    let fx = base();
+    fx.write(&format!("notes/made-by-{}.txt", word_capital()), "a plain line\n");
+    fx.stage();
+    assert_path_finding(&fx, &format!("notes/made-by-{MARK_WORD}.txt private word in the path"));
+}
+
+#[test]
+fn check04_fail_word_only_in_a_folder_name() {
+    let fx = base();
+    fx.write(&format!("docs/{}/plain.md", word().to_ascii_uppercase()), "a plain line\n");
+    fx.stage();
+    assert_path_finding(&fx, &format!("docs/{MARK_WORD}/plain.md private word in the path"));
+}
+
+#[test]
+fn check04_fail_word_only_in_a_path_of_an_earlier_commit() {
+    let mut fx = base();
+    fx.write(&format!("old/{}-list.txt", word()), "a plain line\n");
+    let id = fx.commit("Add a list");
+    fx.git(&["mv", &format!("old/{}-list.txt", word()), "old/list.txt"]);
+    fx.commit("Rename the list");
+    assert!(!fx.git(&["ls-files"]).to_ascii_lowercase().contains(&word()), "the path is in the history only");
+    assert_path_finding(&fx, &format!("old/{MARK_WORD}-list.txt (commit {}) private word in the path", &id[..7]));
 }
 
 // ---------------------------------------------------------------------------------------------

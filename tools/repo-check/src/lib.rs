@@ -4,7 +4,8 @@
 //! version of every commit of `HEAD` and every commit message, through the `git` program. It
 //! changes nothing. Each of the 16 checks gives one line: `ok`, `FAIL` with the places, or
 //! `SKIPPED` with the reason. A value found by group A (private data) is never printed: only its
-//! place, its line and its kind.
+//! place, its line and its kind. Check 4 also reads every path of the index and of the history
+//! (docs/spec/G21_repo_check_paths.md); a listed word in a path is hidden by its mark in the place.
 //!
 //! The checks make their texts from what they read, and such a text can hold a value of group A
 //! (a listed word in a file name or in a cell of a table, for example). So the program writes
@@ -745,6 +746,16 @@ fn group_a(repo: &Repo, words: Option<&Result<Vec<Vec<u8>>, String>>) -> Vec<Lin
     for c in &repo.commits {
         scan(format!("message of commit {}", short(&c.id)), "", "", c.message.as_bytes());
     }
+    // Check 4 on the paths (G21 2.1): every path of the index and every path in the tree of every
+    // commit, each with the first commit that holds it when it is not in the index.
+    let paths = all_paths(repo);
+    if let Some(list) = word_list {
+        for (path, commit) in &paths {
+            if let Some(place) = path_with_word(path, *commit, list) {
+                private.push(place);
+            }
+        }
+    }
     let summary = format!("{} files, {} older file versions, {} commit messages", repo.files.len(), repo.versions.len(), repo.commits.len());
     let mut lines = vec![
         Line::new(1, "home paths", home, summary.clone()),
@@ -754,9 +765,37 @@ fn group_a(repo: &Repo, words: Option<&Result<Vec<Vec<u8>>, String>>) -> Vec<Lin
     lines.push(match words {
         None => Line::skipped(4, "private words", "no word list given".into()),
         Some(Err(e)) => Line::new(4, "private words", vec![e.clone()], String::new()),
-        Some(Ok(_)) => Line::new(4, "private words", private, format!("{summary}, with the word list")),
+        Some(Ok(_)) => Line::new(4, "private words", private, format!("{summary}, {} paths, with the word list", paths.len())),
     });
     lines
+}
+
+/// Every path of the repository and of its history, taken whole (G21 2.1): the paths of the index
+/// (the tracked and the staged files), then the paths of the trees of every commit that are not in
+/// the index, each with the first commit that holds it (files since renamed or taken away).
+fn all_paths(repo: &Repo) -> BTreeMap<&str, Option<&str>> {
+    let mut paths: BTreeMap<&str, Option<&str>> = repo.files.keys().map(|p| (p.as_str(), None)).collect();
+    // The older file versions come oldest commit first, so the first one of a path holds its
+    // first commit.
+    for v in &repo.versions {
+        paths.entry(v.path.as_str()).or_insert(Some(v.commit.as_str()));
+    }
+    paths
+}
+
+/// Check 4 on one path (G21 2.1 and 2.2). A path is text: a listed word counts wherever it stands
+/// in it, letter case not mattering, folder names included. The place names the path with each
+/// listed word hidden by its mark and, for a path found in the history only, the commit; never
+/// the word.
+pub fn path_with_word(path: &str, commit: Option<&str>, words: &[Vec<u8>]) -> Option<String> {
+    if word_spans(path.as_bytes(), words, false, false).is_empty() {
+        return None;
+    }
+    let shown = mask(path, words);
+    Some(match commit {
+        None => format!("{shown} private word in the path"),
+        Some(c) => format!("{shown} (commit {}) private word in the path", short(c)),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
