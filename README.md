@@ -112,7 +112,7 @@ Every commit has one part in the session notes (`docs/air-sessions/`), with what
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language; clips 232 to 395 KB, pictures 44 to 179 KB) are in `materials/captures/`.
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language; clips 258 to 395 KB, pictures 47 to 179 KB) are in `materials/captures/`.
 
 ![Gold Keeper: the scout in the camp, the hunter coming](materials/captures/en/gold-keeper.jpg)
 

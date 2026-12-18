@@ -380,9 +380,12 @@ fn check4_the_provenance_rows_of_the_captures() {
         };
         assert_eq!(r[1], "screen capture", "{}", r[0]);
         assert_eq!(r[2], game, "{}", r[0]);
-        let clause = r[3].strip_prefix("screen capture of this repository's build at commit 606d535; encoded by the team with ").unwrap_or_else(|| panic!("{}: the text of the spec with the short id, then the encoding", r[0]));
+        // The commit the captures of each game were made at: G18a for Gold Keeper, G19 for
+        // Frontline Swap (made again in part 26, G20).
+        let commit = if game == "gold-keeper" { "606d535" } else { "72fbe59" };
+        let clause = r[3].strip_prefix(&format!("screen capture of this repository's build at commit {commit}; encoded by the team with ")).unwrap_or_else(|| panic!("{}: the text of the spec with the short id, then the encoding", r[0]));
         assert!(clause.ends_with(setting) && !clause.contains(';') && !clause.contains('\t'), "{}: one encoding clause ending in {setting:?}", r[0]);
         assert_eq!(r[4], "shows AI tool output; not under the MIT License", "{}", r[0]);
     }
-    println!("check4: 12 rows of kind screen capture in provenance.tsv, each with its game, the commit of G18a and its encoding");
+    println!("check4: 12 rows of kind screen capture in provenance.tsv, each with its game, its commit (606d535 for Gold Keeper, 72fbe59 for Frontline Swap) and its encoding");
 }

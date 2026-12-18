@@ -31,9 +31,12 @@ html, body {
   flex-direction: column;
   padding: min(2.4vh, 1.6vw) min(3vw, 40px) min(1.6vh, 12px);
 }
+/* The title keeps 100 px free at each side and reaches at least 6 px below the license link
+   (G20 2.2), so the link in the top right corner covers nothing. */
 h1 {
   flex: none;
-  margin: 0 0 min(2vh, 1.4vw);
+  min-height: calc(min(1.6vh, 12px) + 26px - min(2.4vh, 1.6vw));
+  margin: 0 100px min(2vh, 1.4vw);
   text-align: center;
   font-size: clamp(16px, min(5vh, 3vw), 46px);
   font-weight: bold;
@@ -138,20 +141,25 @@ h1 {
   line-height: 1.3;
   color: #6c7180;
 }
+/* The license link: the licenses word in a small box of 84 x 20 px in the top right corner. */
 .info {
   position: fixed;
   top: min(1.6vh, 12px);
   right: min(1.6vh, 12px);
   z-index: 2;
-  width: 26px;
-  height: 26px;
+  width: 84px;
+  height: 20px;
   box-sizing: border-box;
-  border: 2px solid #6c7180;
-  border-radius: 50%;
+  border: 1px solid #6c7180;
+  border-radius: 10px;
   color: #96a0b4;
-  font: bold 15px/22px Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 18px;
   text-align: center;
   text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
 }
 #rotate {
   display: none;
@@ -201,7 +209,7 @@ h1 {
 </div>
 <p class="notice" lang="en">This game bundle isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </div>
-<a class="info" href="licenses.html" data-w-label="licenses">i</a>
+<a class="info" href="licenses.html" data-w="licenses" data-w-label="licenses"></a>
 <div id="rotate">
 <svg viewBox="0 0 300 160" aria-hidden="true" fill="none" stroke="#eef0f6" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><rect x="20" y="20" width="62" height="120" rx="10"/><path d="M100 80 h52 m-16 -16 l16 16 l-16 16"/><rect x="170" y="49" width="120" height="62" rx="10"/></svg>
 <p data-w="rotate"></p>
