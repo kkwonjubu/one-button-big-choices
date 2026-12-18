@@ -38,6 +38,17 @@ pub const DIFFERING: &[&str] = &[
     "frontline-swap/index.html",
     "gold-keeper/gold_keeper.wasm",
     "frontline-swap/frontline_swap.wasm",
+    // The captures of G18: each shows the words of its language, each byte-same to its file under
+    // materials/captures/ of that language.
+    // The preview clip of each game on the menu page.
+    "demo/gold-keeper.mp4",
+    "demo/frontline-swap.mp4",
+    // The poster of each game on the menu page, the first frame of its clip.
+    "demo/gold-keeper.jpg",
+    "demo/frontline-swap.jpg",
+    // The loading cover of each game page.
+    "gold-keeper/assets/cover.jpg",
+    "frontline-swap/assets/cover.jpg",
 ];
 
 /// Files of a web set written here (check 7): the pages, the scripts and the game `.wasm` files.

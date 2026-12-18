@@ -72,6 +72,7 @@ h1 {
   justify-content: center;
 }
 .pic .panel {
+  position: relative;
   width: 100%;
   height: 100%;
   width: min(100cqw, 100cqh * 16 / 9);
@@ -84,6 +85,19 @@ h1 {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* The preview clip lies over the flat drawing: its poster shows until it plays and stays if it
+   cannot play; with neither, the element draws nothing and the drawing shows. Taps go through
+   to the card. */
+.pic video {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: transparent;
+  pointer-events: none;
 }
 .name {
   flex: none;
@@ -171,14 +185,14 @@ h1 {
 <h1 data-w="menu_top"></h1>
 <div class="cards">
 <a class="card" href="gold-keeper/index.html" tabindex="-1">
-<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><polygon points="65,19 95,19 110,45 95,71 65,71 50,45" fill="#ffc83c"/></svg></div></div>
+<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><polygon points="65,19 95,19 110,45 95,71 65,71 50,45" fill="#ffc83c"/></svg><video src="demo/gold-keeper.mp4" poster="demo/gold-keeper.jpg" autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video></div></div>
 <div class="name" data-w="name_gk"></div>
 <div class="when" data-w="when_gk"></div>
 <p class="score" data-game="gold-keeper" data-kind="today"></p>
 <p class="score" data-game="gold-keeper" data-kind="best"></p>
 </a>
 <a class="card" href="frontline-swap/index.html" tabindex="-1">
-<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><rect x="28" y="32" width="72" height="34" fill="#3c82f0"/><rect x="108" y="22" width="20" height="44" fill="#ff8c32"/></svg></div></div>
+<div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><rect x="28" y="32" width="72" height="34" fill="#3c82f0"/><rect x="108" y="22" width="20" height="44" fill="#ff8c32"/></svg><video src="demo/frontline-swap.mp4" poster="demo/frontline-swap.jpg" autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video></div></div>
 <div class="name" data-w="name_fs"></div>
 <div class="when" data-w="when_fs"></div>
 <p class="score" data-game="frontline-swap" data-kind="today"></p>

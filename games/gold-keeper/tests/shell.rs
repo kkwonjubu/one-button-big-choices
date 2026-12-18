@@ -121,7 +121,7 @@ fn check1_page_word_files_and_the_words_of_both_pages() {
 fn check2_file_list_of_the_page() {
     let data = page_data("gold-keeper");
     assert_eq!(data.wasm, "gold_keeper.wasm");
-    assert_eq!(data.cover, "", "no cover picture before G18");
+    assert_eq!(data.cover, "assets/cover.jpg", "the cover picture of G18 section 4");
     let wanted: Vec<String> = page_files();
     assert_eq!(data.files, wanted, "the list is the files the game asks for, in its order");
     // The files the game loads: every material of `asset_files` but the license texts.
@@ -133,9 +133,9 @@ fn check2_file_list_of_the_page() {
     let base = repo("web/gold-keeper");
     let mut found = Vec::new();
     files_under(&base.join("assets"), &base, &mut found);
-    found.retain(|f| !f.rsplit('/').next().unwrap().starts_with("LICENSE"));
+    found.retain(|f| !f.rsplit('/').next().unwrap().starts_with("LICENSE") && *f != data.cover);
     found.sort();
-    assert_eq!(listed, found, "the list is the folder without the license texts");
+    assert_eq!(listed, found, "the list is the folder without the license texts and the cover picture");
     println!("check2: web/gold-keeper/index.html lists {} files (+ the .wasm: total {}), = the game's loads = assets/ without license texts", data.files.len(), data.files.len() + 1);
 }
 

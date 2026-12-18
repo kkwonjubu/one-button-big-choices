@@ -1,4 +1,16 @@
 path	kind	game	made_with	license
+materials/captures/en/frontline-swap.jpg	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/en/frontline-swap.mp4	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg (libx264), crf 23	shows AI tool output; not under the MIT License
+materials/captures/en/frontline-swap_cover.jpg	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/en/gold-keeper.jpg	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/en/gold-keeper.mp4	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg (libx264), crf 23	shows AI tool output; not under the MIT License
+materials/captures/en/gold-keeper_cover.jpg	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 4	shows AI tool output; not under the MIT License
+materials/captures/ko/frontline-swap.jpg	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/ko/frontline-swap.mp4	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg (libx264), crf 23	shows AI tool output; not under the MIT License
+materials/captures/ko/frontline-swap_cover.jpg	screen capture	frontline-swap	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/ko/gold-keeper.jpg	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 3	shows AI tool output; not under the MIT License
+materials/captures/ko/gold-keeper.mp4	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg (libx264), crf 23	shows AI tool output; not under the MIT License
+materials/captures/ko/gold-keeper_cover.jpg	screen capture	gold-keeper	screen capture of this repository's build at commit 606d535; encoded by the team with ffmpeg, JPEG quality setting 4	shows AI tool output; not under the MIT License
 materials/font/c9_ko_subset.otf	font	both	subset of Noto Sans CJK (Korean glyphs used by the games)	SIL OFL 1.1
 materials/frontline-swap/art/bg8_crease.png	picture	frontline-swap	ImageMagick commands	AI tool output
 materials/frontline-swap/art/bg8_glow.png	picture	frontline-swap	ImageMagick commands	AI tool output

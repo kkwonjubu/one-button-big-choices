@@ -87,7 +87,7 @@ The same toolchain version gives the same bytes.
 | `README.md` | This page |
 | `docs/` | The design specs, the session notes and the list of third-party files |
 | `games/` | The two games: rules, drawing, words, sound, tests and reference files |
-| `materials/` | The pictures, sounds and font, with their license texts |
+| `materials/` | The pictures, sounds, font and captures, with their license texts |
 | `page_words/` | The words of the browser pages, the menu and the scoreboard |
 | `shared/` | The glyph sheet code both games use |
 | `tools/` | The booth server, the licenses page writer and the repository check |
@@ -112,7 +112,11 @@ Every commit has one part in the session notes (`docs/air-sessions/`), with what
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`.
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language; clips 232 to 395 KB, pictures 44 to 179 KB) are in `materials/captures/`.
+
+![Gold Keeper: the scout in the camp, the hunter coming](materials/captures/en/gold-keeper.jpg)
+
+![Frontline Swap: BIG and SMALL walking, a hit coming](materials/captures/en/frontline-swap.jpg)
 
 The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 

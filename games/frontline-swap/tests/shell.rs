@@ -69,7 +69,7 @@ fn files_under(dir: &Path, base: &Path, out: &mut Vec<String>) {
 fn check2_file_list_of_the_page() {
     let (wasm, cover, files) = page_data();
     assert_eq!(wasm, "frontline_swap.wasm");
-    assert_eq!(cover, "", "no cover picture before G18");
+    assert_eq!(cover, "assets/cover.jpg", "the cover picture of G18 section 4");
     assert_eq!(files, page_files(), "the list is the files the game asks for, in its order");
     let mut loads: Vec<String> = web_assets().into_iter().map(|(a, _)| format!("assets/{a}")).filter(|a| !a.contains("/LICENSE_")).collect();
     loads.sort();
@@ -79,9 +79,9 @@ fn check2_file_list_of_the_page() {
     let base = repo("web/frontline-swap");
     let mut found = Vec::new();
     files_under(&base.join("assets"), &base, &mut found);
-    found.retain(|f| !f.rsplit('/').next().unwrap().starts_with("LICENSE"));
+    found.retain(|f| !f.rsplit('/').next().unwrap().starts_with("LICENSE") && *f != cover);
     found.sort();
-    assert_eq!(listed, found, "the list is the folder without the license texts");
+    assert_eq!(listed, found, "the list is the folder without the license texts and the cover picture");
     println!("check2: web/frontline-swap/index.html lists {} files (+ the .wasm: total {}), = the game's loads = assets/ without license texts", files.len(), files.len() + 1);
 }
 

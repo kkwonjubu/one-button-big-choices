@@ -370,6 +370,9 @@ fn check6_small_scripts_and_assets_are_byte_same() {
     let base = repo("web/frontline-swap/assets");
     let mut found = Vec::new();
     files_under(&base, &base, &mut found);
+    // The cover picture of G18 is no loaded file: byte-same to its file under materials/captures/.
+    found.retain(|f| f != "cover.jpg");
+    assert_eq!(std::fs::read(base.join("cover.jpg")).unwrap(), std::fs::read(repo("materials/captures/ko/frontline-swap_cover.jpg")).unwrap(), "assets/cover.jpg = materials/captures/ko/frontline-swap_cover.jpg");
     found.sort();
     let mut wanted: Vec<String> = web_assets().into_iter().map(|(a, _)| a).collect();
     wanted.sort();

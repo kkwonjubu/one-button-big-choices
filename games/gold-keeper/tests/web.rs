@@ -385,6 +385,9 @@ fn check5_assets_are_byte_same_to_materials() {
     want.sort();
     let mut have = Vec::new();
     files_under(&assets, &assets, &mut have);
+    // The cover picture of G18 is no loaded file: byte-same to its file under materials/captures/.
+    have.retain(|f| f != "cover.jpg");
+    assert_eq!(sha_of(&assets.join("cover.jpg")), sha_of(&repo("materials/captures/ko/gold-keeper_cover.jpg")), "cover.jpg");
     have.sort();
     assert_eq!(have, want, "exactly the files the game loads and the three license texts");
     for (a, m) in asset_files() {

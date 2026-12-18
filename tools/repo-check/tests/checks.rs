@@ -245,6 +245,12 @@ fn base() -> Fx {
         fx.write(&format!("{set}/gold-keeper/assets/art/scout.png"), &scout_png);
         fx.write(&format!("{set}/gold-keeper/assets/art/scout.txt"), &scout_txt);
         fx.write(&format!("{set}/frontline-swap/assets/art/unit.png"), &unit_png);
+        // The six capture files of G18, listed as differing (check 6): each set gets the bytes of
+        // another made-up material, so they differ between the sets and each has a source (check 7).
+        let capture = if set == "web" { &scout_png } else { &unit_png };
+        for rel in ["demo/gold-keeper.mp4", "demo/frontline-swap.mp4", "demo/gold-keeper.jpg", "demo/frontline-swap.jpg", "gold-keeper/assets/cover.jpg", "frontline-swap/assets/cover.jpg"] {
+            fx.write(&format!("{set}/{rel}"), capture);
+        }
     }
     let rust = format!("Rust toolchain {TOOLCHAIN}");
     fx.write(

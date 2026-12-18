@@ -11,6 +11,18 @@ use std::path::{Path, PathBuf};
 /// The four pages of this step; the licenses pages of G16 differ in more.
 const PAGES: [&str; 4] = ["index.html", "board.html", "gold-keeper/index.html", "frontline-swap/index.html"];
 
+/// The materials of G18 that differ between the languages (G18 check 5): the clips, posters and
+/// covers, each showing the words of its set and byte-same to its file under
+/// `materials/captures/<language>/`, as (path in a web set, file name under the material folder).
+const DIFFER_BY_LANGUAGE: [(&str, &str); 6] = [
+    ("demo/gold-keeper.mp4", "gold-keeper.mp4"),
+    ("demo/gold-keeper.jpg", "gold-keeper.jpg"),
+    ("demo/frontline-swap.mp4", "frontline-swap.mp4"),
+    ("demo/frontline-swap.jpg", "frontline-swap.jpg"),
+    ("gold-keeper/assets/cover.jpg", "gold-keeper_cover.jpg"),
+    ("frontline-swap/assets/cover.jpg", "frontline-swap_cover.jpg"),
+];
+
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(path)
 }
@@ -124,7 +136,17 @@ fn check1_both_sets_have_the_same_paths_and_byte_same_shared_files_and_materials
     let mut shared = 0;
     let mut loaders = 0;
     let mut assets = 0;
+    let mut captures = 0;
     for f in &ko {
+        if let Some((_, m)) = DIFFER_BY_LANGUAGE.iter().find(|(p, _)| *p == f.as_str()) {
+            let a = bytes(&format!("web/{f}"));
+            let b = bytes(&format!("web_en/{f}"));
+            assert!(a != b, "web/{f} and web_en/{f} differ by language");
+            assert!(a == bytes(&format!("materials/captures/ko/{m}")), "web/{f} is byte-same to materials/captures/ko/{m}");
+            assert!(b == bytes(&format!("materials/captures/en/{m}")), "web_en/{f} is byte-same to materials/captures/en/{m}");
+            captures += 1;
+            continue;
+        }
         let is_shared = f.starts_with("shared/");
         let is_asset = f.contains("/assets/");
         if !is_shared && !is_asset {
@@ -147,6 +169,8 @@ fn check1_both_sets_have_the_same_paths_and_byte_same_shared_files_and_materials
         }
     }
     assert_eq!(loaders, 2, "the two engine loader files");
+    assert_eq!(captures, DIFFER_BY_LANGUAGE.len(), "the clips, posters and covers in both sets");
+    println!("check1: {captures} files differ by language, each byte-same to its file under materials/captures/ of its set: {:?}", DIFFER_BY_LANGUAGE.map(|(p, _)| p));
     for wasm in ["gold-keeper/gold_keeper.wasm", "frontline-swap/frontline_swap.wasm"] {
         assert!(ko.iter().any(|f| f == wasm), "web/{wasm}");
     }
