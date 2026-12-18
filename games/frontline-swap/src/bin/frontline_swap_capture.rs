@@ -351,95 +351,9 @@ fn fail(reason: &str) -> ! {
     std::process::exit(1);
 }
 
-#[cfg(target_os = "macos")]
-mod place {
-    use macroquad::miniquad::native::apple::frameworks::{class, msg_send, sel, sel_impl, NSPoint, NSRect, NSSize, ObjcId};
-
-    /// The window of the engine's view and the height of the first screen, from whose bottom
-    /// AppKit counts y upwards.
-    fn window_and_height() -> Option<(ObjcId, f64)> {
-        let view = macroquad::miniquad::window::apple_view();
-        if view.is_null() {
-            return None;
-        }
-        // SAFETY: plain AppKit messages to live objects on the main thread.
-        unsafe {
-            let window: ObjcId = msg_send![view, window];
-            let screens: ObjcId = msg_send![class!(NSScreen), screens];
-            if window.is_null() || screens.is_null() {
-                return None;
-            }
-            let count: usize = msg_send![screens, count];
-            if count == 0 {
-                return None;
-            }
-            let first: ObjcId = msg_send![screens, objectAtIndex: 0usize];
-            let screen: NSRect = msg_send![first, frame];
-            Some((window, screen.size.height))
-        }
-    }
-
-    /// Puts the top left corner of the window at (left, top), y downwards.
-    pub fn move_to(left: f64, top: f64) -> bool {
-        let Some((window, height)) = window_and_height() else {
-            return false;
-        };
-        let point = NSPoint { x: left, y: height - top };
-        // SAFETY: as above.
-        unsafe {
-            let () = msg_send![window, setFrameTopLeftPoint: point];
-        }
-        true
-    }
-
-    /// Makes the inside of the window `width` x `height` points; the engine hears of it as a
-    /// resize of the window.
-    pub fn set_inside(width: f64, height: f64) -> bool {
-        let Some((window, _)) = window_and_height() else {
-            return false;
-        };
-        // SAFETY: as above.
-        unsafe {
-            let () = msg_send![window, setContentSize: NSSize { width, height }];
-        }
-        true
-    }
-
-    /// The frame of the window: left, top (y downwards), width and height in points.
-    pub fn frame() -> Option<(f64, f64, f64, f64)> {
-        let (window, height) = window_and_height()?;
-        // SAFETY: as above.
-        let f: NSRect = unsafe { msg_send![window, frame] };
-        Some((f.origin.x, height - (f.origin.y + f.size.height), f.size.width, f.size.height))
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod place {
-    pub fn move_to(_left: f64, _top: f64) -> bool {
-        false
-    }
-
-    pub fn set_inside(width: f64, height: f64) -> bool {
-        macroquad::window::request_new_screen_size(width as f32, height as f32);
-        true
-    }
-
-    pub fn frame() -> Option<(f64, f64, f64, f64)> {
-        None
-    }
-}
-
-fn frame_line(when: &str) -> String {
-    match place::frame() {
-        Some((x, y, w, h)) => format!("window frame {when}: left {x:.0} top {y:.0} size {w:.0}x{h:.0}"),
-        None => format!("window frame {when}: not readable on this system"),
-    }
-}
-
-fn window_size() -> (u32, u32) {
-    (screen_width() as u32, screen_height() as u32)
-}
+// The window place and size and its frame line: the one place of G22 2.3, shared by the picture
+// programs and the capture commands of both games.
+use glyph_sheet::window_place as place;
 
 /// Captures the window, checks its size, sets every alpha to 255 and writes the PNG; then reads
 /// the file back and returns its lowest alpha and whether it has more than one colour.
@@ -482,7 +396,7 @@ async fn run(job: Job) {
         Some(false) => writeln!(out, "window place asked: NOT moved (no window found)").unwrap(),
         None => writeln!(out, "window place: not asked").unwrap(),
     }
-    writeln!(out, "{}", frame_line("after the move")).unwrap();
+    writeln!(out, "{}", place::frame_line("after the move", None)).unwrap();
 
     let mut digits = Digits::load();
     let loaded = load_art(&art_dir());
@@ -534,9 +448,9 @@ async fn run(job: Job) {
     }
     let cover = pictures(&job.cover);
     let mut waited = 0;
-    while window_size() != COVER_SIZE {
+    while place::inside_size() != COVER_SIZE {
         if !resized || waited >= SIZE_WAIT_FRAMES || over_time() {
-            let (w, h) = window_size();
+            let (w, h) = place::inside_size();
             fail(&format!("the window did not become {} x {} for the cover (it is {w} x {h})", COVER_SIZE.0, COVER_SIZE.1));
         }
         draw_pictures(&cover, &art, &mut digits);
@@ -582,7 +496,7 @@ async fn run(job: Job) {
     writeln!(out, "cover: {} x {} at match clock {} (waited {waited} frames for the size)", COVER_SIZE.0, COVER_SIZE.1, job.cover_step).unwrap();
     writeln!(out, "lowest alpha read back from all {} PNGs: {lowest}; pictures of one colour: {}", c.frames + 1, one_colour.len()).unwrap();
     writeln!(out, "glyphs asked for outside the plan: {}", digits.misses()).unwrap();
-    writeln!(out, "{}", frame_line("at the end")).unwrap();
+    writeln!(out, "{}", place::frame_line("at the end", None)).unwrap();
     writeln!(out, "seconds: {:.1}", get_time() - started).unwrap();
     print!("{out}");
     if !one_colour.is_empty() {

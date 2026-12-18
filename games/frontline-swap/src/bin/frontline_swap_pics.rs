@@ -16,6 +16,11 @@
 //! picture covers a number or a word (2.8). Each check below its limit ends the program with
 //! exit code 1 and the scene and values in stderr.
 //!
+//! And those of docs/spec/G22_start_band_result_window_code.md: the gap between the lines of the
+//! start band in every scene that shows it (2.1), and on the four result screens the pixels
+//! where the words and numbers of the match and the SWAP button would be (2.2). A failing check
+//! ends the program in the same way.
+//!
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
@@ -29,8 +34,9 @@ use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
-    check_scenes, games_scenes, hud_items, is_hud, labels, page_scenes, page_screen, screen, sign_gaps, smallest, start_band_gaps,
-    touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
+    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, labels, page_scenes, page_screen, result_hidden_items,
+    screen, sign_gaps, smallest, start_band_gaps, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap,
+    Talk,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{
@@ -61,8 +67,6 @@ struct Scene {
 const TIME_LIMIT: f64 = 50.0;
 /// The largest side of a texture.
 const TEXTURE_LIMIT: u32 = 4096;
-/// A window place further than this from the one asked for is reported in the summary.
-const PLACE_TOLERANCE: f64 = 40.0;
 
 fn conf() -> Conf {
     // Before the window opens: a panic ends the program with exit code 1 and no summary.
@@ -77,86 +81,9 @@ fn conf() -> Conf {
     }
 }
 
-/// The optional window place of arguments 2 and 3: left and top in points, y downwards.
-fn asked_place() -> Option<(f64, f64)> {
-    let args: Vec<String> = std::env::args().collect();
-    match (args.get(2), args.get(3)) {
-        (Some(left), Some(top)) => Some((
-            left.parse().expect("the left of the window is a number"),
-            top.parse().expect("the top of the window is a number"),
-        )),
-        _ => None,
-    }
-}
-
-/// Frame of the window as left, top (y downwards from the top of the main screen), width and
-/// height in points.
-type WindowFrame = (f64, f64, f64, f64);
-
-#[cfg(target_os = "macos")]
-mod place {
-    use super::WindowFrame;
-    use macroquad::miniquad::native::apple::frameworks::{class, msg_send, sel, sel_impl, NSPoint, NSRect, ObjcId};
-
-    /// The window of the miniquad view and the height of the first screen of `NSScreen
-    /// screens`, from whose bottom AppKit counts y upwards.
-    fn window_and_height() -> Option<(ObjcId, f64)> {
-        let view = macroquad::miniquad::window::apple_view();
-        if view.is_null() {
-            return None;
-        }
-        // SAFETY: plain AppKit messages to live objects on the main thread.
-        unsafe {
-            let window: ObjcId = msg_send![view, window];
-            let screens: ObjcId = msg_send![class!(NSScreen), screens];
-            if window.is_null() || screens.is_null() {
-                return None;
-            }
-            let count: usize = msg_send![screens, count];
-            if count == 0 {
-                return None;
-            }
-            let first: ObjcId = msg_send![screens, objectAtIndex: 0usize];
-            let screen: NSRect = msg_send![first, frame];
-            Some((window, screen.size.height))
-        }
-    }
-
-    /// Puts the top left corner of the window at (left, top), y downwards.
-    pub fn move_to(left: f64, top: f64) -> bool {
-        let Some((window, height)) = window_and_height() else {
-            return false;
-        };
-        let point = NSPoint { x: left, y: height - top };
-        // SAFETY: as above.
-        unsafe {
-            let () = msg_send![window, setFrameTopLeftPoint: point];
-        }
-        true
-    }
-
-    /// The frame of the window as it is now.
-    pub fn frame() -> Option<WindowFrame> {
-        let (window, height) = window_and_height()?;
-        // SAFETY: as above.
-        let f: NSRect = unsafe { msg_send![window, frame] };
-        Some((f.origin.x, height - (f.origin.y + f.size.height), f.size.width, f.size.height))
-    }
-
-}
-
-#[cfg(not(target_os = "macos"))]
-mod place {
-    use super::WindowFrame;
-
-    pub fn move_to(_left: f64, _top: f64) -> bool {
-        false
-    }
-
-    pub fn frame() -> Option<WindowFrame> {
-        None
-    }
-}
+// The window place and its frame line: the one place of G22 2.3, shared by the picture programs
+// and the capture commands of both games.
+use glyph_sheet::window_place as place;
 
 /// The size of a texture as the graphics card holds it.
 #[cfg(target_os = "macos")]
@@ -376,24 +303,6 @@ fn art_texture_lines(art: &ArtTextures, when: &str, summary: &mut String) {
     }
 }
 
-/// One summary line for the window frame read back, with a clear note when it lies further
-/// than the tolerance from the place asked for.
-fn frame_line(when: &str, asked: Option<(f64, f64)>, frame: Option<WindowFrame>) -> String {
-    let Some((x, y, w, h)) = frame else {
-        return format!("window frame {when}: not readable on this system");
-    };
-    let mut line = format!("window frame {when}: left {x:.0} top {y:.0} size {w:.0}x{h:.0}");
-    if let Some((left, top)) = asked {
-        line.push_str(&format!(" (asked left {left:.0} top {top:.0})"));
-        if (x - left).abs() > PLACE_TOLERANCE || (y - top).abs() > PLACE_TOLERANCE {
-            line.push_str(&format!(
-                "\nWINDOW NOT WHERE ASKED: left or top differs by more than {PLACE_TOLERANCE:.0} points; the pictures are made where the window is"
-            ));
-        }
-    }
-    line
-}
-
 /// Count the distinct colours of an RGBA picture (stops counting at `limit`).
 fn distinct_colours(bytes: &[u8], limit: usize) -> usize {
     let mut seen = std::collections::HashSet::new();
@@ -459,9 +368,9 @@ fn compare_in(a: &[u8], b: &[u8], areas: &[(f64, f64, f64, f64)]) -> (usize, usi
 #[macroquad::main(conf)]
 async fn main() {
     // The window place comes first.
-    let asked = asked_place();
+    let asked = place::asked_place(&std::env::args().collect::<Vec<_>>(), 2);
     let moved = asked.is_some_and(|(left, top)| place::move_to(left, top));
-    let frame_after_move = frame_line("after the move", asked, place::frame());
+    let frame_after_move = place::frame_line("after the move", asked);
     let dir = PathBuf::from(std::env::args().nth(1).filter(|d| !d.is_empty()).expect("give the output folder"));
     std::fs::create_dir_all(&dir).expect("output folder");
 
@@ -661,6 +570,36 @@ async fn main() {
             }
         }
     }
+    // G22 2.1: in every scene that shows the start band, the lines of the band keep their least
+    // gap from each other; below it the program ends with a failure that names the scene.
+    let mut g22_failed: Vec<String> = Vec::new();
+    let mut band_least: Option<(String, Gap)> = None;
+    let mut band_scenes = Vec::new();
+    for s in &scenes {
+        let gaps = band_line_gaps(&s.pictures, &layout);
+        let Some(g) = smallest(&gaps) else { continue };
+        writeln!(summary, "G22 2.1 lines of the start band: {}: {} gaps, the smallest {}", s.name, gaps.len(), g.line()).unwrap();
+        band_scenes.push(s.name.clone());
+        for g in gaps {
+            if !g.ok() {
+                g22_failed.push(format!("2.1 {} {}", s.name, g.line()));
+                writeln!(summary, "G22 2.1 BELOW THE LIMIT: {} {}", s.name, g.line()).unwrap();
+            }
+            if band_least.as_ref().is_none_or(|(_, l)| g.gap < l.gap) {
+                band_least = Some((s.name.clone(), g));
+            }
+        }
+    }
+    match band_least {
+        Some((scene, g)) => {
+            writeln!(summary, "G22 2.1 lines of the start band, {:?}: {} scenes, the smallest in {scene}: {}", words.lang, band_scenes.len(), g.line()).unwrap()
+        }
+        None => g22_failed.push("2.1 no scene shows the start band".to_string()),
+    }
+    // The scene with the name line holds the name WWWWWWWW.
+    if !band_scenes.iter().any(|n| n == "start_band_name_line") {
+        g22_failed.push("2.1 the start band with the name WWWWWWWW was not measured".to_string());
+    }
     writeln!(summary, "GAMES button {BUTTON:?}: texts under it in the preview, start band and result scenes: {}", under_button.len()).unwrap();
     for u in &under_button {
         writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {u}").unwrap();
@@ -697,9 +636,9 @@ async fn main() {
         eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, two parts overlap, or a text lies under the GAMES button");
         std::process::exit(1);
     }
-    if !g19_failed.is_empty() {
+    if !g19_failed.is_empty() || !g22_failed.is_empty() {
         eprint!("{summary}");
-        eprintln!("G19 checks below a limit: {g19_failed:?}");
+        eprintln!("G19 checks below a limit: {g19_failed:?}; G22 checks failed: {g22_failed:?}");
         std::process::exit(1);
     }
 
@@ -713,6 +652,7 @@ async fn main() {
     let mut lowest_written = 255u8;
     let mut wall_seen = false;
     let mut result_cases = 0;
+    let mut g22_cases = 0;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -784,6 +724,35 @@ async fn main() {
                     g19_failed.push(format!("2.5 {name}: the HUD shows through ({} pixels differ)", n - same_b));
                 }
                 result_cases += 1;
+
+                // G22 2.2: the same for the words and numbers of the match and the SWAP button.
+                let hidden = result_hidden_items(c, look, talk, &art.art, &layout, &words);
+                let areas: Vec<(f64, f64, f64, f64)> = hidden.iter().filter_map(|i| picture_bounds(&layout, &i.draw)).collect();
+                let mut without = pictures.clone();
+                without.items.retain(|i| !hidden_on_result(i.what));
+                let mut with = pictures.clone();
+                for (k, item) in hidden.iter().cloned().enumerate() {
+                    with.items.insert(at + k, item);
+                }
+                let b = shot(&without, &mut digits);
+                let h = shot(&with, &mut digits);
+                let (n, same_b) = compare_in(&a, &b, &areas);
+                let (_, same_h) = compare_in(&a, &h, &areas);
+                let shown: Vec<String> = pictures.items.iter().filter(|i| hidden_on_result(i.what)).map(|i| format!("{:?}", i.what)).collect();
+                writeln!(
+                    summary,
+                    "G22 2.2 result screen: {file}: {n} pixels where the words and numbers of the match and the SWAP button would be ({} boxes: {}); differ from the picture with them left out: {}; differ from a picture with them under the layer: {}; of them drawn: {}",
+                    areas.len(),
+                    hidden.iter().map(|i| format!("{:?}", i.what)).collect::<Vec<_>>().join(","),
+                    n - same_b,
+                    n - same_h,
+                    shown.len()
+                )
+                .unwrap();
+                if areas.is_empty() || same_b != n || !shown.is_empty() {
+                    g22_failed.push(format!("2.2 {name}: {} boxes, {} pixels differ, drawn {shown:?}", areas.len(), n - same_b));
+                }
+                g22_cases += 1;
             }
             // The capture comes bottom row first (the GL order); `export_png` turns it over
             // once, so the file is the right way round.
@@ -851,7 +820,7 @@ async fn main() {
     )
     .unwrap();
     art_texture_lines(&art, "after the last scene", &mut summary);
-    writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
+    writeln!(summary, "{}", place::frame_line("at the end", asked)).unwrap();
     if !wall_seen {
         g19_failed.push("2.7 the Walking picture at clock 1500 was not made".to_string());
     }
@@ -864,11 +833,27 @@ async fn main() {
         if g19_failed.is_empty() { "all within their limits".to_string() } else { format!("BELOW A LIMIT: {g19_failed:?}") }
     )
     .unwrap();
+    if g22_cases != RESULT_CASES.len() {
+        g22_failed.push(format!("2.2 {g22_cases} of {} result screens compared", RESULT_CASES.len()));
+    }
+    writeln!(
+        summary,
+        "G22 checks of the picture program (2.1, 2.2): {}",
+        if g22_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g22_failed:?}") }
+    )
+    .unwrap();
     // A failure ends with exit code 1 and no summary file.
-    if next < scenes.len() || empty > 0 || digits.misses() > 0 || scenes.iter().any(|s| s.pictures.plain) || !sheets_same || !g19_failed.is_empty() {
+    if next < scenes.len()
+        || empty > 0
+        || digits.misses() > 0
+        || scenes.iter().any(|s| s.pictures.plain)
+        || !sheets_same
+        || !g19_failed.is_empty()
+        || !g22_failed.is_empty()
+    {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}",
             scenes.len(),
             digits.misses()
         );

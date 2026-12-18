@@ -69,8 +69,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 |---|---|
 | `web/gold-keeper/gold_keeper.wasm` | `7289b9fbbc965eb521ab1e2b3b9a4a8cfa231753a8d653b8ce75cb8e9cecb16c` |
 | `web_en/gold-keeper/gold_keeper.wasm` | `bf80995943abbc01c3ecb871f44ea7cca42310b7b399487c8eec449ebd49017b` |
-| `web/frontline-swap/frontline_swap.wasm` | `49eed58d3d521088a89ec8cd4e23d0ef4382ef0892b40fe7104f5f79ddadb48a` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `674065e766bdb93b52ea92a8e154bfef61484461b0cf5904b2228265f1043893` |
+| `web/frontline-swap/frontline_swap.wasm` | `36b32bdac009a36ee229f0eb128b66481ffcc9ec3fd7c0a012031b54a91ca439` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `e099c226877938af137e620eda7d66013ba968df20dd2e7d72cbde921045bab0` |
 
 The same toolchain version gives the same bytes.
 

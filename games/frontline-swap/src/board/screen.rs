@@ -37,9 +37,14 @@ pub const POP_FIRST: f64 = 120.0;
 pub const POP_GAP: f64 = 36.0;
 
 /// The start band (G19 2.2, in place of G10a 4.2): its top and height, and the base lines of
-/// `start_1`, `start_2` and `start_line`. The sizes stay (34 px, Korean 38; 28; 26).
+/// `start_1`, `start_2` and `start_line`. The sizes stay (34 px, Korean 38; 28; 26). G22 2.1:
+/// `start_line` stands 3 px lower than in G19 2.2 (185), so that the lines of the band keep at
+/// least 4 px from each other in both languages. `start_2` cannot go higher: in the booth set the
+/// GAMES button of G11 ends at y 130 over the left end of the long English line.
 pub const START_BAND: (f64, f64) = (70.0, 170.0);
-pub const START_BASELINES: [f64; 3] = [120.0, 154.0, 185.0];
+pub const START_BASELINES: [f64; 3] = [120.0, 154.0, 188.0];
+/// The least gap between two lines of the start band (G22 2.1).
+pub const BAND_LINE_GAP: f64 = 4.0;
 /// The top of the sign box in a match (G19 2.3, in place of "top at y 118" of G10a section 5).
 pub const SIGN_TOP: f64 = 100.0;
 /// `pop_wasted` (G19 2.4, in place of the row of G10a section 5): 34 px, its right edge at
@@ -301,6 +306,44 @@ impl Ink<'_> {
 /// `w` (sections 4 to 6). Pure: the control, the view clock with its marks, the pop-up words,
 /// what loaded and the glyph layout.
 pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
+    let mut ink = Ink { p: match_screen(c, look, talk, art, layout, w), layout };
+    // 6. The result screen. The match HUD (G19 2.5) and the words and numbers of the match with
+    // the SWAP button (G22 2.2) are not drawn while it shows.
+    if c.preview().is_none() && View::of(c).m.phase() == Phase::Over {
+        ink.p.items.retain(|i| !is_hud(i.what) && !hidden_on_result(i.what));
+        ink.shape("result_layer",Shape::Rect { x: 0.0, y: 0.0, w: SCREEN_W, h: SCREEN_H, colour: at(RESULT_LAYER, 0.92) });
+        for l in result_lines(View::of(c).m, c.seed(), c.replay_ready(), w, layout) {
+            ink.label(l);
+        }
+    }
+    ink.p
+}
+
+/// The words and numbers of a match and the SWAP button (G22 2.2): the numbers above the
+/// columns, the name tags, `will_fall`, `unit_down`, the pop-up words, `pop_wasted`, the sign, the
+/// damage numbers of the hits with their plates, and the box, arrows, rings and words of the
+/// button. The result screen does not draw them; the background, the units, the hunters, the
+/// columns and the hit blocks stay under its layer.
+pub fn hidden_on_result(what: What) -> bool {
+    matches!(
+        what,
+        What::G8(Part::Hp(_) | Part::Damage(_) | Part::Button | Part::ButtonEdge | Part::Arrow | Part::Ring)
+            | What::TagPlate(_)
+            | What::Tag(_)
+            | What::DamagePlate(_)
+            | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
+            | What::WordBox("sign_took")
+    )
+}
+
+/// The items of `hidden_on_result` as a screen of the match would draw them at this moment, in
+/// drawing order. For the check that the result screen shows none of them.
+pub fn result_hidden_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
+    match_screen(c, look, talk, art, layout, w).items.into_iter().filter(|i| hidden_on_result(i.what)).collect()
+}
+
+/// The screen of `screen` before the result screen is laid over it.
+fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
     let v = View::of(c);
     let m = v.m;
     let preview = c.preview().is_some();
@@ -409,15 +452,6 @@ pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout,
         ink.shape("sign_took", Shape::Edge { x, y, w: bw, h: bh, thickness: 6.0, colour: at(SIGN_YELLOW, a) });
         ink.centred("sign_took", text, 84.0, x + bw / 2.0, y + 80.0, at(SIGN_YELLOW, a));
     }
-
-    // 6. The result screen. The match HUD is not drawn while it shows (G19 2.5).
-    if !preview && m.phase() == Phase::Over {
-        ink.p.items.retain(|i| !is_hud(i.what));
-        ink.shape("result_layer",Shape::Rect { x: 0.0, y: 0.0, w: SCREEN_W, h: SCREEN_H, colour: at(RESULT_LAYER, 0.92) });
-        for l in result_lines(m, c.seed(), c.replay_ready(), w, layout) {
-            ink.label(l);
-        }
-    }
     ink.p
 }
 
@@ -494,10 +528,30 @@ fn gaps_to(a: &(String, Area), others: &[(String, Area)], least: f64, above: boo
     others.iter().map(|(n, b)| Gap { a: a.0.clone(), b: n.clone(), gap: gap(a.1, *b), least, above }).collect()
 }
 
+/// The boxes of the lines of the start band, top to bottom.
+fn band_lines(p: &Pictures, layout: &Layout) -> Vec<(String, Area)> {
+    boxes_of(p, layout, |w, _| match w {
+        What::Word(k @ ("start_1" | "start_2" | "start_line")) => Some(k.to_string()),
+        _ => None,
+    })
+}
+
+/// G22 2.1, on any screen with the start band, with or without the name line: the gap between
+/// every two lines of the band (at least `BAND_LINE_GAP`). Empty when the band does not show.
+pub fn band_line_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let lines = band_lines(p, layout);
+    let mut out = Vec::new();
+    for (i, a) in lines.iter().enumerate() {
+        out.extend(gaps_to(a, &lines[i + 1..], BAND_LINE_GAP, false));
+    }
+    out
+}
+
 /// G19 2.2, on a start band with the name line: the gap between the name line box and every
-/// column and every number above a column (at least 6 px); the lines of the band and the name
-/// line box do not touch each other; the band words and the name line stay clear of the
-/// distance line, the time bar and the time. Empty when the screen has no name line.
+/// column and every number above a column (at least 6 px); the lines of the band keep at least
+/// `BAND_LINE_GAP` from each other (G22 2.1) and do not touch the name line box; the band words
+/// and the name line stay clear of the distance line, the time bar and the time. Empty when the
+/// screen has no name line.
 pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     let Some(name_box) = p.items.iter().find_map(|i| match (i.what, &i.draw) {
         (What::WordBox("name_line"), Draw::Shape(Shape::Edge { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
@@ -512,13 +566,11 @@ pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
         _ => None,
     });
     let mut out = gaps_to(&name, &columns, 6.0, false);
-    let mut lines = boxes_of(p, layout, |w, _| match w {
-        What::Word(k @ ("start_1" | "start_2" | "start_line")) => Some(k.to_string()),
-        _ => None,
-    });
+    let mut lines = band_lines(p, layout);
+    out.extend(band_line_gaps(p, layout));
     lines.push(name.clone());
-    for (i, a) in lines.iter().enumerate() {
-        out.extend(gaps_to(a, &lines[i + 1..], 0.0, true));
+    for a in &lines[..lines.len() - 1] {
+        out.extend(gaps_to(a, std::slice::from_ref(&name), 0.0, true));
     }
     let mut words: Vec<(String, Area)> = lines[..lines.len() - 1].to_vec();
     words.extend(boxes_of(p, layout, |w, _| (w == What::Word("name_line")).then(|| "name_line".to_string())));

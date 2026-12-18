@@ -335,3 +335,8 @@ pub fn build(font_bytes: &[u8], plan: &Plan) -> Result<Sheets, SheetError> {
         pixels,
     })
 }
+
+// The window place and size code of the picture programs and the capture commands (G22 2.3), for
+// the desktop build only. It stands at the end of this file so that no line above it moves.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod window_place;

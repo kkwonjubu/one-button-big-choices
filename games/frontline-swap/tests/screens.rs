@@ -7,10 +7,11 @@ use std::sync::OnceLock;
 
 use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX};
 use frontline_swap::board::screen::{
-    check_scenes, is_hud, labels, page_scenes, page_screen, screen, sign_box, sign_gaps, smallest, start_band_gaps,
-    touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, SIGN_TOP, SIGN_YELLOW, START_BAND,
-    START_BASELINES, YELLOW,
+    band_line_gaps, check_scenes, hidden_on_result, is_hud, labels, page_scenes, page_screen, result_hidden_items, screen, sign_box,
+    sign_gaps, smallest, start_band_gaps, touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BAND_LINE_GAP,
+    SIGN_TOP, SIGN_YELLOW, START_BAND, START_BASELINES, YELLOW,
 };
+use frontline_swap::board::Part;
 use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Pictures, What};
 use frontline_swap::board::words::{word_glyph_sheets, Label, Lang, Words};
 use frontline_swap::board::{autoplay_frame, Shape};
@@ -447,6 +448,79 @@ fn g19_2_5_the_result_screen_has_no_match_hud() {
     let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "walking_clock_60").unwrap();
     let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
     assert_eq!(p.items.iter().filter(|i| is_hud(i.what)).count(), 5, "distance, track, bar, time, wasted count");
+}
+
+// ---- G22 (docs/spec/G22_start_band_result_window_code.md) 2.1 and 2.2 ----
+
+#[test]
+fn g22_2_1_the_lines_of_the_start_band_keep_4_px_from_each_other() {
+    assert_eq!(BAND_LINE_GAP, 4.0);
+    let ready = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "ready_after_one_match").unwrap();
+    let band = page_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "start_band_name_line").unwrap();
+    assert_eq!(band.page.name(), Some("WWWWWWWW"));
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let plain = screen(&ready.control, &ready.look, &ready.talk, art(), layout(), &w);
+        let (named, _) = page_screen(&band.page, &band.look, &band.talk, art(), layout(), &w);
+        for (what, p) in [("without the name line", &plain), ("with the name line WWWWWWWW", &named)] {
+            let gaps = band_line_gaps(p, layout());
+            assert_eq!(gaps.len(), 3, "{lang:?} {what}: three pairs of lines");
+            report(&format!("G22 2.1 {what}"), lang, &gaps);
+            assert!(gaps.iter().all(|g| g.least == 4.0 && !g.above));
+        }
+        // The same gaps are part of the G19 2.2 check of the screen with the name line.
+        let all = start_band_gaps(&named, layout());
+        for g in band_line_gaps(&named, layout()) {
+            assert!(all.contains(&g), "{lang:?}: {}", g.line());
+        }
+    }
+    // The preview has no band lines.
+    let mut c = Control::new(DEFAULT_SEED);
+    c.frame(1.0 / 60.0, &[]);
+    let p = screen(&c, &Look::new(), &Talk::new(), art(), layout(), &Words::of(Lang::English));
+    assert!(band_line_gaps(&p, layout()).is_empty());
+}
+
+#[test]
+fn g22_2_2_the_result_screen_draws_no_word_number_or_button_of_the_match() {
+    let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
+    let scenes: Vec<_> = word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())).collect();
+    assert_eq!(scenes.len(), 4);
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        for s in &scenes {
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            let hidden = result_hidden_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            let kinds: Vec<What> = hidden.iter().map(|i| i.what).collect();
+            // Under the layer the match would show the numbers, the tags and the button.
+            for want in [What::G8(Part::Hp(Unit::Big)), What::G8(Part::Button), What::G8(Part::ButtonEdge), What::G8(Part::Arrow), What::Word("btn_swap"), What::Word("btn_hint")] {
+                assert!(kinds.contains(&want), "{lang:?} {}: {want:?} in {kinds:?}", s.name);
+            }
+            assert!(!p.items.iter().any(|i| hidden_on_result(i.what)), "{lang:?} {}: nothing of {kinds:?} drawn", s.name);
+            // The board itself stays under the layer, and the layer and the lines stay.
+            let layer = p.items.iter().position(|i| i.what == What::WordBox("result_layer")).unwrap();
+            let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
+            assert!(under.contains(&What::G8(Part::Background)), "{lang:?} {}: background", s.name);
+            for u in Unit::BOTH {
+                assert!(under.contains(&What::Unit(u)) && under.contains(&What::G8(Part::Column(u))), "{lang:?} {}: unit and column {u:?}", s.name);
+            }
+            assert_eq!(
+                p.items[layer].draw,
+                Draw::Shape(Shape::Rect { x: 0.0, y: 0.0, w: 960.0, h: 540.0, colour: [15, 18, 23, (0.92f64 * 255.0).round() as u8] })
+            );
+            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"] {
+                assert!(label(&p, key).is_some(), "{key}");
+            }
+            println!("G22 2.2 {lang:?} {}: {} items left out: {kinds:?}", s.name, hidden.len());
+        }
+    }
+    // In a match all of them are drawn.
+    let w = Words::of(Lang::English);
+    let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "walking_clock_60").unwrap();
+    let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+    for want in [What::G8(Part::Hp(Unit::Big)), What::TagPlate(Unit::Big), What::Tag(Unit::Big), What::G8(Part::Button), What::Word("btn_swap")] {
+        assert!(p.items.iter().any(|i| i.what == want), "{want:?} in a match");
+    }
 }
 
 #[test]
