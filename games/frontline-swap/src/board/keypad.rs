@@ -35,10 +35,11 @@ pub const DEL_ORANGE: Rgba = [255, 160, 50, 255];
 pub const KEY_SIZE: f64 = 34.0;
 pub const NAME_SIZE: f64 = 64.0;
 pub const NAME_BASELINE: f64 = 136.0;
-/// The name line of the start band: its box and its words.
-pub const NAME_LINE_BOX: (f64, f64, f64, f64) = (180.0, 222.0, 600.0, 40.0);
+/// The name line of the start band: its box and its words (G19 2.2, in place of the box
+/// y 222..262 and the base line 250 of G10b section 3). The box is also its tap area.
+pub const NAME_LINE_BOX: (f64, f64, f64, f64) = (180.0, 196.0, 600.0, 36.0);
 pub const NAME_LINE_SIZE: f64 = 30.0;
-pub const NAME_LINE_BASELINE: f64 = 250.0;
+pub const NAME_LINE_BASELINE: f64 = 223.0;
 
 /// A key of the keypad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

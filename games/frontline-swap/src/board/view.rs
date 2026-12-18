@@ -251,6 +251,32 @@ impl Layer {
     }
 }
 
+/// The factor on the colour of the wall layer (G19 2.7): its red, green and blue are multiplied
+/// by it once while loading (at most 255), so the wall stands out from the plain colour above
+/// it. The material file does not change; the other three layers are drawn as they are.
+pub const WALL_LIGHT: f64 = 2.5;
+
+/// Multiplies red, green and blue of RGBA bytes by `factor`, at most 255; alpha stays.
+pub fn lighten(bytes: &mut [u8], factor: f64) {
+    for px in bytes.chunks_exact_mut(4) {
+        for c in &mut px[..3] {
+            *c = (f64::from(*c) * factor).round().min(255.0) as u8;
+        }
+    }
+}
+
+/// The mean grey (the mean of red, green and blue, 0 to 255) of rows `y0..y1` of an RGBA
+/// picture `width` px wide.
+pub fn mean_grey(bytes: &[u8], width: usize, y0: usize, y1: usize) -> f64 {
+    let rows = &bytes[(y0 * width * 4).min(bytes.len())..(y1 * width * 4).min(bytes.len())];
+    let px = rows.len() / 4;
+    if px == 0 {
+        return 0.0;
+    }
+    let sum: u64 = rows.chunks_exact(4).map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2])).sum();
+    sum as f64 / 3.0 / px as f64
+}
+
 /// What loaded: the data of all 12 clips (or none), the pixel size of each layer that loaded,
 /// and whether one-colour drawing is there.
 #[derive(Clone, Debug, PartialEq)]
@@ -374,8 +400,11 @@ pub fn load_art_with(get: &mut Get) -> Loaded {
     }
     let mut layers = [None; 4];
     let layer_images: [Option<Image>; 4] = std::array::from_fn(|i| match read_png(get, Layer::ALL[i].file()) {
-        Ok(image) if image.width > 0 && image.height > 0 => {
+        Ok(mut image) if image.width > 0 && image.height > 0 => {
             layers[i] = Some((u32::from(image.width), u32::from(image.height)));
+            if Layer::ALL[i] == Layer::Wall {
+                lighten(&mut image.bytes, WALL_LIGHT);
+            }
             Some(image)
         }
         Ok(_) => {
@@ -493,8 +522,21 @@ pub fn fall_frame(left: u32) -> u64 {
     }
 }
 
+/// The one scale s_u of all unit clips (G19 2.8, in place of "Units use s = 1" of G9 section 2),
+/// the same for both units, as a ratio so that the walk frame is a whole number exactly.
+pub const UNIT_SCALE_NUM: u64 = 13;
+pub const UNIT_SCALE_DEN: u64 = 10;
+pub const UNIT_SCALE: f64 = UNIT_SCALE_NUM as f64 / UNIT_SCALE_DEN as f64;
+
+/// The walk frame at a distance (G19 2.8, in place of the walk row of G9 4.1): the whole part
+/// of (ground px walked) / (`STEP` x s_u). Both walk clips have `STEP` 2.4, the ground px of one
+/// walking step of 60 mm, so it is the walking steps x den / num, in whole numbers.
+pub fn walk_frame(mm: u64) -> u64 {
+    mm * UNIT_SCALE_DEN / (WALK_MM * UNIT_SCALE_NUM)
+}
+
 /// Which clip a unit shows and its frame before the clip's frame count is applied: the first
-/// row of the table of 4.1 that fits.
+/// row of the table of 4.1 that fits (the walk row by `walk_frame`).
 pub fn unit_pose(m: &Match, unit: Unit, look: &Look) -> (Pose, u64) {
     let left = m.down_time(unit);
     if left > 0 {
@@ -507,7 +549,7 @@ pub fn unit_pose(m: &Match, unit: Unit, look: &Look) -> (Pose, u64) {
         return (Pose::Brace, a);
     }
     if m.both_stand() && m.phase() == Phase::Walking && m.crossing() == 0 {
-        return (Pose::Walk, m.distance() / WALK_MM);
+        return (Pose::Walk, walk_frame(m.distance()));
     }
     (Pose::Stand, look.tick())
 }
@@ -672,6 +714,90 @@ impl Sprite {
     }
 }
 
+/// The non-transparent part (alpha above 0) of every frame of every clip, as (x0, y0, x1, y1)
+/// in px of its cell, or none for an empty frame; by `Clip::index`, then by frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Opaque {
+    pub frames: Vec<Vec<Option<(f64, f64, f64, f64)>>>,
+}
+
+/// The non-transparent part of frame k of a clip on its sheet, in px of the cell.
+pub fn opaque_box(sheet: &Image, data: &ClipData, frame: u64) -> Option<(f64, f64, f64, f64)> {
+    let (sx, sy, cw, ch) = data.source(frame);
+    let (sx, sy, cw, ch) = (sx as usize, sy as usize, cw as usize, ch as usize);
+    let width = usize::from(sheet.width);
+    let mut found: Option<(usize, usize, usize, usize)> = None;
+    for y in 0..ch {
+        for x in 0..cw {
+            let i = ((sy + y) * width + sx + x) * 4 + 3;
+            if sheet.bytes.get(i).is_some_and(|&a| a > 0) {
+                found = Some(match found {
+                    None => (x, y, x + 1, y + 1),
+                    Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)),
+                });
+            }
+        }
+    }
+    found.map(|(x0, y0, x1, y1)| (x0 as f64, y0 as f64, x1 as f64, y1 as f64))
+}
+
+impl Opaque {
+    /// From the sheets as read (none when a clip did not load).
+    pub fn of(loaded: &Loaded) -> Option<Opaque> {
+        let clips = loaded.art.clips.as_ref()?;
+        let frames = clips
+            .iter()
+            .zip(&loaded.clip_images)
+            .map(|(data, sheet)| (0..u64::from(data.n)).map(|k| opaque_box(sheet, data, k)).collect())
+            .collect();
+        Some(Opaque { frames })
+    }
+
+    /// The non-transparent part of a sprite on the screen (x, y, w, h).
+    pub fn on_screen(&self, s: &Sprite, data: &ClipData) -> Option<(f64, f64, f64, f64)> {
+        let (x0, y0, x1, y1) = (*self.frames.get(s.clip.index())?.get(s.frame as usize)?)?;
+        let scale = s.dest.2 / data.cell.0;
+        Some((s.dest.0 + x0 * scale, s.dest.1 + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale))
+    }
+}
+
+/// The height share of a unit (G19 2.8): the lowest height of the non-transparent part of its
+/// `*_walk` and `*_stand` frames drawn at s_u, with that frame, over the full column height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeightShare {
+    pub unit: Unit,
+    pub clip: Clip,
+    pub frame: u64,
+    pub lowest: f64,
+    pub column: f64,
+    pub share: f64,
+}
+
+/// The height share of both units, BIG first.
+pub fn height_shares(opaque: &Opaque) -> Vec<HeightShare> {
+    Unit::BOTH
+        .iter()
+        .map(|&unit| {
+            let mut low: Option<(Clip, u64, f64)> = None;
+            for pose in [Pose::Walk, Pose::Stand] {
+                let c = Clip::of(unit, pose);
+                for (k, b) in opaque.frames[c.index()].iter().enumerate() {
+                    let h = b.map_or(0.0, |(_, y0, _, y1)| (y1 - y0) * UNIT_SCALE);
+                    if low.is_none_or(|(_, _, l)| h < l) {
+                        low = Some((c, k as u64, h));
+                    }
+                }
+            }
+            let (clip, frame, lowest) = low.expect("the walk and stand clips have frames");
+            let column = board::px(unit.full_hp());
+            HeightShare { unit, clip, frame, lowest, column, share: lowest / column }
+        })
+        .collect()
+}
+
+/// The least share of the full column height that every unit frame reaches (G19 2.8).
+pub const HEIGHT_SHARE: f64 = 0.7;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Draw {
     Shape(Shape),
@@ -725,13 +851,14 @@ impl Pictures {
     }
 }
 
-/// The T of a unit's halo: block height + 6, or 0.6 x block width when it is down.
+/// The T of a unit's halo (G19 2.8, in place of G9 4.3): block height x s_u + 6, or 0.6 x block
+/// width x s_u when it is down.
 pub fn unit_halo_t(unit: Unit, stands: bool) -> f64 {
     let (w, h) = block_size(unit);
     if stands {
-        h + 6.0
+        h * UNIT_SCALE + 6.0
     } else {
-        0.6 * w
+        0.6 * w * UNIT_SCALE
     }
 }
 
@@ -756,6 +883,11 @@ fn shade(p: &mut Pictures, owner: Owner, x: f64, w: f64) {
     for (share_w, ry, share) in SHADE_RINGS {
         p.push(What::Shade(owner), Draw::Ellipse { x, y: SHADE_Y, rx: w * share_w, ry, colour: at(SHADE, share) });
     }
+}
+
+/// Whether two boxes (x, y, w, h) meet or overlap.
+pub fn boxes_meet(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+    a.0 <= b.0 + b.2 && b.0 <= a.0 + a.2 && a.1 <= b.1 + b.3 && b.1 <= a.1 + a.3
 }
 
 /// The picture board of one frame: a pure function of the rules state, the two drawn places,
@@ -817,7 +949,7 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
         let c = Clip::of(unit, pose);
         let data = clip(c);
         let colour = if look.struck_ago(unit).is_some_and(|a| a < TINT_TICKS) { STRUCK } else { light };
-        p.push(What::Unit(unit), Draw::Sprite(Sprite::at(data, c, frame_of(pose, raw, data), (x, GROUND_Y), 1.0, colour, false)));
+        p.push(What::Unit(unit), Draw::Sprite(Sprite::at(data, c, frame_of(pose, raw, data), (x, GROUND_Y), UNIT_SCALE, colour, false)));
         if stands {
             let name = unit.name();
             let w = board::text_width(layout, name, TAG_SIZE) + 10.0;
@@ -829,6 +961,14 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
         }
         for part in [Part::Column(unit), Part::Fill(unit), Part::Mark(unit), Part::ColumnEdge(unit), Part::Hp(unit)] {
             copy(&mut p, part);
+        }
+    }
+    // G19 2.8: no unit picture covers a number. While the units pass each other, the picture of
+    // the unit drawn second can reach the number above the column of the first; that number is
+    // then drawn once more, over it.
+    if let (Some(Draw::Sprite(s)), Some(hp)) = (p.find(What::Unit(units[1])), g8.find(Part::Hp(units[0]))) {
+        if bounds(layout, hp).is_some_and(|b| boxes_meet(s.dest, b)) {
+            copy(&mut p, Part::Hp(units[0]));
         }
     }
 
@@ -900,11 +1040,18 @@ pub fn picture_bounds(layout: &Layout, draw: &Draw) -> Option<(f64, f64, f64, f6
     }
 }
 
-/// The items that must lie inside the screen and do not, with their boxes.
+/// Whether the hit `i` of a picture board is still coming in at the right edge (G19 2.6).
+pub fn picture_hit_coming_in(p: &Pictures, i: usize) -> bool {
+    matches!(p.find(What::G8(Part::Hit(i))), Some(Draw::Shape(Shape::Rect { x, w, .. })) if board::coming_in(*x, *w))
+}
+
+/// The items that must lie inside the screen and do not, with their boxes. The damage number
+/// of a hit and its plate count from the step its block is fully inside x 0..960 (G19 2.6).
 pub fn outside_pictures(layout: &Layout, p: &Pictures) -> Vec<(What, (f64, f64, f64, f64))> {
     p.items
         .iter()
         .filter(|i| i.what.must_be_inside())
+        .filter(|i| !matches!(i.what, What::G8(Part::Damage(k)) | What::DamagePlate(k) if picture_hit_coming_in(p, k)))
         .filter_map(|i| picture_bounds(layout, &i.draw).map(|b| (i.what, b)))
         .filter(|(_, b)| !board::inside(*b))
         .collect()

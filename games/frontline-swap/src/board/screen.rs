@@ -7,7 +7,7 @@ use glyph_sheet::Layout;
 
 use super::keypad::{keypad_layer, name_line, KeyIn, Physical};
 use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
-use super::view::{picture_board, Art, Draw, Look, Picture, Pictures, What, TAG_SIZE, TAG_TEXT};
+use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
 use super::{at, block_size, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE};
 use crate::control::booth::{games_button, BUTTON};
@@ -35,6 +35,19 @@ pub const SHORT_FADE: u64 = 18;
 pub const POP_SIZE: f64 = 34.0;
 pub const POP_FIRST: f64 = 120.0;
 pub const POP_GAP: f64 = 36.0;
+
+/// The start band (G19 2.2, in place of G10a 4.2): its top and height, and the base lines of
+/// `start_1`, `start_2` and `start_line`. The sizes stay (34 px, Korean 38; 28; 26).
+pub const START_BAND: (f64, f64) = (70.0, 170.0);
+pub const START_BASELINES: [f64; 3] = [120.0, 154.0, 185.0];
+/// The top of the sign box in a match (G19 2.3, in place of "top at y 118" of G10a section 5).
+pub const SIGN_TOP: f64 = 100.0;
+/// `pop_wasted` (G19 2.4, in place of the row of G10a section 5): 34 px, its right edge at
+/// x 936 (the right edge of the swap button), base line 48, at the top right where nothing else
+/// is drawn in a match.
+pub const WASTED_SIZE: f64 = 34.0;
+pub const WASTED_RIGHT: f64 = 936.0;
+pub const WASTED_BASELINE: f64 = 48.0;
 
 /// The key of a unit's name.
 pub fn unit_key(unit: Unit) -> &'static str {
@@ -123,6 +136,26 @@ impl Talk {
             .filter(|p| self.tick < p.start + p.lasts)
             .map(|p| (*p, fade(p.start + p.lasts - self.tick, POP_FADE)))
             .collect()
+    }
+
+    /// Words as given, for the checks of G19: at view clock `tick` (at least 6), the pop-up
+    /// words of `pops` (key and unit, oldest first), each begun 6 ticks before, and a wasted
+    /// press 6 ticks before when `wasted`.
+    pub fn given(tick: u64, pops: &[(&'static str, Option<Unit>)], wasted: bool) -> Talk {
+        let lasts = |key: &str| match key {
+            "pop_both" => BOTH_TICKS,
+            "pop_fell" => FELL_TICKS,
+            _ => BACK_TICKS,
+        };
+        let start = tick.saturating_sub(6);
+        Talk {
+            tick,
+            source: None,
+            seen: 0,
+            pops: pops.iter().map(|&(key, unit)| Pop { key, unit, start, lasts: lasts(key) }).collect(),
+            wasted: wasted.then_some(start),
+            both_at: None,
+        }
     }
 
     /// Ticks since the last wasted press.
@@ -228,14 +261,14 @@ pub fn preview_tag_box(w: &Words, layout: &Layout) -> (f64, f64, f64, f64) {
     (18.0, 18.0, tw + 32.0, 48.0)
 }
 
-/// The sign's box (x, y, w, h) for a text width: centred, top at y 118; in the preview top at
-/// y 34 and moved right so that 16 px stay free between it and the tag.
+/// The sign's box (x, y, w, h) for a text width: centred, top at `SIGN_TOP` (G19 2.3); in the
+/// preview top at y 34 and moved right so that 16 px stay free between it and the tag.
 pub fn sign_box(text_w: f64, preview_tag: Option<(f64, f64, f64, f64)>) -> (f64, f64, f64, f64) {
     let w = text_w + 48.0;
     let centred = SCREEN_W / 2.0 - w / 2.0;
     match preview_tag {
         Some((tx, _, tw, _)) => (centred.max(tx + tw + 16.0), 34.0, w, 104.0),
-        None => (centred, 118.0, w, 104.0),
+        None => (centred, SIGN_TOP, w, 104.0),
     }
 }
 
@@ -336,11 +369,13 @@ pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout,
     } else {
         match m.phase() {
             Phase::Ready => {
-                // 4.2 The start band over the still board of the real match.
-                ink.shape("start_band", Shape::Rect { x: 0.0, y: 70.0, w: SCREEN_W, h: 220.0, colour: at(BLACK, 0.60) });
-                ink.centred("start_1", w.text("start_1", &[]), if korean { 38.0 } else { 34.0 }, SCREEN_W / 2.0, 120.0, WHITE);
-                ink.centred("start_2", w.text("start_2", &[]), 28.0, SCREEN_W / 2.0, 160.0, LIGHT_GREY);
-                ink.centred("start_line", w.text("start_line", &[]), 26.0, SCREEN_W / 2.0, 200.0, YELLOW);
+                // 4.2 The start band over the still board of the real match (G19 2.2).
+                let (top, h) = START_BAND;
+                let [b1, b2, b3] = START_BASELINES;
+                ink.shape("start_band", Shape::Rect { x: 0.0, y: top, w: SCREEN_W, h, colour: at(BLACK, 0.60) });
+                ink.centred("start_1", w.text("start_1", &[]), if korean { 38.0 } else { 34.0 }, SCREEN_W / 2.0, b1, WHITE);
+                ink.centred("start_2", w.text("start_2", &[]), 28.0, SCREEN_W / 2.0, b2, LIGHT_GREY);
+                ink.centred("start_line", w.text("start_line", &[]), 26.0, SCREEN_W / 2.0, b3, YELLOW);
             }
             Phase::Walking | Phase::Over => {
                 if m.phase() == Phase::Walking {
@@ -348,7 +383,9 @@ pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout,
                     ink.left("hud_wasted", w.text("hud_wasted", &[("count", count)]), 28.0, 24.0, 522.0, WASTED_ORANGE);
                 }
                 if let Some(a) = talk.wasted_shown() {
-                    ink.left("pop_wasted", w.text("pop_wasted", &[]), 34.0, 24.0, 484.0, at(POP_ORANGE, a));
+                    let text = w.text("pop_wasted", &[]);
+                    let x = WASTED_RIGHT - width_at(layout, word_step("pop_wasted", WASTED_SIZE, &text), &text, WASTED_SIZE);
+                    ink.left("pop_wasted", text, WASTED_SIZE, x, WASTED_BASELINE, at(POP_ORANGE, a));
                 }
                 for (k, (pop, a)) in talk.shown().into_iter().enumerate() {
                     let values = pop.unit.map(|u| [("unit", Value::Text(w.unit(u)))]);
@@ -373,14 +410,272 @@ pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout,
         ink.centred("sign_took", text, 84.0, x + bw / 2.0, y + 80.0, at(SIGN_YELLOW, a));
     }
 
-    // 6. The result screen.
+    // 6. The result screen. The match HUD is not drawn while it shows (G19 2.5).
     if !preview && m.phase() == Phase::Over {
-        ink.shape("result_layer", Shape::Rect { x: 0.0, y: 0.0, w: SCREEN_W, h: SCREEN_H, colour: at(RESULT_LAYER, 0.92) });
+        ink.p.items.retain(|i| !is_hud(i.what));
+        ink.shape("result_layer",Shape::Rect { x: 0.0, y: 0.0, w: SCREEN_W, h: SCREEN_H, colour: at(RESULT_LAYER, 0.92) });
         for l in result_lines(m, c.seed(), c.replay_ready(), w, layout) {
             ink.label(l);
         }
     }
     ink.p
+}
+
+/// The match HUD (G19 2.5): the distance, the time bar with its track, the time and the count
+/// of wasted presses.
+pub fn is_hud(what: What) -> bool {
+    matches!(
+        what,
+        What::Word("hud_distance" | "hud_wasted") | What::G8(Part::Distance | Part::TimeTrack | Part::TimeBar | Part::Time)
+    )
+}
+
+// ---- The measurements of G19 (docs/spec/G19_frontline_swap_polish.md), for the picture
+// program and the tests ----
+
+/// A box (x, y, w, h).
+pub type Area = (f64, f64, f64, f64);
+
+/// The gap between two boxes (G19 section 1): the space between them across and the space
+/// between them down, the larger of the two; below 0 an overlap.
+pub fn gap(a: Area, b: Area) -> f64 {
+    let across = (b.0 - (a.0 + a.2)).max(a.0 - (b.0 + b.2));
+    let down = (b.1 - (a.1 + a.3)).max(a.1 - (b.1 + b.3));
+    across.max(down)
+}
+
+/// One measured gap with its limit: at least `least`, or above it when `above`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gap {
+    pub a: String,
+    pub b: String,
+    pub gap: f64,
+    pub least: f64,
+    pub above: bool,
+}
+
+impl Gap {
+    pub fn ok(&self) -> bool {
+        if self.above {
+            self.gap > self.least
+        } else {
+            self.gap >= self.least
+        }
+    }
+
+    pub fn line(&self) -> String {
+        let limit = if self.above { format!("above {}", self.least) } else { format!("at least {}", self.least) };
+        format!("{} to {}: {:.1} px ({limit}){}", self.a, self.b, self.gap, if self.ok() { "" } else { " BELOW THE LIMIT" })
+    }
+}
+
+/// The boxes of the items of a screen that `pick` names, in drawing order.
+fn boxes_of(p: &Pictures, layout: &Layout, pick: impl Fn(What, &Draw) -> Option<String>) -> Vec<(String, Area)> {
+    p.items
+        .iter()
+        .filter_map(|i| {
+            let name = pick(i.what, &i.draw)?;
+            super::view::picture_bounds(layout, &i.draw).map(|b| (name, b))
+        })
+        .collect()
+}
+
+/// The box of the first item of a kind.
+fn box_of(p: &Pictures, layout: &Layout, what: What) -> Option<Area> {
+    p.items.iter().find(|i| i.what == what).and_then(|i| super::view::picture_bounds(layout, &i.draw))
+}
+
+/// The HUD boxes: the distance, the time track and bar, the time, the count of wasted presses.
+fn hud_boxes(p: &Pictures, layout: &Layout) -> Vec<(String, Area)> {
+    boxes_of(p, layout, |w, _| is_hud(w).then(|| format!("{w:?}")))
+}
+
+fn gaps_to(a: &(String, Area), others: &[(String, Area)], least: f64, above: bool) -> Vec<Gap> {
+    others.iter().map(|(n, b)| Gap { a: a.0.clone(), b: n.clone(), gap: gap(a.1, *b), least, above }).collect()
+}
+
+/// G19 2.2, on a start band with the name line: the gap between the name line box and every
+/// column and every number above a column (at least 6 px); the lines of the band and the name
+/// line box do not touch each other; the band words and the name line stay clear of the
+/// distance line, the time bar and the time. Empty when the screen has no name line.
+pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let Some(name_box) = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+        (What::WordBox("name_line"), Draw::Shape(Shape::Edge { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let name = ("name line box".to_string(), name_box);
+    let columns = boxes_of(p, layout, |w, _| match w {
+        What::G8(Part::Column(u)) => Some(format!("column {}", u.name())),
+        What::G8(Part::Hp(u)) => Some(format!("number above the column {}", u.name())),
+        _ => None,
+    });
+    let mut out = gaps_to(&name, &columns, 6.0, false);
+    let mut lines = boxes_of(p, layout, |w, _| match w {
+        What::Word(k @ ("start_1" | "start_2" | "start_line")) => Some(k.to_string()),
+        _ => None,
+    });
+    lines.push(name.clone());
+    for (i, a) in lines.iter().enumerate() {
+        out.extend(gaps_to(a, &lines[i + 1..], 0.0, true));
+    }
+    let mut words: Vec<(String, Area)> = lines[..lines.len() - 1].to_vec();
+    words.extend(boxes_of(p, layout, |w, _| (w == What::Word("name_line")).then(|| "name_line".to_string())));
+    let hud = hud_boxes(p, layout);
+    for a in &words {
+        out.extend(gaps_to(a, &hud, 0.0, true));
+    }
+    out
+}
+
+/// G19 2.3, in a match with the sign and `will_fall`: the space from the bottom of the sign box
+/// down to the top of `will_fall` (at least 8 px), and the sign box clear of the distance
+/// line, the time bar and the time. Empty when the screen has not both.
+pub fn sign_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let (Some(sign), Some(fall)) = (box_of(p, layout, What::WordBox("sign_took")), box_of(p, layout, What::Word("will_fall"))) else {
+        return Vec::new();
+    };
+    let mut out = vec![Gap {
+        a: "sign box (bottom)".to_string(),
+        b: "will_fall (top)".to_string(),
+        gap: fall.1 - (sign.1 + sign.3),
+        least: 8.0,
+        above: false,
+    }];
+    out.extend(gaps_to(&("sign box".to_string(), sign), &hud_boxes(p, layout), 0.0, true));
+    out
+}
+
+/// G19 2.4, with `pop_wasted` shown: its gap to every name tag, HUD word or number, column
+/// number, `will_fall`, `unit_down`, pop-up word and the sign box (at least 6 px). Empty when
+/// it does not show.
+pub fn wasted_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let Some(wasted) = box_of(p, layout, What::Word("pop_wasted")) else {
+        return Vec::new();
+    };
+    let others = boxes_of(p, layout, |w, _| match w {
+        What::TagPlate(u) => Some(format!("name tag {}", u.name())),
+        What::G8(Part::Hp(u)) => Some(format!("number above the column {}", u.name())),
+        What::Word(k @ ("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back")) => Some(k.to_string()),
+        What::WordBox("sign_took") => Some("sign box".to_string()),
+        w if is_hud(w) => Some(format!("{w:?}")),
+        _ => None,
+    });
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    for g in gaps_to(&("pop_wasted".to_string(), wasted), &others, 6.0, false) {
+        // The sign is drawn as a box and an edge of the same place: one gap each.
+        if !seen.contains(&(g.b.clone(), g.gap.to_bits())) {
+            seen.push((g.b.clone(), g.gap.to_bits()));
+            out.push(g);
+        }
+    }
+    out
+}
+
+/// G19 2.8: no unit picture covers a number or a word. A unit covers a number or a word that
+/// lies under it, that is, one drawn before the unit and not drawn again after it. The gap
+/// between the non-transparent part of each unit, as drawn, and every such number and word of
+/// a screen of a match or of the start screens (above 0); numbers and words drawn over the unit
+/// are not covered. The result screen and the keypad lie as a layer over the whole board, so
+/// their screens are left out (empty).
+pub fn unit_cover_gaps(p: &Pictures, art: &Art, opaque: &Opaque, layout: &Layout) -> Vec<Gap> {
+    if p.items.iter().any(|i| matches!(i.what, What::WordBox("result_layer" | "name_layer"))) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (k, i) in p.items.iter().enumerate() {
+        let (What::Unit(u), Draw::Sprite(s)) = (i.what, &i.draw) else { continue };
+        let Some(data) = art.clip(s.clip) else { continue };
+        let Some(b) = opaque.on_screen(s, data) else { continue };
+        let under: Vec<(String, Area)> = p.items[..k]
+            .iter()
+            .filter(|w| !p.items[k + 1..].contains(w))
+            .filter_map(|w| {
+                let name = match &w.draw {
+                    Draw::Label(l) => l.key.to_string(),
+                    Draw::Shape(Shape::Text { text, .. }) => format!("{:?} {text:?}", w.what),
+                    _ => return None,
+                };
+                super::view::picture_bounds(layout, &w.draw).map(|a| (name, a))
+            })
+            .collect();
+        out.extend(gaps_to(&(format!("unit {} ({:?} frame {})", u.name(), s.clip, s.frame), b), &under, 0.0, true));
+    }
+    out
+}
+
+/// The smallest gap of a list, as a line for the summary.
+pub fn smallest(gaps: &[Gap]) -> Option<&Gap> {
+    gaps.iter().min_by(|a, b| a.gap.total_cmp(&b.gap))
+}
+
+/// The scenes of the checks of G19 2.3 and 2.4, each a state set up for it (as the spec
+/// allows), in Walking at match clock 600 with the view clock at 1000:
+/// - `sign_and_will_fall`: BIG in front with 30 HP and SMALL behind, both standing at their
+///   places, a big hit 30 steps away (so `will_fall` shows over BIG), and the sign of a blocked
+///   big hit that BIG took 12 ticks before;
+/// - `pop_wasted_and_longest_words`: SMALL down after a small hit, BIG in front with 30 HP, a
+///   big hit coming (`will_fall` and `unit_down`), a wasted press 6 ticks before, the three
+///   pop-up words `pop_both`, `pop_fell` and `pop_back` with the unit name that is wider in the
+///   word set `w`, and the sign as above.
+pub fn check_scenes(w: &Words, layout: &Layout) -> Vec<super::view::ViewScene> {
+    use crate::{HandSetUp, Hit, HitSize};
+    use super::view::ViewScene;
+    let tick = 1000;
+    let look = Look::given(tick, [Some(tick - 12), None], [Some(tick - 12), None]);
+    let sign = Match::by_hand(HandSetUp {
+        seed: crate::DEFAULT_SEED,
+        clock: 600,
+        front: Unit::Big,
+        hp: [300, Unit::Small.full_hp()],
+        hits: vec![Hit { clock: 630, size: HitSize::Big }],
+    });
+
+    let mut down = Match::by_hand(HandSetUp {
+        seed: crate::DEFAULT_SEED,
+        clock: 590,
+        front: Unit::Small,
+        hp: [300, 10],
+        hits: vec![Hit { clock: 592, size: HitSize::Small }, Hit { clock: 640, size: HitSize::Big }],
+    });
+    while down.clock() < 594 {
+        down.step();
+    }
+    down.press();
+    while down.clock() < 600 {
+        down.step();
+    }
+    let wide = |u: Unit| {
+        let t = w.text("pop_fell", &[("unit", Value::Text(w.unit(u)))]);
+        width_at(layout, word_step("pop_fell", POP_SIZE, &t), &t, POP_SIZE)
+    };
+    let longer = if wide(Unit::Small) >= wide(Unit::Big) { Unit::Small } else { Unit::Big };
+    let talk = Talk::given(tick, &[("pop_both", None), ("pop_fell", Some(longer)), ("pop_back", Some(longer))], true);
+    vec![
+        ViewScene { name: "sign_and_will_fall".to_string(), control: Control::with_match(sign, false), look: look.clone(), talk: Talk::given(tick, &[], false) },
+        ViewScene { name: "pop_wasted_and_longest_words".to_string(), control: Control::with_match(down, false), look, talk },
+    ]
+}
+
+/// The match HUD as a screen of a match would draw it at this moment (G19 2.5): the distance in
+/// words, the time track and bar, the time and the count of wasted presses. For the check that
+/// the result screen shows none of it.
+pub fn hud_items(c: &Control, w: &Words) -> Vec<Picture> {
+    let v = View::of(c);
+    let m = v.m;
+    let g8 = super::board(v);
+    let distance = w.text("hud_distance", &[("m", metres(m.distance()))]);
+    let mut out = vec![Picture { what: What::Word("hud_distance"), draw: Draw::Label(Label::left("hud_distance", distance, 30.0, 24.0, 36.0, WHITE)) }];
+    for part in [Part::TimeTrack, Part::TimeBar, Part::Time] {
+        for item in g8.items.iter().filter(|i| i.part == part) {
+            out.push(Picture { what: What::G8(part), draw: Draw::Shape(item.shape.clone()) });
+        }
+    }
+    let wasted = w.text("hud_wasted", &[("count", Value::Whole(i64::from(m.counts().wasted)))]);
+    out.push(Picture { what: What::Word("hud_wasted"), draw: Draw::Label(Label::left("hud_wasted", wasted, 28.0, 24.0, 522.0, WASTED_ORANGE)) });
+    out
 }
 
 /// The loading screen: `loading` centred, 28 px, grey.

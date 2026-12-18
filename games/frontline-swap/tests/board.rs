@@ -4,7 +4,7 @@
 
 use frontline_swap::board::{
     board, distance_text, finger_width, glyph_sheets, hit_left, hp_text, mark_colour, mark_kind, outside, picture_scenes,
-    plan, preview_rings, shield_x, step_for, time_text, Board, MarkKind, Part, Rgba, Shape, View, DARK_RED, RED,
+    plan, preview_rings, shield_x, step_for, time_text, Board, MarkKind, Part, Rgba, Shape, View, DARK_RED, PREVIEW_LOOP_STEPS, RED,
 };
 use frontline_swap::control::{Control, Places, Press};
 use frontline_swap::{HandSetUp, Hit, HitSize, Match, Phase, Unit, DEFAULT_SEED};
@@ -311,4 +311,77 @@ fn check10_every_panel_column_and_number_of_the_scenes_lies_inside() {
     let down = &scenes[6].1;
     assert!(!down.real().both_stand());
     assert_eq!(scenes[7].1.real().phase(), Phase::Over);
+}
+
+// ---- G19 (docs/spec/G19_frontline_swap_polish.md) 2.1 and 2.6 ----
+
+/// The rings drawn on the board of a control.
+fn rings_of(c: &Control) -> Vec<Shape> {
+    board(View::of(c)).all(Part::Ring).into_iter().cloned().collect()
+}
+
+#[test]
+fn g19_2_1_the_rings_at_step_k_of_the_first_and_of_the_fifth_loop_are_the_same() {
+    assert_eq!(PREVIEW_LOOP_STEPS, 111);
+    for k in 0..PREVIEW_LOOP_STEPS {
+        assert_eq!(preview_rings(k), preview_rings(4 * PREVIEW_LOOP_STEPS + k), "step {k}");
+    }
+    // The preview as the game opens, frames of one step: the board of every step of loop 1
+    // and of loop 5 (rules state, places and rings).
+    let mut c = Control::new(DEFAULT_SEED);
+    let mut first = Vec::new();
+    let mut fifth = Vec::new();
+    loop {
+        let p = c.preview().expect("the preview runs");
+        match p.loops() {
+            0 => first.push((p.rules().clock(), board(View::of(&c)), rings_of(&c))),
+            4 => fifth.push((p.rules().clock(), board(View::of(&c)), rings_of(&c))),
+            5 => break,
+            _ => {}
+        }
+        c.frame(1.0 / 60.0, &[]);
+    }
+    assert_eq!((first.len(), fifth.len()), (111, 111));
+    for ((ca, ba, ra), (cb, bb, rb)) in first.iter().zip(&fifth) {
+        assert_eq!(ca, cb);
+        assert_eq!(ra, rb, "the rings at clock {ca}");
+        assert_eq!(ba, bb, "the whole board at clock {ca}");
+    }
+    // The size, colour, thickness and the half second between the two rings stay.
+    let [(r0, a0), (r1, a1)] = preview_rings(0);
+    assert_eq!((r0, a0, r1, a1), (70.0, 1.0, 80.0, 0.5));
+    for k in 0..PREVIEW_LOOP_STEPS {
+        for (r, a) in preview_rings(k) {
+            assert!((70.0..90.0).contains(&r) && a > 0.0 && a <= 1.0);
+        }
+    }
+    let Shape::Ring { thickness, colour, .. } = &first[0].2[0] else { panic!() };
+    assert_eq!((*thickness, [colour[0], colour[1], colour[2]]), (5.0, [110, 200, 255]));
+    println!("G19 2.1: the rings of all 111 steps of loop 1 and loop 5 are the same, and so is the whole board; the pulse counts from the start of each loop");
+}
+
+#[test]
+fn g19_2_6_a_hit_number_counts_from_the_step_its_block_is_fully_inside() {
+    let sheets = glyph_sheets();
+    for front in [Unit::Big, Unit::Small] {
+        let mut cut = Vec::new();
+        for before in (0..=96u32).rev() {
+            let m = set_up(1000, front, [1200, 800], vec![Hit { clock: 1000 + before, size: HitSize::Big }]);
+            let b = board_of(&m);
+            let Shape::Rect { x, w, .. } = *b.find(Part::Hit(0)).unwrap() else { panic!() };
+            let coming = x + w > 960.0;
+            assert_eq!(frontline_swap::board::hit_coming_in(&b, 0), coming);
+            let number = frontline_swap::board::bounds(&sheets.layout, b.find(Part::Damage(0)).unwrap()).unwrap();
+            if coming {
+                cut.push(before);
+            } else {
+                assert!(number.0 + number.2 <= 960.0, "{front:?} {before}: the number of a block fully inside is inside");
+            }
+            assert!(outside(&sheets.layout, &b).is_empty(), "{front:?} {before} steps before: {:?}", outside(&sheets.layout, &b));
+        }
+        // The place where a hit comes into view and its pace stay.
+        assert_eq!(hit_left(front, 96), 940.0);
+        assert_eq!(cut.first(), Some(&96));
+        println!("G19 2.6: {front:?} in front: the block is cut at x 960 at {} to {} steps before landing; from then on its number lies inside", cut.last().unwrap(), cut.first().unwrap());
+    }
 }

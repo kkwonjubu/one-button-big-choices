@@ -8,6 +8,14 @@
 //! and `summary.txt` into the folder given as the first argument (outside the repository), and
 //! closes by itself. It plays no sound.
 //!
+//! It also makes the measurements and overlap checks of docs/spec/G19_frontline_swap_polish.md
+//! and writes the measured values into `summary.txt`: the start band with the name line (2.2),
+//! the sign over `will_fall` and `pop_wasted` with the longest words (2.3, 2.4, in two scenes set
+//! up for them), the result screens without the match HUD (2.5), the mean grey of the wall in
+//! the Walking picture at clock 1500 (2.7), and the height share of the units and that no unit
+//! picture covers a number or a word (2.8). Each check below its limit ends the program with
+//! exit code 1 and the scene and values in stderr.
+//!
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
@@ -21,10 +29,15 @@ use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
-    games_scenes, labels, page_scenes, page_screen, screen, touching_result_lines, under_games_button, word_scenes, Talk,
+    check_scenes, games_scenes, hud_items, is_hud, labels, page_scenes, page_screen, screen, sign_gaps, smallest, start_band_gaps,
+    touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
-use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Look, Pictures};
+use frontline_swap::board::view::{
+    art_dir, height_shares, hunter_height, load_art, mean_grey, outside_pictures, picture_bounds, Look, Opaque, Pictures, HEIGHT_SHARE,
+    UNIT_SCALE, WALL_LIGHT,
+};
+use frontline_swap::HitSize;
 use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS, PAGE_TEXTS};
 use frontline_swap::board::{SCREEN_H, SCREEN_W};
 use frontline_swap::control::Control;
@@ -397,6 +410,52 @@ fn lowest_alpha(bytes: &[u8]) -> u8 {
     bytes.chunks_exact(4).map(|px| px[3]).min().unwrap_or(255)
 }
 
+/// The four result cases of G10a check 9 (G19 2.5).
+const RESULT_CASES: [&str; 4] = ["result_crossing", "result_other", "result_nobody", "result_none"];
+
+/// A screen capture of 960 x 540 (bottom row first, the GL order) with its top row first.
+fn top_down(bytes: &[u8]) -> Vec<u8> {
+    let row = SCREEN_W as usize * 4;
+    bytes.chunks_exact(row).rev().flatten().copied().collect()
+}
+
+/// The grey (the mean of red, green and blue) of the most common colour of rows `y0..y1` of a
+/// picture with its top row first: the plain colour above the wall (G19 2.7).
+fn most_common_grey(rows: &[u8], y0: usize, y1: usize) -> f64 {
+    let w = SCREEN_W as usize;
+    let mut counts = std::collections::HashMap::new();
+    for px in rows[y0 * w * 4..y1 * w * 4].chunks_exact(4) {
+        *counts.entry([px[0], px[1], px[2]]).or_insert(0u64) += 1;
+    }
+    let best = counts.into_iter().max_by_key(|(c, n)| (*n, *c)).map(|(c, _)| c).unwrap_or([0, 0, 0]);
+    (f64::from(best[0]) + f64::from(best[1]) + f64::from(best[2])) / 3.0
+}
+
+/// The pixels of two pictures (top row first) inside the boxes, each counted once (2 px around
+/// each box): how many, and how many have the same red, green and blue.
+fn compare_in(a: &[u8], b: &[u8], areas: &[(f64, f64, f64, f64)]) -> (usize, usize) {
+    let (w, h) = (SCREEN_W as i64, SCREEN_H as i64);
+    let mut seen = std::collections::HashSet::new();
+    let (mut n, mut same) = (0, 0);
+    for &(x, y, bw, bh) in areas {
+        let (x0, y0) = ((x.floor() as i64 - 2).max(0), (y.floor() as i64 - 2).max(0));
+        let (x1, y1) = (((x + bw).ceil() as i64 + 2).min(w), ((y + bh).ceil() as i64 + 2).min(h));
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                if !seen.insert((xx, yy)) {
+                    continue;
+                }
+                let i = ((yy * w + xx) * 4) as usize;
+                n += 1;
+                if a[i..i + 3] == b[i..i + 3] {
+                    same += 1;
+                }
+            }
+        }
+    }
+    (n, same)
+}
+
 #[macroquad::main(conf)]
 async fn main() {
     // The window place comes first.
@@ -488,7 +547,31 @@ async fn main() {
         eprintln!("pictures not loaded: {:?}", loaded.problems);
         std::process::exit(1);
     }
+    // G19 2.8: the height share of each unit at s_u, from the sheets as read.
+    let opaque = Opaque::of(&loaded).expect("all clips loaded");
     drop(loaded);
+    let mut g19_failed: Vec<String> = Vec::new();
+    for s in height_shares(&opaque) {
+        writeln!(
+            summary,
+            "G19 2.8 height share: {} at s_u {UNIT_SCALE}: lowest non-transparent height of its walk and stand frames {:.1} px ({:?} frame {}), full column {} px, share {:.3} (at least {HEIGHT_SHARE})",
+            s.unit.name(),
+            s.lowest,
+            s.clip,
+            s.frame,
+            s.column,
+            s.share
+        )
+        .unwrap();
+        if s.share < HEIGHT_SHARE {
+            g19_failed.push(format!("2.8 height share of {} {:.3}", s.unit.name(), s.share));
+        }
+    }
+    let big_cell = art.art.clip(frontline_swap::board::view::Clip::BigStand).map_or(0.0, |d| d.cell.1);
+    writeln!(summary, "G19 2.8: the big hunter {} px, the BIG cell height x s_u {:.1} px", hunter_height(HitSize::Big), big_cell * UNIT_SCALE).unwrap();
+    if hunter_height(HitSize::Big) <= big_cell * UNIT_SCALE {
+        g19_failed.push("2.8 the big hunter is not taller than BIG as drawn".to_string());
+    }
     art_texture_lines(&art, "after loading", &mut summary);
 
     // The scenes of G10a and of G10b (the keypad, the name line and the BEST 3 box, from pages
@@ -529,6 +612,55 @@ async fn main() {
         let page = format!(" GAMES button shown={shown} name={:?} parts={}", s.page.name(), parts.len());
         scenes.push(Scene { name: s.name, control: s.page.control().clone(), look: s.look, talk: s.talk, pictures, parts, page });
     }
+    // G19 2.3 and 2.4: the states set up for the sign over `will_fall` and for `pop_wasted`
+    // with the longest pop-up words.
+    for s in check_scenes(&words, &layout) {
+        let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
+        scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
+    }
+    // G19 2.2, 2.3, 2.4 and 2.8 in every scene where they apply; below a limit the program ends
+    // with a failure that names the scene.
+    let checks: [(&str, fn(&Pictures, &frontline_swap::board::view::Art, &Opaque, &glyph_sheet::Layout) -> Vec<Gap>); 4] = [
+        ("2.2 start band and name line", |p, _, _, l| start_band_gaps(p, l)),
+        ("2.3 sign and will_fall", |p, _, _, l| sign_gaps(p, l)),
+        ("2.4 pop_wasted", |p, _, _, l| wasted_gaps(p, l)),
+        ("2.8 no unit picture covers a number or a word", |p, a, o, l| unit_cover_gaps(p, a, o, l)),
+    ];
+    for (what, f) in checks {
+        let mut least: Option<(String, Gap)> = None;
+        let mut count = 0;
+        let mut in_scenes = 0;
+        for s in &scenes {
+            let gaps = f(&s.pictures, &art.art, &opaque, &layout);
+            if gaps.is_empty() {
+                continue;
+            }
+            in_scenes += 1;
+            // One line for each scene of 2.2, 2.3 and 2.4; for 2.8 only the smallest of all.
+            if !what.starts_with("2.8") {
+                if let Some(g) = smallest(&gaps) {
+                    writeln!(summary, "G19 {what}: {}: {} gaps, the smallest {}", s.name, gaps.len(), g.line()).unwrap();
+                }
+            }
+            for g in gaps {
+                count += 1;
+                if !g.ok() {
+                    g19_failed.push(format!("{what}: {} {}", s.name, g.line()));
+                    writeln!(summary, "G19 {what} BELOW THE LIMIT: {} {}", s.name, g.line()).unwrap();
+                }
+                if least.as_ref().is_none_or(|(_, l)| g.gap < l.gap) {
+                    least = Some((s.name.clone(), g));
+                }
+            }
+        }
+        match least {
+            Some((scene, g)) => writeln!(summary, "G19 {what}: {count} gaps in {in_scenes} scenes, the smallest in {scene}: {}", g.line()).unwrap(),
+            None => {
+                g19_failed.push(format!("{what}: nothing measured"));
+                writeln!(summary, "G19 {what}: NOTHING MEASURED").unwrap();
+            }
+        }
+    }
     writeln!(summary, "GAMES button {BUTTON:?}: texts under it in the preview, start band and result scenes: {}", under_button.len()).unwrap();
     for u in &under_button {
         writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {u}").unwrap();
@@ -565,6 +697,11 @@ async fn main() {
         eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, two parts overlap, or a text lies under the GAMES button");
         std::process::exit(1);
     }
+    if !g19_failed.is_empty() {
+        eprint!("{summary}");
+        eprintln!("G19 checks below a limit: {g19_failed:?}");
+        std::process::exit(1);
+    }
 
     direction_check(&dir, &mut summary).await;
 
@@ -574,6 +711,8 @@ async fn main() {
     let mut next = 0;
     let mut empty = 0;
     let mut lowest_written = 255u8;
+    let mut wall_seen = false;
+    let mut result_cases = 0;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -596,6 +735,56 @@ async fn main() {
                 empty += 1;
             }
             let file = format!("{:02}_{name}.png", next + 1);
+            // G19 2.7: the wall in the Walking picture at clock 1500.
+            if name == "walking_clock_1500" {
+                let rows = top_down(&img.bytes);
+                let wall = mean_grey(&rows, SCREEN_W as usize, 205, 395);
+                let above = most_common_grey(&rows, 0, 200);
+                writeln!(
+                    summary,
+                    "G19 2.7 wall: {file}: mean grey over y 205..395 {wall:.1} (at least 50), the plain colour above the wall grey {above:.1}, {:.1} above it (at least 20); wall factor {WALL_LIGHT}",
+                    wall - above
+                )
+                .unwrap();
+                if wall < 50.0 || wall - above < 20.0 {
+                    g19_failed.push(format!("2.7 wall: mean grey {wall:.1}, {:.1} above the plain colour", wall - above));
+                }
+                wall_seen = true;
+            }
+            // G19 2.5: on the four result screens the pixels where the HUD would be are the same
+            // as in a picture of the same moment with the HUD left out. A third picture with the
+            // HUD drawn under the dark layer shows that the comparison sees the HUD.
+            if RESULT_CASES.contains(&name.as_str()) {
+                let areas: Vec<(f64, f64, f64, f64)> = hud_items(c, &words).iter().filter_map(|i| picture_bounds(&layout, &i.draw)).collect();
+                let mut without = pictures.clone();
+                without.items.retain(|i| !is_hud(i.what));
+                let mut with = pictures.clone();
+                let at = with.items.iter().position(|i| i.what == frontline_swap::board::view::What::WordBox("result_layer")).unwrap_or(0);
+                for (k, item) in hud_items(c, &words).into_iter().enumerate() {
+                    with.items.insert(at + k, item);
+                }
+                let shot = |p: &Pictures, digits: &mut Digits| {
+                    draw_pictures(p, &art, digits);
+                    top_down(&get_screen_data().bytes)
+                };
+                let a = top_down(&img.bytes);
+                let b = shot(&without, &mut digits);
+                let h = shot(&with, &mut digits);
+                let (n, same_b) = compare_in(&a, &b, &areas);
+                let (_, same_h) = compare_in(&a, &h, &areas);
+                writeln!(
+                    summary,
+                    "G19 2.5 result screen: {file}: {n} pixels where the HUD would be ({} boxes); differ from the picture with the HUD left out: {}; differ from a picture with the HUD under the layer: {}",
+                    areas.len(),
+                    n - same_b,
+                    n - same_h
+                )
+                .unwrap();
+                if same_b != n || pictures.items.iter().any(|i| is_hud(i.what)) {
+                    g19_failed.push(format!("2.5 {name}: the HUD shows through ({} pixels differ)", n - same_b));
+                }
+                result_cases += 1;
+            }
             // The capture comes bottom row first (the GL order); `export_png` turns it over
             // once, so the file is the right way round.
             img.export_png(dir.join(&file).to_str().expect("path"));
@@ -663,10 +852,26 @@ async fn main() {
     .unwrap();
     art_texture_lines(&art, "after the last scene", &mut summary);
     writeln!(summary, "{}", frame_line("at the end", asked, place::frame())).unwrap();
+    if !wall_seen {
+        g19_failed.push("2.7 the Walking picture at clock 1500 was not made".to_string());
+    }
+    if result_cases != RESULT_CASES.len() {
+        g19_failed.push(format!("2.5 {result_cases} of {} result screens compared", RESULT_CASES.len()));
+    }
+    writeln!(
+        summary,
+        "G19 checks of the picture program (2.2, 2.3, 2.4, 2.5, 2.7, 2.8): {}",
+        if g19_failed.is_empty() { "all within their limits".to_string() } else { format!("BELOW A LIMIT: {g19_failed:?}") }
+    )
+    .unwrap();
     // A failure ends with exit code 1 and no summary file.
-    if next < scenes.len() || empty > 0 || digits.misses() > 0 || scenes.iter().any(|s| s.pictures.plain) || !sheets_same {
+    if next < scenes.len() || empty > 0 || digits.misses() > 0 || scenes.iter().any(|s| s.pictures.plain) || !sheets_same || !g19_failed.is_empty() {
         eprint!("{summary}");
-        eprintln!("pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}", scenes.len(), digits.misses());
+        eprintln!(
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}",
+            scenes.len(),
+            digits.misses()
+        );
         std::process::exit(1);
     }
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");

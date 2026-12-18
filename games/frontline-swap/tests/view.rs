@@ -7,9 +7,10 @@ use std::sync::OnceLock;
 
 use frontline_swap::autoplay::{Autoplayer, ALL};
 use frontline_swap::board::view::{
-    art_dir, fall_frame, frame_of, ground_shift, hunter_height, hunter_pose, hunter_scale, hunter_x, layer_tiles, load_art,
-    outside_pictures, picture_board, unit_pose, view_glyph_sheets, view_plan, view_scenes, Art, Clip, Draw, Layer, Look, Owner,
-    Pictures, Pose, Sprite, What, OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, WARM,
+    art_dir, fall_frame, frame_of, ground_shift, height_shares, hunter_height, hunter_pose, hunter_scale, hunter_x, layer_tiles,
+    lighten, load_art, mean_grey, outside_pictures, picture_board, unit_halo_t, unit_pose, unit_shade_w, view_glyph_sheets,
+    view_plan, view_scenes, Art, Clip, Draw, Layer, Look, Opaque, Owner, Pictures, Pose, Sprite, What, HEIGHT_SHARE,
+    OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, UNIT_SCALE, UNIT_SCALE_DEN, UNIT_SCALE_NUM, WALL_LIGHT, WARM,
 };
 use frontline_swap::board::{self, block_size, hit_left, shield_x, Part, Shape, View, BACKGROUND, WHITE};
 use frontline_swap::control::{Control, Places, Press, BACK_X, FRONT_X};
@@ -51,10 +52,10 @@ fn unit_sprite(p: &Pictures, unit: Unit) -> Sprite {
     *p.sprite(What::Unit(unit)).expect("a unit sprite")
 }
 
-/// The drawn ground point of a unit sprite (s = 1).
+/// The drawn ground point of a unit sprite, at the one scale s_u of G19 2.8 (it was s = 1).
 fn ground_point(s: &Sprite) -> (f64, f64) {
     let d = clip(s.clip);
-    (s.dest.0 + d.anchor.0, s.dest.1 + d.anchor.1)
+    (s.dest.0 + d.anchor.0 * UNIT_SCALE, s.dest.1 + d.anchor.1 * UNIT_SCALE)
 }
 
 // ---- Check 1 ----
@@ -201,18 +202,21 @@ fn check2_row3_blocked_big_hit_shows_hit_then_the_end_of_brace() {
 }
 
 #[test]
-fn check2_row4_walk_frame_is_distance_over_60_mm() {
+fn check2_row4_walk_frame_is_ground_px_over_step_times_s_u() {
+    // G19 2.8 (in place of "distance / 60 mm"): the whole part of the ground px walked over
+    // (STEP x s_u).
     let mut m = walking(100, Unit::Big, vec![]);
     let look = Look::given(7, [None; 2], [None; 2]);
     for _ in 0..50 {
         m.step();
     }
     assert_eq!(m.distance(), 50 * WALK_MM);
+    let want = (ground_shift(m.distance()) / (clip(Clip::BigWalk).step * UNIT_SCALE) + 1e-9).floor() as u64;
     for unit in Unit::BOTH {
-        assert_eq!(unit_pose(&m, unit, &look), (Pose::Walk, 50));
+        assert_eq!(unit_pose(&m, unit, &look), (Pose::Walk, want));
         let s = unit_sprite(&pictures(&m, &look), unit);
         let n = u64::from(clip(Clip::of(unit, Pose::Walk)).n);
-        assert_eq!((s.clip, s.frame), (Clip::of(unit, Pose::Walk), 50 % n));
+        assert_eq!((s.clip, s.frame), (Clip::of(unit, Pose::Walk), want % n));
     }
 }
 
@@ -368,24 +372,34 @@ fn check2_look_marks_the_events_of_the_steps_and_starts_again_with_a_new_match()
 
 #[test]
 fn check3_over_200_walking_steps_the_feet_move_with_the_ground() {
+    // In the words of G19 2.8: over 200 walking steps (480 px of ground) the walk frame goes up
+    // by the whole part of 480 / (STEP x s_u), give or take one, and by at most 1 from one step
+    // to the next. The ground moves 2.4 px per step as before.
     let mut m = walking(100, Unit::Big, vec![]);
     let look = Look::new();
     let ground = loaded_art().tile_width(Layer::Ground).unwrap();
     for unit in Unit::BOTH {
         assert_eq!(clip(Clip::of(unit, Pose::Walk)).step, 2.4, "STEP of the {unit:?} walk clip");
     }
-    let mut last = (unit_pose(&m, Unit::Big, &look).1, ground_shift(m.distance()), layer_tiles(Layer::Ground, ground, m.distance())[0]);
+    let first = unit_pose(&m, Unit::Big, &look).1;
+    let mut last = (first, ground_shift(m.distance()), layer_tiles(Layer::Ground, ground, m.distance())[0]);
+    let start_px = last.1;
     for _ in 0..200 {
         m.step();
         let now = (unit_pose(&m, Unit::Big, &look).1, ground_shift(m.distance()), layer_tiles(Layer::Ground, ground, m.distance())[0]);
         assert_eq!(unit_pose(&m, Unit::Small, &look), (Pose::Walk, now.0));
-        assert_eq!(now.0, last.0 + 1, "one walk frame per step");
+        assert!(now.0 == last.0 || now.0 == last.0 + 1, "at most 1 walk frame per step");
         assert!((now.1 - last.1 - 2.4).abs() < 1e-9, "the ground moves 2.4 px per step");
         let moved = (last.2 - now.2).rem_euclid(ground);
         assert!((moved - 2.4).abs() < 1e-9, "the ground tiles move 2.4 px left");
         last = now;
     }
-    println!("check 3: 200 steps: walk frame 0 -> {}, ground {:.1} px; STEP of both walk clips 2.4", last.0, last.1);
+    let walked = last.1 - start_px;
+    assert!((walked - 480.0).abs() < 1e-9, "200 steps are 480 px of ground");
+    let want = (480.0 / (2.4 * UNIT_SCALE)).floor() as u64;
+    let up = last.0 - first;
+    assert!(up + 1 >= want && up <= want + 1, "the walk frame goes up by {up}, the whole part of 480 / (2.4 x {UNIT_SCALE}) is {want}");
+    println!("check 3 (G19 2.8): 200 steps, {walked:.1} px of ground: walk frame {first} -> {} (up {up}; whole part of 480 / (2.4 x {UNIT_SCALE}) = {want}), at most 1 a step; STEP of both walk clips 2.4", last.0);
 }
 
 // ---- Check 4 ----
@@ -468,10 +482,11 @@ fn check6_hunter_sizes() {
     let run = clip(Clip::HunterRun);
     let big_cell = clip(Clip::BigStand).cell.1;
     let heights: Vec<f64> = [HitSize::Big, HitSize::Medium, HitSize::Small].map(hunter_height).to_vec();
-    println!("check 6: hunter heights {heights:?}; BIG cell {big_cell}");
+    println!("check 6 (G19 2.8): hunter heights {heights:?}; BIG cell {big_cell} x s_u {UNIT_SCALE} = {:.1}", big_cell * UNIT_SCALE);
     assert_eq!(heights, vec![185.0, 96.0, 58.0]);
     assert_eq!(big_cell, 111.0);
-    assert!(hunter_height(HitSize::Big) > big_cell);
+    // In the words of G19 2.8: the big one is taller than the BIG cell height x s_u.
+    assert!(hunter_height(HitSize::Big) > big_cell * UNIT_SCALE);
     // Drawn: the run cell scaled to T; the reach clip at the same scale.
     let m = walking(200, Unit::Big, vec![Hit { clock: 250, size: HitSize::Big }, Hit { clock: 270, size: HitSize::Medium }, Hit { clock: 290, size: HitSize::Small }]);
     let p = pictures(&m, &Look::new());
@@ -722,6 +737,110 @@ fn check9_the_g7_reference_lines_with_the_drawing_beside_the_autoplayers() {
     let file = std::fs::read_to_string(reference_path()).expect("the G7 reference file");
     println!("check 9: {} matches played as G7 play plays them, with the picture board drawn after every step ({drawn} items drawn); the 15 lines equal the G7 reference file: {}", 5 * 502, built == file);
     assert_eq!(built, file);
+}
+
+// ---- G19 (docs/spec/G19_frontline_swap_polish.md) 2.7 and 2.8 ----
+
+#[test]
+fn g19_2_8_the_height_share_of_each_unit_at_s_u() {
+    assert!((UNIT_SCALE - UNIT_SCALE_NUM as f64 / UNIT_SCALE_DEN as f64).abs() < 1e-12);
+    let loaded = load_art(&art_dir());
+    let opaque = Opaque::of(&loaded).expect("all clips loaded");
+    let shares = height_shares(&opaque);
+    for s in &shares {
+        println!(
+            "G19 2.8: {} at s_u {UNIT_SCALE}: lowest non-transparent height of its walk and stand frames {:.1} px ({:?} frame {}), full column {} px, share {:.3} (at least {HEIGHT_SHARE})",
+            s.unit.name(),
+            s.lowest,
+            s.clip,
+            s.frame,
+            s.column,
+            s.share
+        );
+        assert!(s.share >= HEIGHT_SHARE, "{:?}", s);
+    }
+    assert_eq!(shares.iter().map(|s| s.column).collect::<Vec<_>>(), vec![180.0, 120.0]);
+    // The big hunter stays taller than BIG as drawn: taller than the BIG cell height x s_u and
+    // than every BIG frame.
+    let big_cell = clip(Clip::BigStand).cell.1;
+    let tallest_big = [Clip::BigStand, Clip::BigWalk, Clip::BigHit, Clip::BigBrace, Clip::BigFall]
+        .iter()
+        .flat_map(|c| opaque.frames[c.index()].iter().flatten().map(|b| (b.3 - b.1) * UNIT_SCALE))
+        .fold(0.0, f64::max);
+    println!("G19 2.8: the big hunter {} px; the BIG cell height x s_u {:.1} px; the tallest BIG frame as drawn {tallest_big:.1} px", hunter_height(HitSize::Big), big_cell * UNIT_SCALE);
+    assert!(hunter_height(HitSize::Big) > big_cell * UNIT_SCALE && hunter_height(HitSize::Big) > tallest_big);
+}
+
+#[test]
+fn g19_2_8_every_unit_clip_at_s_u_with_its_feet_on_the_ground_halo_and_shade() {
+    let look = Look::given(1000, [None; 2], [None; 2]);
+    let mut seen = Vec::new();
+    let mut check = |m: &Match, look: &Look| {
+        let p = pictures(m, look);
+        for unit in Unit::BOTH {
+            let s = unit_sprite(&p, unit);
+            let d = clip(s.clip);
+            assert!((s.dest.2 - d.cell.0 * UNIT_SCALE).abs() < 1e-9 && (s.dest.3 - d.cell.1 * UNIT_SCALE).abs() < 1e-9, "{:?} at s_u", s.clip);
+            let (x, y) = ground_point(&s);
+            assert!((x - Places::at_rest(m.front()).x(unit)).abs() < 1e-9 && (y - 440.0).abs() < 1e-9, "{:?}: feet on the ground line", s.clip);
+            let stands = m.stands(unit);
+            let (bw, bh) = block_size(unit);
+            let t = if stands { bh * UNIT_SCALE + 6.0 } else { 0.6 * bw * UNIT_SCALE };
+            assert_eq!(unit_halo_t(unit, stands), t);
+            let Some(Draw::Halo { rx, ry, y: hy, .. }) = p.find(What::Halo(Owner::Unit(unit))) else { panic!("halo") };
+            assert!((rx - (0.42 * t + 4.0)).abs() < 1e-9 && (ry - (0.55 * t + 4.0)).abs() < 1e-9 && (hy - (440.0 - 0.45 * t)).abs() < 1e-9);
+            // The ground shade keeps the block width.
+            let w = if stands { 0.55 * bw } else { 0.6 * bh };
+            assert_eq!(unit_shade_w(unit, stands), w);
+            let Some(Draw::Ellipse { rx, .. }) = p.find(What::Shade(Owner::Unit(unit))) else { panic!("shade") };
+            assert!((rx - w).abs() < 1e-9);
+            if !seen.contains(&s.clip) {
+                seen.push(s.clip);
+            }
+        }
+    };
+    // Walking, standing (a crossing), struck, braced, down.
+    let mut m = walking(200, Unit::Big, vec![]);
+    check(&m, &look);
+    m.press();
+    m.step();
+    check(&m, &look);
+    let m = walking(200, Unit::Big, vec![]);
+    check(&m, &Look::given(100, [Some(95), Some(95)], [None; 2]));
+    check(&m, &Look::given(100, [Some(80), Some(80)], [Some(80), Some(80)]));
+    let mut down = Match::by_hand(HandSetUp { seed: 1, clock: 100, front: Unit::Big, hp: [10, 10], hits: vec![Hit { clock: 100, size: HitSize::Big }] });
+    down.step();
+    assert!(!down.stands(Unit::Big));
+    check(&down, &look);
+    println!("G19 2.8: clips drawn at s_u {UNIT_SCALE} with their feet on the ground line: {seen:?}; halo T = block height x s_u + 6 (down 0.6 x block width x s_u); ground shade with the block width");
+    assert!(seen.len() >= 8, "{seen:?}");
+}
+
+#[test]
+fn g19_2_7_only_the_wall_layer_is_lightened_by_its_factor() {
+    let loaded = load_art(&art_dir());
+    for (layer, image) in Layer::ALL.iter().zip(&loaded.layer_images) {
+        let image = image.as_ref().expect("layer loaded");
+        let bytes = std::fs::read(art_dir().join(layer.file())).unwrap();
+        let file = macroquad::texture::Image::from_file_with_format(&bytes, Some(macroquad::prelude::ImageFormat::Png)).unwrap();
+        let mut want = file.bytes.clone();
+        if *layer == Layer::Wall {
+            lighten(&mut want, WALL_LIGHT);
+            let (w, h) = (usize::from(file.width), usize::from(file.height));
+            // The rows of y 205..395 of the screen in the wall picture (top 200, 240 high).
+            let (r0, r1) = ((5.0 / 240.0 * h as f64).round() as usize, (195.0 / 240.0 * h as f64).round() as usize);
+            println!(
+                "G19 2.7: {} {w} x {h}: mean grey of its rows for y 205..395 {:.1} as in the file, {:.1} with the factor {WALL_LIGHT}",
+                layer.file(),
+                mean_grey(&file.bytes, w, r0, r1),
+                mean_grey(&want, w, r0, r1)
+            );
+        }
+        assert!(image.bytes == want, "{}: {}", layer.file(), if *layer == Layer::Wall { "lightened" } else { "as in the file" });
+    }
+    let mut px = vec![10, 100, 200, 77];
+    lighten(&mut px, 2.0);
+    assert_eq!(px, vec![20, 200, 255, 77], "at most 255, alpha stays");
 }
 
 #[test]

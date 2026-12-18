@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use frontline_swap::board::keypad::{cells, key_at, keypad_layer, name_line, on_name_line, Key, KeyIn, Keypad, Physical, CELL, CELL_GAP, FIRST_CELL, NAME_LINE_BOX};
+use frontline_swap::board::keypad::{cells, key_at, keypad_layer, name_line, on_name_line, Key, KeyIn, Keypad, Physical, CELL, CELL_GAP, FIRST_CELL, NAME_LINE_BASELINE, NAME_LINE_BOX};
 use frontline_swap::board::scores::{best3, part_problems, MapStore, Row, KEY, NO_NAME};
 use frontline_swap::board::screen::{labels, page_scenes, page_screen};
 use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Pictures, What};
@@ -428,10 +428,13 @@ fn best3_rows_and_name_line_places() {
     }
     // The name line.
     let nl = name_line("ANNA", &w, layout());
-    assert!(nl.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_line" && l.baseline == 250.0 && l.size == 30.0)));
-    assert!(on_name_line((180.0, 222.0)) && on_name_line((779.0, 261.0)) && !on_name_line((480.0, 263.0)) && !on_name_line((179.0, 240.0)));
+    // The box and base line of G19 2.2 (they were y 222..262 and 250); the tap area is the box.
+    let (bx, by, bw, bh) = NAME_LINE_BOX;
+    assert!(nl.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_line" && l.baseline == NAME_LINE_BASELINE && l.size == 30.0)));
+    assert!(on_name_line((bx, by)) && on_name_line((bx + bw - 1.0, by + bh - 1.0)) && !on_name_line((480.0, by + bh + 1.0)) && !on_name_line((bx - 1.0, by + bh / 2.0)));
+    assert!(!on_name_line((480.0, by - 1.0)), "above the box is not the name line");
     let k = keypad_layer(&ready_keypad("AB"), Some(12_345), &w, layout());
     assert!(k.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_title" && l.baseline == 50.0 && l.size == 44.0)));
     assert!(k.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_next" && l.baseline == 488.0 && l.size == 24.0)));
-    println!("best3: title 290/194, seed 380/194, rows at 224/252/280 with names at 334 and distances right-aligned to 670, the gold band 278..682 at 14%, 45% after 0.5 s, board_mine centred at 480 on base line 310, all inside y 172..314; name line box 180..780 x 222..262, base line 250");
+    println!("best3: title 290/194, seed 380/194, rows at 224/252/280 with names at 334 and distances right-aligned to 670, the gold band 278..682 at 14%, 45% after 0.5 s, board_mine centred at 480 on base line 310, all inside y 172..314; name line box {bx}..{} x {by}..{}, base line {NAME_LINE_BASELINE}", bx + bw, by + bh);
 }

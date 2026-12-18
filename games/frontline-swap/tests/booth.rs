@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use frontline_swap::board::keypad::{name_line, KeyIn, Physical};
 use frontline_swap::board::scores::{best3, format, parse, Got, MapStore, Row, Store, KEY};
-use frontline_swap::board::screen::{games_scenes, labels, page_screen, result_baselines, under_games_button, Talk};
+use frontline_swap::board::screen::{games_scenes, labels, page_screen, result_baselines, under_games_button, Talk, START_BASELINES};
 use frontline_swap::board::view::{art_dir, load_art, Art, Look, Pictures};
 use frontline_swap::board::words::{word_glyph_sheets, word_plan, word_step, Label, Lang, Value, Words};
 use frontline_swap::board::{SCREEN_W, WHITE};
@@ -517,9 +517,10 @@ fn check7_the_button_covers_no_word() {
             Label::left("tag_preview", w.text("tag_preview", &[]), 30.0, 34.0, 54.0, WHITE),
             Label::left("hud_distance", w.text("hud_distance", &values), 30.0, 24.0, 36.0, WHITE),
             c("band_start", 44.0, 222.0),
-            c("start_1", if korean { 38.0 } else { 34.0 }, 120.0),
-            c("start_2", 28.0, 160.0),
-            c("start_line", 26.0, 200.0),
+            // The start band base lines of G19 2.2 (they were 120, 160 and 200).
+            c("start_1", if korean { 38.0 } else { 34.0 }, START_BASELINES[0]),
+            c("start_2", 28.0, START_BASELINES[1]),
+            c("start_line", 26.0, START_BASELINES[2]),
             c("res_title", 30.0, title),
             c("res_distance", 135.0, distance),
             c("res_counts", 20.0, counts_y),

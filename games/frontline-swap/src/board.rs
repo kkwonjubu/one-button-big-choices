@@ -4,7 +4,7 @@
 
 use glyph_sheet::{Layout, Quad};
 
-use crate::control::{Control, Places, FRONT_X, PREVIEW_PRESS};
+use crate::control::{Control, Places, FRONT_X, PREVIEW_END, PREVIEW_PRESS, PREVIEW_START};
 use crate::{HitSize, Match, Phase, Unit, MATCH_STEPS, VIEW_STEPS};
 
 // G9: the imported pictures on this board (src/board/view.rs). Declared here so that the rules
@@ -311,10 +311,17 @@ pub fn finger_width(clock: u32) -> Option<f64> {
     }
 }
 
-/// The two rings of the preview around the button's centre: radius and opacity of each.
+/// The steps of one loop of the preview: 111.
+pub const PREVIEW_LOOP_STEPS: u64 = (PREVIEW_END - PREVIEW_START) as u64;
+
+/// The two rings of the preview around the button's centre: radius and opacity of each, from
+/// the steps of the preview over all loops. The pulse is counted from the start of each loop
+/// (docs/spec/G19_frontline_swap_polish.md 2.1), so every loop shows the same rings at the same
+/// step and a clip of whole loops runs on without a jump of the rings.
 pub fn preview_rings(steps: u64) -> [(f64, f64); 2] {
+    let k = steps % PREVIEW_LOOP_STEPS;
     [0, 30].map(|offset| {
-        let p = ((steps + offset) % 60) as f64 / 60.0;
+        let p = ((k + offset) % 60) as f64 / 60.0;
         (70.0 + 20.0 * p, 1.0 - p)
     })
 }
@@ -521,12 +528,25 @@ pub fn inside(b: (f64, f64, f64, f64)) -> bool {
     b.0 >= 0.0 && b.1 >= 0.0 && b.0 + b.2 <= SCREEN_W && b.1 + b.3 <= SCREEN_H
 }
 
-/// The parts that must lie inside the screen and do not, with their boxes.
+/// Whether a hit block (x, w) is still coming in at the right edge: not yet fully inside
+/// x 0..960. Until then its block and its damage number may be cut at x 960 (G19 2.6).
+pub fn coming_in(x: f64, w: f64) -> bool {
+    x + w > SCREEN_W
+}
+
+/// Whether the hit `i` of a board is still coming in at the right edge.
+pub fn hit_coming_in(board: &Board, i: usize) -> bool {
+    matches!(board.find(Part::Hit(i)), Some(Shape::Rect { x, w, .. }) if coming_in(*x, *w))
+}
+
+/// The parts that must lie inside the screen and do not, with their boxes. The damage number
+/// of a hit counts from the step its block is fully inside x 0..960 (G19 2.6).
 pub fn outside(layout: &Layout, board: &Board) -> Vec<(Part, (f64, f64, f64, f64))> {
     board
         .items
         .iter()
         .filter(|i| i.part.must_be_inside())
+        .filter(|i| !matches!(i.part, Part::Damage(k) if hit_coming_in(board, k)))
         .filter_map(|i| bounds(layout, &i.shape).map(|b| (i.part, b)))
         .filter(|(_, b)| !inside(*b))
         .collect()

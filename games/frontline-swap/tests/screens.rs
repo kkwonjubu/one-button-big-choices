@@ -5,8 +5,13 @@
 
 use std::sync::OnceLock;
 
-use frontline_swap::board::screen::{labels, screen, sign_box, touching_result_lines, word_scenes, Talk, SIGN_YELLOW, YELLOW};
-use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Pictures, What};
+use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX};
+use frontline_swap::board::screen::{
+    check_scenes, is_hud, labels, page_scenes, page_screen, screen, sign_box, sign_gaps, smallest, start_band_gaps,
+    touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, SIGN_TOP, SIGN_YELLOW, START_BAND,
+    START_BASELINES, YELLOW,
+};
+use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Pictures, What};
 use frontline_swap::board::words::{word_glyph_sheets, Label, Lang, Words};
 use frontline_swap::board::{autoplay_frame, Shape};
 use frontline_swap::control::{Control, Press};
@@ -160,8 +165,8 @@ fn check6_the_sign_shows_for_a_blocked_big_hit_and_moves_beside_the_preview_tag(
     assert_eq!(sign.text, "BIG TOOK IT!");
     assert_eq!(sign.colour, SIGN_YELLOW);
     assert_eq!(sign.baseline, 34.0 + 80.0);
-    // In a match the box is centred with its top at y 118.
-    assert_eq!(sign_box(300.0, None), (480.0 - 174.0, 118.0, 348.0, 104.0));
+    // In a match the box is centred with its top at SIGN_TOP (G19 2.3; it was y 118).
+    assert_eq!(sign_box(300.0, None), (480.0 - 174.0, SIGN_TOP, 348.0, 104.0));
     println!("check 6: the sign of the preview's blocked big hit: box x {x:.1}..{:.1}, y 34..138 (the tag ends at {:.1})", x + bw, tx + tw);
 }
 
@@ -285,10 +290,11 @@ fn section4_the_preview_and_the_start_band_are_placed_as_the_spec_says() {
     let ready = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "ready_after_one_match").unwrap();
     for (lang, size) in [(Lang::English, 34.0), (Lang::Korean, 38.0)] {
         let p = screen(&ready.control, &ready.look, &ready.talk, art(), layout(), &Words::of(lang));
+        // The base lines of G19 2.2 (they were 120, 160 and 200).
         let l = label(&p, "start_1").unwrap();
-        assert_eq!((l.baseline, l.size), (120.0, size));
-        assert_eq!(label(&p, "start_2").unwrap().baseline, 160.0);
-        assert_eq!(label(&p, "start_line").unwrap().baseline, 200.0);
+        assert_eq!((l.baseline, l.size), (START_BASELINES[0], size));
+        assert_eq!(label(&p, "start_2").unwrap().baseline, START_BASELINES[1]);
+        assert_eq!(label(&p, "start_line").unwrap().baseline, START_BASELINES[2]);
         let pen = l.pen_x(layout());
         println!("section 4.2: {lang:?} start_1 at {size} px: {:.1} px wide, from x {pen:.1}", l.width(layout()));
     }
@@ -316,4 +322,173 @@ fn section5_words_of_a_match_name_tags_and_distance_in_each_set() {
         assert_eq!((swap.x, swap.baseline, swap.size), (798.0, 492.0, if lang == Lang::Korean { 38.0 } else { 30.0 }));
         println!("section 5: {lang:?}: {:?} / {:?} / tags {:?}", d.text, wasted.text, Unit::BOTH.map(|u| w.unit(u)));
     }
+}
+
+// ---- G19 (docs/spec/G19_frontline_swap_polish.md) 2.2 to 2.5 and the units of 2.8 ----
+
+fn opaque() -> &'static Opaque {
+    static OPAQUE: OnceLock<Opaque> = OnceLock::new();
+    OPAQUE.get_or_init(|| Opaque::of(&load_art(&art_dir())).expect("all clips loaded"))
+}
+
+fn report(what: &str, lang: Lang, gaps: &[Gap]) {
+    assert!(!gaps.is_empty(), "{what} {lang:?}: nothing measured");
+    if gaps.iter().any(|g| !g.ok()) {
+        for g in gaps {
+            println!("{what} {lang:?}: {}", g.line());
+        }
+    }
+    for g in gaps {
+        assert!(g.ok(), "{what} {lang:?}: {}", g.line());
+    }
+    println!("{what} {lang:?}: {} gaps, the smallest {}", gaps.len(), smallest(gaps).unwrap().line());
+}
+
+#[test]
+fn g19_2_2_the_name_line_clears_every_column_and_number_and_the_band_lines() {
+    let scenes = page_scenes(DEFAULT_SEED);
+    let band = scenes.iter().find(|s| s.name == "start_band_name_line").unwrap();
+    assert_eq!(band.page.name(), Some("WWWWWWWW"));
+    let m = band.page.control().real();
+    assert_eq!((m.phase(), m.hp(Unit::Big), m.hp(Unit::Small)), (Phase::Ready, Unit::Big.full_hp(), Unit::Small.full_hp()), "Ready after a match, both at full health");
+    for lang in Lang::BOTH {
+        let (p, _) = page_screen(&band.page, &band.look, &band.talk, art(), layout(), &Words::of(lang));
+        for key in ["start_1", "start_2", "start_line", "name_line"] {
+            let l = label(&p, key).unwrap();
+            println!("G19 2.2 {lang:?}: {key} {} px, base line {}, glyph box {:?}", l.size, l.baseline, l.glyph_box(layout()).unwrap());
+        }
+        let gaps = start_band_gaps(&p, layout());
+        report("G19 2.2", lang, &gaps);
+        for want in ["column BIG", "number above the column BIG", "column SMALL", "number above the column SMALL"] {
+            assert!(gaps.iter().any(|g| g.a == "name line box" && g.b == want && g.least == 6.0), "{want}");
+        }
+        let near: Vec<String> = gaps.iter().filter(|g| g.a == "name line box" && g.least == 6.0).map(|g| format!("{} {:.1}", g.b, g.gap)).collect();
+        println!("G19 2.2 {lang:?}: name line box {NAME_LINE_BOX:?} to the columns and numbers: {near:?}");
+        // The band words of G10a keep their sizes; the name line keeps 30 px.
+        for (key, size) in [("start_1", if lang == Lang::Korean { 38.0 } else { 34.0 }), ("start_2", 28.0), ("start_line", 26.0), ("name_line", 30.0)] {
+            assert_eq!(label(&p, key).unwrap().size, size, "{key}");
+        }
+    }
+    // The tap area of the name line is its box, wherever the box goes.
+    let (x, y, w, h) = NAME_LINE_BOX;
+    assert!(on_name_line((x + w / 2.0, y + h / 2.0)) && !on_name_line((x + w / 2.0, y + h + 0.5)) && !on_name_line((x + w / 2.0, y - 0.5)));
+    assert_eq!(START_BAND.0 + START_BAND.1 >= y + h, true, "the band holds the name line");
+}
+
+#[test]
+fn g19_2_3_the_sign_ends_8_px_above_will_fall_with_big_in_front() {
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let s = check_scenes(&w, layout()).into_iter().find(|s| s.name == "sign_and_will_fall").unwrap();
+        assert_eq!(s.control.real().front(), Unit::Big);
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        assert!(label(&p, "will_fall").is_some() && label(&p, "sign_took").is_some());
+        let gaps = sign_gaps(&p, layout());
+        report("G19 2.3", lang, &gaps);
+        // The sign keeps its size and look.
+        let l = label(&p, "sign_took").unwrap();
+        assert_eq!((l.size, l.colour), (84.0, SIGN_YELLOW));
+        let Some(Draw::Shape(Shape::Rect { y, h, .. })) = p.find(What::WordBox("sign_took")) else { panic!() };
+        assert_eq!((*y, *h), (SIGN_TOP, 104.0));
+    }
+    // Its place in the preview does not change: top at y 34.
+    assert_eq!(sign_box(300.0, Some((18.0, 18.0, 300.0, 48.0))).1, 34.0);
+}
+
+#[test]
+fn g19_2_4_pop_wasted_covers_nothing_with_the_longest_pop_up_words() {
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let s = check_scenes(&w, layout()).into_iter().find(|s| s.name == "pop_wasted_and_longest_words").unwrap();
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        let k = keys(&p);
+        for key in ["pop_wasted", "pop_both", "pop_fell", "pop_back", "will_fall", "unit_down", "sign_took", "hud_distance", "hud_wasted"] {
+            assert!(k.contains(&key), "{lang:?}: {key} shows");
+        }
+        let gaps = wasted_gaps(&p, layout());
+        report("G19 2.4", lang, &gaps);
+        let l = label(&p, "pop_wasted").unwrap();
+        assert!(l.size >= 28.0 && l.colour[..3] == [255, 153, 51], "size and colour");
+        println!("G19 2.4 {lang:?}: pop_wasted {:?} at {} px, from x {:.1} on base line {}", l.text, l.size, l.x, l.baseline);
+    }
+    // In every scene of G10a check 9 where it shows, too.
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        for s in word_scenes(DEFAULT_SEED) {
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            if p.items.iter().any(|i| i.what == What::WordBox("result_layer")) {
+                continue;
+            }
+            for g in wasted_gaps(&p, layout()) {
+                assert!(g.ok(), "{lang:?} {}: {}", s.name, g.line());
+            }
+        }
+    }
+}
+
+#[test]
+fn g19_2_5_the_result_screen_has_no_match_hud() {
+    let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
+    let scenes: Vec<_> = word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())).collect();
+    assert_eq!(scenes.len(), 4);
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        for s in &scenes {
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            assert!(!p.items.iter().any(|i| is_hud(i.what)), "{lang:?} {}: no HUD", s.name);
+            // The lines of the result screen stay as they are.
+            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"] {
+                assert!(label(&p, key).is_some(), "{key}");
+            }
+        }
+    }
+    // In Walking the HUD is there.
+    let w = Words::of(Lang::English);
+    let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "walking_clock_60").unwrap();
+    let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+    assert_eq!(p.items.iter().filter(|i| is_hud(i.what)).count(), 5, "distance, track, bar, time, wasted count");
+}
+
+#[test]
+fn g19_2_8_no_unit_picture_covers_a_number_or_a_word() {
+    let w = Words::of(Lang::active());
+    let mut measured = 0;
+    let mut least: Option<Gap> = None;
+    let mut keep = |gaps: Vec<Gap>, what: &str| {
+        for g in gaps {
+            assert!(g.ok(), "{what}: {}", g.line());
+            measured += 1;
+            if least.as_ref().is_none_or(|l| g.gap < l.gap) {
+                least = Some(g);
+            }
+        }
+    };
+    for s in word_scenes(DEFAULT_SEED).into_iter().chain(check_scenes(&w, layout())) {
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        keep(unit_cover_gaps(&p, art(), opaque(), layout()), &s.name);
+    }
+    for s in page_scenes(DEFAULT_SEED) {
+        let (p, _) = page_screen(&s.page, &s.look, &s.talk, art(), layout(), &w);
+        keep(unit_cover_gaps(&p, art(), opaque(), layout()), &s.name);
+    }
+    // Every step of a match of each autoplayer on the default seed, and the preview.
+    for player in frontline_swap::autoplay::ALL {
+        let mut c = Control::new(DEFAULT_SEED);
+        let (mut look, mut talk) = (Look::new(), Talk::new());
+        for _ in 0..120 {
+            c.frame(1.0 / 60.0, &[]);
+            look.frame(1.0 / 60.0, &c);
+            talk.frame(&look, &c);
+            keep(unit_cover_gaps(&screen(&c, &look, &talk, art(), layout(), &w), art(), opaque(), layout()), "preview");
+        }
+        while c.real().phase() != Phase::Over {
+            autoplay_frame(&mut c, player);
+            look.frame(1.0 / 60.0, &c);
+            talk.frame(&look, &c);
+            let p = screen(&c, &look, &talk, art(), layout(), &w);
+            keep(unit_cover_gaps(&p, art(), opaque(), layout()), &format!("{} clock {}", player.name(), c.real().clock()));
+        }
+    }
+    let least = least.expect("measured");
+    println!("G19 2.8 ({:?} words): {measured} gaps between a unit and a number or word, the smallest {}", w.lang, least.line());
 }
