@@ -6,6 +6,10 @@
 //! `SKIPPED` with the reason. A value found by group A (private data) is never printed: only its
 //! place, its line and its kind.
 //!
+//! The checks make their texts from what they read, and such a text can hold a value of group A
+//! (a listed word in a file name or in a cell of a table, for example). So the program writes
+//! every line through [`mask`], which puts a mark of its kind in place of each such value.
+//!
 //! The patterns of group A are put together from pieces, so that this source does not hold them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -485,6 +489,21 @@ pub fn home_paths(bytes: &[u8], wasm: bool) -> Vec<usize> {
     out
 }
 
+/// Check 1 in a line of text, with the end of each home path: it runs from its beginning to the
+/// next white space or the next of the characters that stand around a path in a line.
+fn home_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let beginnings = home_beginnings();
+    home_paths(bytes, false)
+        .into_iter()
+        .map(|at| {
+            let skip = beginnings.iter().find(|(start, _)| bytes[at..].starts_with(start)).map_or(1, |(start, _)| start.len());
+            let from = at + skip;
+            let end = bytes[from..].iter().position(|b| b.is_ascii_whitespace() || b"\"'`<>()[]{}:;,|".contains(b)).map_or(bytes.len(), |p| from + p);
+            (at, end)
+        })
+        .collect()
+}
+
 struct TokenRule {
     start: String,
     least: usize,
@@ -532,6 +551,13 @@ fn token_rules() -> Vec<TokenRule> {
 
 /// Check 2 in one file: the places of private key headers and access tokens.
 pub fn keys_and_tokens(bytes: &[u8]) -> Vec<usize> {
+    let mut out: Vec<usize> = key_spans(bytes).into_iter().map(|(at, _)| at).collect();
+    out.sort();
+    out
+}
+
+/// Check 2 in one file, with the end of each private key header and access token.
+fn key_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let begin = ["-----", "BEG", "IN "].concat().into_bytes();
     let end = ["PRIV", "ATE KEY", "-----"].concat().into_bytes();
@@ -539,7 +565,7 @@ pub fn keys_and_tokens(bytes: &[u8]) -> Vec<usize> {
         let rest = &bytes[at + begin.len()..bytes.len().min(at + begin.len() + 40)];
         if let Some(p) = find_all(rest, &end).first() {
             if rest[..*p].iter().all(|b| b.is_ascii_uppercase() || *b == b' ') {
-                out.push(at);
+                out.push((at, at + begin.len() + p + end.len()));
             }
         }
     }
@@ -550,11 +576,10 @@ pub fn keys_and_tokens(bytes: &[u8]) -> Vec<usize> {
             }
             let tail = bytes[at + rule.start.len()..].iter().take_while(|b| (rule.class)(**b)).count();
             if tail >= rule.least {
-                out.push(at);
+                out.push((at, at + rule.start.len() + tail));
             }
         }
     }
-    out.sort();
     out
 }
 
@@ -573,6 +598,12 @@ fn local_char(b: u8) -> bool {
 /// pictures, clips, sounds and fonts: at least 3 characters before the `@`, a first domain part of
 /// at least 3 and an ending of at least 2 small letters.
 pub fn mail_addresses(bytes: &[u8], strict: bool) -> Vec<usize> {
+    mail_spans(bytes, strict).into_iter().map(|(_, at, _)| at).collect()
+}
+
+/// Check 3 in one file, with each whole address: the first letter of its local part, its `@` and
+/// the end of its domain.
+fn mail_spans(bytes: &[u8], strict: bool) -> Vec<(usize, usize, usize)> {
     let mut out = Vec::new();
     for (at, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'@') {
         let local = bytes[..at].iter().rev().take_while(|b| local_char(**b)).count();
@@ -589,7 +620,7 @@ pub fn mail_addresses(bytes: &[u8], strict: bool) -> Vec<usize> {
         let ending = labels[labels.len() - 1];
         let ending_ok = ending.len() >= 2 && if strict { ending.bytes().all(|b| b.is_ascii_lowercase()) } else { ending.bytes().all(|b| b.is_ascii_alphabetic()) };
         if first >= if strict { 3 } else { 1 } && ending_ok {
-            out.push(at);
+            out.push((at - local, at, at + 1 + domain.len()));
         }
     }
     out
@@ -609,6 +640,14 @@ pub fn read_word_list(path: &Path) -> Result<Vec<Vec<u8>>, String> {
 /// counts only when no letter stands right before or after it. In `LICENSE` the holder line is
 /// left out.
 pub fn private_words(bytes: &[u8], words: &[Vec<u8>], media: bool, license: bool) -> Vec<usize> {
+    let mut out: Vec<usize> = word_spans(bytes, words, media, license).into_iter().map(|(at, _)| at).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Check 4 in one file, with the end of each listed word.
+fn word_spans(bytes: &[u8], words: &[Vec<u8>], media: bool, license: bool) -> Vec<(usize, usize)> {
     let lower = bytes.to_ascii_lowercase();
     let holder = if license { holder_line(bytes) } else { None };
     let mut out = Vec::new();
@@ -624,11 +663,9 @@ pub fn private_words(bytes: &[u8], words: &[Vec<u8>], media: bool, license: bool
             if holder.is_some_and(|(a, b)| at >= a && at < b) {
                 continue;
             }
-            out.push(at);
+            out.push((at, at + word.len()));
         }
     }
-    out.sort();
-    out.dedup();
     out
 }
 
@@ -1653,6 +1690,59 @@ fn check16(repo: &Repo) -> Line {
         problems,
         format!("8 headings, {line_count} lines, {to_run} words to the end of Run it, {all} in all, {} paths, {} SHA-256 values", paths.len(), hashed.len()),
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// The marks in what the command writes
+
+/// The mark of a listed word of the private word list.
+pub const MARK_WORD: &str = "[private word]";
+/// The mark of a home path.
+pub const MARK_HOME: &str = "[home path]";
+/// The mark of a mail address.
+pub const MARK_MAIL: &str = "[mail address]";
+/// The mark of a private key header or an access token.
+pub const MARK_KEY: &str = "[key or token]";
+
+/// A line as the command writes it: each value of group A in it, found as checks 1 to 4 find
+/// them in a text file, gives way to the mark of its kind. These are each listed word of `words`
+/// (the private word list as `read_word_list` gives it; letter case ignored), each home path (to
+/// the next white space or the next character that stands around a path, such as a quote, a
+/// bracket, `:` or `,`), each mail address and each private key header or access token. A mark
+/// holds nothing of the value, not even its length. Values that overlap give one mark, the one of
+/// the value that starts first. A line without such a value comes back as it is.
+///
+/// The checks make their texts without it; the program puts every line it writes through it, so
+/// it covers every check, later ones too.
+pub fn mask(line: &str, words: &[Vec<u8>]) -> String {
+    let bytes = line.as_bytes();
+    let mut found: Vec<(usize, usize, &str)> = Vec::new();
+    found.extend(word_spans(bytes, words, false, false).into_iter().map(|(start, end)| (start, end, MARK_WORD)));
+    found.extend(home_spans(bytes).into_iter().map(|(start, end)| (start, end, MARK_HOME)));
+    found.extend(mail_spans(bytes, false).into_iter().map(|(start, _, end)| (start, end, MARK_MAIL)));
+    found.extend(key_spans(bytes).into_iter().map(|(start, end)| (start, end, MARK_KEY)));
+    if found.is_empty() {
+        return line.to_string();
+    }
+    // The first start first; of two with the same start, the longer first.
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut pos = 0;
+    let mut i = 0;
+    while i < found.len() {
+        let (start, mut end, mark) = found[i];
+        i += 1;
+        while i < found.len() && found[i].0 < end {
+            end = end.max(found[i].1);
+            i += 1;
+        }
+        out.extend_from_slice(&bytes[pos..start]);
+        out.extend_from_slice(mark.as_bytes());
+        pos = end;
+    }
+    out.extend_from_slice(&bytes[pos..]);
+    // Every value starts and ends at a whole character, so the line stays whole UTF-8.
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 // ---------------------------------------------------------------------------------------------
