@@ -26,6 +26,7 @@ To play, press Space, click or tap.
 - The Korean set: `cargo run --release --locked -p booth-serve -- 127.0.0.1:8080 web`.
 - A day at a booth: `BOOTH.md`.
 - Each game in a native window, for development: `cargo run --release --locked -p gold_keeper --bin gold_keeper` and `cargo run --release --locked -p frontline_swap --bin frontline_swap` (add `--features korean` for Korean words).
+- The frames of the preview clip and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`); 108 and 111 frames, 2 to 3 s a run here once built.
 
 ## Check it
 

@@ -18,6 +18,11 @@ path = "src/main.rs"
 name = "gold_keeper_pics"
 path = "src/bin/gold_keeper_pics.rs"
 
+# The capture command of G18a: the frames of the preview clip and the cover picture.
+[[bin]]
+name = "gold_keeper_capture"
+path = "src/bin/gold_keeper_capture.rs"
+
 [features]
 # The Korean word set (G5 section 1). English is the default.
 korean = []

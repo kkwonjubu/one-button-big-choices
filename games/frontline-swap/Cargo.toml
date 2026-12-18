@@ -18,6 +18,11 @@ path = "src/main.rs"
 name = "frontline_swap_pics"
 path = "src/bin/frontline_swap_pics.rs"
 
+# The capture command of G18a: the frames of the preview clip and the cover picture.
+[[bin]]
+name = "frontline_swap_capture"
+path = "src/bin/frontline_swap_capture.rs"
+
 [features]
 # The Korean word set (G10a section 1). English is the default.
 korean = []
