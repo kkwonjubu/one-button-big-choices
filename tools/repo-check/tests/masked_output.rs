@@ -673,23 +673,35 @@ fn check16_masks_a_value_in_the_start_of_a_sha256_value() {
 
 #[test]
 fn an_error_line_with_a_listed_word_and_a_home_path_is_masked() {
-    // git names the index file with its whole path when GIT_DIR is a whole path; the folder of
-    // the repository holds the listed word and, after it, a home path.
+    // The folder of the repository holds the listed word and, after it, a home path, and a broken
+    // index makes git fail. The words of git's message differ between git versions, so this test
+    // does not look for them: it asks git, run as the program runs it, what it says, and checks
+    // the marks against that, whatever git says.
     let fx = Fx::in_folder(&format!("{} x/{}/alex/repo", word(), ["ho", "me"].concat()));
     fx.start();
     std::fs::write(fx.dir.join(".git/index"), "DIRC").unwrap();
-    let out = fx.run_with(&[("GIT_DIR", fx.dir.join(".git"))]);
+    let git_dir = fx.dir.join(".git");
+    let out = fx.run_with(&[("GIT_DIR", git_dir.clone())]);
     assert_eq!(out.code, Some(2), "{}", out.show());
-    assert_eq!(out.stdout, "");
-    assert!(out.stderr.starts_with("repo-check: git ls-files"), "{}", out.show());
-    assert_eq!(out.stderr.lines().count(), 1, "{}", out.show());
-    let all = out.stderr.to_ascii_lowercase();
+    assert_eq!(out.stdout, "", "{}", out.show());
+    let all = format!("{}{}", out.stdout, out.stderr).to_ascii_lowercase();
     assert!(!all.contains(&word()) && !all.contains("alex"), "a value came out\n{}", out.show());
-    assert!(out.stderr.contains(&format!("x{MARK_HOME}")), "{}", out.show());
-    // When the temporary folder itself starts under a home folder, the whole path is one home
-    // path, and the word is inside its mark.
-    if home_paths(fx.root.to_string_lossy().as_bytes(), false).is_empty() {
-        assert!(out.stderr.contains(&format!("{MARK_WORD} x{MARK_HOME}")), "{}", out.show());
+
+    // What git itself says about the broken index, with GIT_DIR a whole path as above.
+    let git = Command::new("git").arg("-C").arg(&fx.dir).args(["ls-files", "-s", "-z"]).env("GIT_DIR", &git_dir).output().unwrap();
+    let said = String::from_utf8_lossy(&git.stderr).to_ascii_lowercase();
+    println!("git says: {}\nthe program wrote: {}", said.trim(), out.stderr.trim());
+    // Each value that git names comes out as its mark. When the temporary folder itself starts
+    // under a home folder, the whole path is one home path, and the word is inside its mark.
+    let root_is_home = !home_paths(fx.root.to_string_lossy().as_bytes(), false).is_empty();
+    if said.contains("alex") {
+        assert!(out.stderr.contains(&format!("x{MARK_HOME}")), "git names the home path\n{}", out.show());
+    }
+    if said.contains(&word()) && !root_is_home {
+        assert!(out.stderr.contains(MARK_WORD), "git names the listed word\n{}", out.show());
+    }
+    if said.contains(&format!("{} x/", word())) && !root_is_home {
+        assert!(out.stderr.contains(&format!("{MARK_WORD} x{MARK_HOME}")), "git names the folder\n{}", out.show());
     }
 }
 

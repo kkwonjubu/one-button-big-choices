@@ -9,6 +9,11 @@
 //! byte with the file in the repository and timed from the start of connecting to the last byte.
 //! Every 60 s the soak notes the resident memory of both programs. It ends with one summary line
 //! for each client and each program, and fails if any row of the table of section 8 is missed.
+//!
+//! A memory reading that cannot be used (`ps` cannot start or ends with an error, or what it gives
+//! is not a number) is never taken as 0: the soak goes on to its end and then fails, and the line
+//! of that program gives the reason. `tests/soak_memory.rs` takes in this file as a module and
+//! tests that part in the normal test run, without the ten-minute soak.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -98,10 +103,45 @@ fn start_program(exe: &str, name: &'static str, folder: &Path) -> Program {
     Program { name, child, addr, lines: rx }
 }
 
-/// Resident memory of a process in KB, read with `ps`.
-fn resident_kb(pid: u32) -> u64 {
-    let out = Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().expect("ps");
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+/// Resident memory of a process in KB, read with `ps`; the reason when the reading cannot be used.
+pub(crate) fn resident_kb(pid: u32) -> Result<u64, String> {
+    match Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output() {
+        Ok(out) => memory_reading(out.status.success(), &out.stdout),
+        Err(e) => Err(format!("ps could not be started: {e}")),
+    }
+}
+
+/// What `ps` gave for one process, as a whole number of KB. When `ps` ended with an error, or what
+/// it gave is not a whole number, the reading cannot be used: the reason, never 0.
+pub(crate) fn memory_reading(ps_ok: bool, stdout: &[u8]) -> Result<u64, String> {
+    let text = String::from_utf8_lossy(stdout);
+    let text = text.trim();
+    if !ps_ok {
+        return Err(format!("ps ended with an error (it gave {text:?})"));
+    }
+    text.parse().map_err(|_| format!("ps gave {text:?}, not a number"))
+}
+
+/// The memory at minute 5 and at the end, from the readings of one program, one for each minute
+/// from minute 1 to the end. The first reading that cannot be used fails the soak with its reason.
+pub(crate) fn memory_at_5_and_end(readings: &[Result<u64, String>]) -> Result<(u64, u64), String> {
+    for (i, reading) in readings.iter().enumerate() {
+        if let Err(reason) = reading {
+            return Err(format!("the memory reading of minute {} cannot be used: {reason}", i + 1));
+        }
+    }
+    match (readings.get(4), readings.last()) {
+        (Some(Ok(at_5)), Some(Ok(end))) => Ok((*at_5, *end)),
+        _ => Err(format!("{} memory readings, fewer than 5", readings.len())),
+    }
+}
+
+/// One reading as the minute lines show it.
+fn shown(reading: &Result<u64, String>) -> String {
+    match reading {
+        Ok(kb) => mb(*kb),
+        Err(reason) => format!("not read ({reason})"),
+    }
 }
 
 #[derive(Default)]
@@ -225,7 +265,7 @@ fn main() {
 
     // Memory every 60 s; minute 10 is taken once all clients are done.
     let pids: Vec<u32> = programs.iter().map(|p| p.child.id()).collect();
-    let mut memory: Vec<Vec<u64>> = vec![Vec::new(); programs.len()];
+    let mut memory: Vec<Vec<Result<u64, String>>> = vec![Vec::new(); programs.len()];
     let minutes = (LENGTH.as_secs() / MEMORY_EVERY.as_secs()) as u32;
     for minute in 1..minutes {
         if let Some(wait) = (start + MEMORY_EVERY * minute).checked_duration_since(Instant::now()) {
@@ -234,7 +274,7 @@ fn main() {
         for (i, pid) in pids.iter().enumerate() {
             memory[i].push(resident_kb(*pid));
         }
-        println!("soak: minute {minute}: memory {}", memory.iter().map(|m| mb(*m.last().unwrap())).collect::<Vec<_>>().join(", "));
+        println!("soak: minute {minute}: memory {}", memory.iter().map(|m| shown(m.last().unwrap())).collect::<Vec<_>>().join(", "));
     }
     let results: Vec<_> = clients.into_iter().map(|(name, set, h)| (name, set, h.join().unwrap())).collect();
     if let Some(wait) = (start + LENGTH).checked_duration_since(Instant::now()) {
@@ -243,7 +283,7 @@ fn main() {
     for (i, pid) in pids.iter().enumerate() {
         memory[i].push(resident_kb(*pid));
     }
-    println!("soak: minute {minutes} (end): memory {}", memory.iter().map(|m| mb(*m.last().unwrap())).collect::<Vec<_>>().join(", "));
+    println!("soak: minute {minutes} (end): memory {}", memory.iter().map(|m| shown(m.last().unwrap())).collect::<Vec<_>>().join(", "));
 
     // The lines of both windows, then end both programs by their own process id.
     thread::sleep(Duration::from_secs(1));
@@ -284,19 +324,26 @@ fn main() {
     let mut ok_lines = 0;
     for (i, program) in programs.iter().enumerate() {
         let (ok, other, first_other) = &window_lines[i];
-        let at_5 = memory[i][4];
-        let end = *memory[i].last().unwrap();
-        let growth = end.saturating_sub(at_5);
+        let first = first_other.as_ref().map(|l| format!(" (first: {l})")).unwrap_or_default();
         ok_lines += ok;
-        println!(
-            "soak program {}: 200 lines {ok}, other lines {other}{}, memory at minute 5 {} ({at_5} KB), at the end {} ({end} KB), growth {} KB",
-            program.name,
-            first_other.as_ref().map(|l| format!(" (first: {l})")).unwrap_or_default(),
-            mb(at_5),
-            mb(end),
-            end as i64 - at_5 as i64
-        );
-        pass &= *other == 0 && end <= MEMORY_END_KB && growth <= MEMORY_GROWTH_KB;
+        pass &= *other == 0;
+        match memory_at_5_and_end(&memory[i]) {
+            Ok((at_5, end)) => {
+                let growth = end.saturating_sub(at_5);
+                println!(
+                    "soak program {}: 200 lines {ok}, other lines {other}{first}, memory at minute 5 {} ({at_5} KB), at the end {} ({end} KB), growth {} KB",
+                    program.name,
+                    mb(at_5),
+                    mb(end),
+                    end as i64 - at_5 as i64
+                );
+                pass &= end <= MEMORY_END_KB && growth <= MEMORY_GROWTH_KB;
+            }
+            Err(reason) => {
+                println!("soak program {}: 200 lines {ok}, other lines {other}{first}, memory FAIL: {reason}", program.name);
+                pass = false;
+            }
+        }
     }
     pass &= requests == expected && ok_lines == requests;
     println!(
