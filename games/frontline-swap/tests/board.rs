@@ -261,8 +261,8 @@ fn section5_the_preview_layer_finger_and_rings() {
     assert_eq!(order.last(), Some(&Part::FingerRing), "the finger mark over everything");
     assert_eq!((finger_width(30), finger_width(64), finger_width(65)), (Some(28.0), Some(28.0), Some(20.0)));
     assert_eq!((finger_width(80), finger_width(81), finger_width(101), finger_width(102)), (Some(20.0), Some(26.0), Some(26.0), None));
-    assert_eq!(preview_rings(0), [(70.0, 1.0), (80.0, 0.5)]);
-    assert_eq!(preview_rings(30), [(80.0, 0.5), (70.0, 1.0)]);
+    assert_eq!(preview_rings(0), [(100.0, 1.0), (110.0, 0.5)]);
+    assert_eq!(preview_rings(30), [(110.0, 0.5), (100.0, 1.0)]);
     // After the start press the board shows the real match.
     let mut c = Control::new(DEFAULT_SEED);
     c.frame(0.0, &[Press::Space]);
@@ -347,12 +347,13 @@ fn g19_2_1_the_rings_at_step_k_of_the_first_and_of_the_fifth_loop_are_the_same()
         assert_eq!(ra, rb, "the rings at clock {ca}");
         assert_eq!(ba, bb, "the whole board at clock {ca}");
     }
-    // The size, colour, thickness and the half second between the two rings stay.
+    // The colour, thickness and the half second between the two rings stay; the size is that of
+    // G34 2.1 (radius 100 to 120, in place of 70 to 90).
     let [(r0, a0), (r1, a1)] = preview_rings(0);
-    assert_eq!((r0, a0, r1, a1), (70.0, 1.0, 80.0, 0.5));
+    assert_eq!((r0, a0, r1, a1), (100.0, 1.0, 110.0, 0.5));
     for k in 0..PREVIEW_LOOP_STEPS {
         for (r, a) in preview_rings(k) {
-            assert!((70.0..90.0).contains(&r) && a > 0.0 && a <= 1.0);
+            assert!((100.0..120.0).contains(&r) && a > 0.0 && a <= 1.0);
         }
     }
     let Shape::Ring { thickness, colour, .. } = &first[0].2[0] else { panic!() };

@@ -443,6 +443,9 @@ pub const LAYERS: [Layer; 9] = [
 pub struct Frame {
     pub view: ViewState,
     pub show_time: bool,
+    /// The shapes of the G4 panels are drawn (the kept-gold hexagon, the BANK button and the
+    /// map); not on the result screen (G34 2.3).
+    pub panels: bool,
     pub panel_texts: Vec<TextItem>,
     pub coins: Vec<Coin>,
     pub dark: f64,
@@ -674,6 +677,7 @@ pub fn preview_frame(p: &Preview, stage: &Stage, words: &Words, fm: &FontMetrics
     Frame {
         view,
         show_time: false,
+        panels: true,
         panel_texts,
         coins,
         dark: 0.25,
@@ -699,6 +703,7 @@ pub fn start_box_frame(real: &Match, stage: &Stage, words: &Words, fm: &FontMetr
     Frame {
         view,
         show_time: true,
+        panels: true,
         panel_texts,
         coins,
         dark: 0.0,
@@ -715,13 +720,68 @@ pub fn start_box_frame(real: &Match, stage: &Stage, words: &Words, fm: &FontMetr
     }
 }
 
-/// The result screen (section 6).
+/// One shape of the G4 panels, in the order the renderer draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelShape {
+    /// The kept-gold hexagon.
+    Hexagon,
+    /// The time-left bar.
+    TimeBar,
+    /// The BANK button, its fill and edge.
+    BankButton,
+    /// The filling bar under the BANK button.
+    BankBar,
+    /// The box of the map.
+    MapBox,
+    /// The circle of the map, its fill and edge.
+    MapCircle,
+    /// The dots of the path on the map.
+    MapPath,
+    /// The camp on the map.
+    MapCamp,
+    /// The base on the map.
+    MapBase,
+    /// The dot of the scout on the map.
+    MapScout,
+    /// The red dot of the hunter on the map and its pulse.
+    MapHunter,
+}
+
+/// The shapes of the G4 panels that a frame draws, in the order the renderer draws them: none
+/// on the result screen (G34 2.3).
+pub fn panel_shapes(f: &Frame) -> Vec<PanelShape> {
+    if !f.panels {
+        return Vec::new();
+    }
+    let v = &f.view;
+    let mut out = vec![PanelShape::Hexagon];
+    if f.show_time && v.time_text.is_some() {
+        out.push(PanelShape::TimeBar);
+    }
+    out.push(PanelShape::BankButton);
+    if v.bank_bar > 0.0 {
+        out.push(PanelShape::BankBar);
+    }
+    out.extend([PanelShape::MapBox, PanelShape::MapCircle, PanelShape::MapPath, PanelShape::MapCamp, PanelShape::MapBase, PanelShape::MapScout]);
+    if v.map_hunter.is_some() {
+        out.push(PanelShape::MapHunter);
+    }
+    out
+}
+
+/// The keys of the words and numbers of the G4 panels (G34 2.3).
+pub const PANEL_KEYS: [&str; 6] = ["hud_kept", "score", "time", "btn_bank", "btn_hint", "map_label"];
+
+/// The result screen (section 6). G34 2.3: the panels are not drawn, neither their shapes nor
+/// their words and numbers; the kept gold stands once, in the result box.
 pub fn result_frame(real: &Match, best_before: Option<u32>, stage: &Stage, words: &Words, fm: &FontMetrics) -> Frame {
     let view = view_state(real, stage);
-    let (panel_texts, coins) = panel_texts(&view, false, stage, words, fm);
+    let (mut panel_texts, coins) = panel_texts(&view, false, stage, words, fm);
+    panel_texts.retain(|t| !PANEL_KEYS.contains(&t.key));
     Frame {
         view,
         show_time: false,
+        panels: false,
         panel_texts,
         coins,
         dark: 0.0,
@@ -783,6 +843,7 @@ pub fn match_frame(game: &Game, stage: &Stage, words: &Words, fm: &FontMetrics) 
     Frame {
         view,
         show_time: true,
+        panels: true,
         panel_texts,
         coins,
         dark: 0.0,

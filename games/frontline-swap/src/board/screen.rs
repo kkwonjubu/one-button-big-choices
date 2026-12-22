@@ -9,10 +9,13 @@ use super::keypad::{keypad_layer, name_line, KeyIn, Physical, NAME_LINE_EDGE};
 use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
 use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, RING_TICKS, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
-use super::{at, block_size, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE};
+use super::{
+    at, block_size, column_box, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W,
+    WHITE,
+};
 use crate::control::booth::{games_button, BUTTON};
-use crate::control::{Control, KeypadFrom, Page, PageInput, Press};
-use crate::{fix_line, Event, FixLine, Match, Phase, Unit};
+use crate::control::{Control, KeypadFrom, Page, PageInput, Places, Press};
+use crate::{fix_line, Event, FixLine, Match, Phase, Unit, DOWN_STEPS};
 
 pub const YELLOW: Rgba = [255, 217, 51, 255];
 pub const SIGN_YELLOW: Rgba = [255, 217, 0, 255];
@@ -354,19 +357,38 @@ fn screen_of(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, 
 /// columns, the name tags, `will_fall`, `unit_down`, the pop-up words, `pop_wasted`, the sign, the
 /// damage numbers of the hits with their plates, and the box, arrows, rings and words of the
 /// button. G24 2.2: also the ring of a blocked big hit, for the ticks of its 36 that fall on the
-/// result screen. The result screen does not draw them; the background, the units, the hunters,
-/// the columns and the hit blocks stay under its layer.
+/// result screen. G34 2.2, in place of "still drawn under the layer" of G22 2.2 for them: also
+/// the two HP columns (back, fill, marks and edge). The result screen does not draw them; the
+/// background, the units, the hunters and the hit blocks stay under its layer.
 pub fn hidden_on_result(what: What) -> bool {
-    matches!(
-        what,
-        What::G8(Part::Hp(_) | Part::Damage(_) | Part::Button | Part::ButtonEdge | Part::Arrow | Part::Ring)
-            | What::TagPlate(_)
-            | What::Tag(_)
-            | What::DamagePlate(_)
-            | What::BlockRing(_)
-            | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
-            | What::WordBox("sign_took")
-    )
+    is_column(what)
+        || matches!(
+            what,
+            What::G8(Part::Hp(_) | Part::Damage(_) | Part::Button | Part::ButtonEdge | Part::Arrow | Part::Ring)
+                | What::TagPlate(_)
+                | What::Tag(_)
+                | What::DamagePlate(_)
+                | What::BlockRing(_)
+                | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
+                | What::WordBox("sign_took")
+        )
+}
+
+/// A part of an HP column: its back, fill, mark or edge (G34 2.2).
+pub fn is_column(what: What) -> bool {
+    matches!(what, What::G8(Part::Column(_) | Part::Fill(_) | Part::Mark(_) | Part::ColumnEdge(_)))
+}
+
+/// G34 2.2: the parts of the two HP columns that a screen of the match would draw at this
+/// moment, in drawing order. For the check that the result screen draws none of them.
+pub fn result_column_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
+    result_hidden_items(c, look, talk, art, layout, w).into_iter().filter(|i| is_column(i.what)).collect()
+}
+
+/// The screen of a match at this moment, before the result screen is laid over it, in drawing
+/// order. For the checks of the pictures only: they put back a part of it as it was drawn before.
+pub fn match_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
+    match_screen(c, look, talk, art, layout, w, false)
 }
 
 /// G24 2.2: the rings of blocked big hits that a screen of the match would draw at this moment,
@@ -463,12 +485,8 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
     }
     // DOWN over the column of a unit that is down: seconds left, the next whole number up.
     for unit in Unit::BOTH {
-        let left = m.down_time(unit);
-        if left > 0 {
-            let x = v.places.x(unit) - down_size(unit).0 / 2.0 - 26.0;
-            let top = GROUND_Y - px(unit.full_hp());
-            let secs = Value::Whole(i64::from(left.div_ceil(60)));
-            ink.left("unit_down", w.text("unit_down", &[("secs", secs)]), 22.0, x, top - 28.0, RED);
+        if let Some(l) = down_label(&v, layout, w, unit) {
+            ink.label(l);
         }
     }
 
@@ -526,6 +544,57 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
         ink.centred("sign_took", text, size, x + bw / 2.0, y + baseline, at(SIGN_YELLOW, a));
     }
     ink.p
+}
+
+/// The size of `unit_down` (G10a).
+pub const DOWN_SIZE: f64 = 22.0;
+
+/// G34 2.4: the px kept between `unit_down` of SMALL and the column of BIG where there is room
+/// for them; where there is not, the words end at the edge of the column of SMALL.
+pub const DOWN_WORDS_MARGIN: f64 = 6.0;
+
+/// The words of `unit_down` of a unit with `secs` seconds left, with their pen at `x`.
+fn down_words(w: &Words, unit: Unit, secs: u32, x: f64) -> Label {
+    let top = GROUND_Y - px(unit.full_hp());
+    Label::left("unit_down", w.text("unit_down", &[("secs", Value::Whole(i64::from(secs)))]), DOWN_SIZE, x, top - 28.0, RED)
+}
+
+/// The pen x of `unit_down` of a unit that is down. BIG, as in G10a: the unit's x - half its
+/// block width - 26. SMALL (G34 2.4, in place of that row of G10a): on the side of its column
+/// away from the column of BIG. With BIG's column to the left (or at the same place), the
+/// words begin where G10a puts them, and at least `DOWN_WORDS_MARGIN` px right of BIG's column
+/// where SMALL's column leaves room for it, else at its right side. With BIG's column to the
+/// right, the words end as far left of the right side of SMALL's column as G10a puts their
+/// start right of its left side, and at least `DOWN_WORDS_MARGIN` px left of BIG's column where
+/// there is room, else at the left side of SMALL's column. The place is reckoned with the
+/// widest words of all the seconds a fall can show, so the words stay put while the columns
+/// stand still, also when the seconds change.
+pub fn down_pen_x(m: &Match, places: Places, layout: &Layout, w: &Words, unit: Unit) -> f64 {
+    let g10a = places.x(unit) - down_size(unit).0 / 2.0 - 26.0;
+    if unit == Unit::Big {
+        return g10a;
+    }
+    let widest = (1..=DOWN_STEPS.div_ceil(60))
+        .filter_map(|secs| down_words(w, unit, secs, g10a).glyph_box(layout))
+        .max_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((gx, _, gw, _)) = widest else {
+        return g10a;
+    };
+    let (s, b) = (column_box(m, places, Unit::Small), column_box(m, places, Unit::Big));
+    let (s0, s1, b0, b1) = (s.0, s.0 + s.2, b.0, b.0 + b.2);
+    let left = if b0 <= s0 {
+        gx.max(b1 + DOWN_WORDS_MARGIN.min(s1 - b1))
+    } else {
+        (s1 - (gx - s0)).min(b0 - DOWN_WORDS_MARGIN.min(b0 - s0)) - gw
+    };
+    g10a + (left - gx)
+}
+
+/// G34 2.4: `unit_down` of a unit as a screen of a match draws it, while the unit is down: the
+/// seconds left, the next whole number up, at `down_pen_x`. None while it stands.
+pub fn down_label(v: &View, layout: &Layout, w: &Words, unit: Unit) -> Option<Label> {
+    let left = v.m.down_time(unit);
+    (left > 0).then(|| down_words(w, unit, left.div_ceil(60), down_pen_x(v.m, v.places, layout, w, unit)))
 }
 
 /// The match HUD (G19 2.5): the distance, the time bar with its track, the time and the count
@@ -752,6 +821,118 @@ pub fn smallest(gaps: &[Gap]) -> Option<&Gap> {
     gaps.iter().min_by(|a, b| a.gap.total_cmp(&b.gap))
 }
 
+// ---- The measurements of G34 (docs/spec/G34_preview_rings_and_clean_result_screens.md), for
+// the picture program and the tests ----
+
+/// G34 2.1: the px by which the boxes of the words and arrows of the SWAP button are grown on
+/// every side; no part of a preview ring lies in them.
+pub const RING_BOX_GROW: f64 = 4.0;
+
+/// The box around two boxes.
+pub fn union(a: Area, b: Area) -> Area {
+    let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+    let (x1, y1) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
+    (x0, y0, x1 - x0, y1 - y0)
+}
+
+/// A box grown by `d` px on every side.
+pub fn grown(a: Area, d: f64) -> Area {
+    (a.0 - d, a.1 - d, a.2 + 2.0 * d, a.3 + 2.0 * d)
+}
+
+/// G34 2.1: the boxes of the words and arrows of the SWAP button as a screen draws them, not
+/// grown: `btn_swap` and `btn_hint` by the game's own text measurement, and each arrow with its
+/// shaft and its head together.
+pub fn button_word_boxes(p: &Pictures, layout: &Layout) -> Vec<(String, Area)> {
+    let mut out = boxes_of(p, layout, |w, _| match w {
+        What::Word(k @ ("btn_swap" | "btn_hint")) => Some(k.to_string()),
+        _ => None,
+    });
+    // The board draws each arrow as its shaft and then its head.
+    let parts = boxes_of(p, layout, |w, _| (w == What::G8(Part::Arrow)).then(String::new));
+    for (k, pair) in parts.chunks(2).enumerate() {
+        if let Some(b) = pair.iter().map(|(_, b)| *b).reduce(union) {
+            out.push((format!("arrow {}", k + 1), b));
+        }
+    }
+    out
+}
+
+/// The box of the SWAP button as a screen draws it, if it does.
+pub fn button_box(p: &Pictures) -> Option<Area> {
+    match p.find(What::G8(Part::Button)) {
+        Some(Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
+        _ => None,
+    }
+}
+
+/// A ring of the preview as a screen draws it: its centre, the radii between which the window
+/// draws its line (`ring_band`) and its opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingBand {
+    pub x: f64,
+    pub y: f64,
+    pub inner: f64,
+    pub outer: f64,
+    pub alpha: u8,
+}
+
+impl RingBand {
+    /// Whether a part of the ring lies outside a box.
+    pub fn leaves(&self, b: Area) -> bool {
+        self.x - self.outer < b.0 || self.x + self.outer > b.0 + b.2 || self.y - self.outer < b.1 || self.y + self.outer > b.1 + b.3
+    }
+}
+
+/// G34 2.1: the rings of the preview on a screen, in drawing order.
+pub fn preview_ring_bands(p: &Pictures) -> Vec<RingBand> {
+    p.items
+        .iter()
+        .filter_map(|i| match (i.what, &i.draw) {
+            (What::G8(Part::Ring), Draw::Shape(Shape::Ring { x, y, r, thickness, colour })) => {
+                let (inner, outer) = super::ring_band(*r, *thickness);
+                Some(RingBand { x: *x, y: *y, inner, outer, alpha: colour[3] })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// G34 2.1: how far a ring, with its full thickness, stays from a box; at 0 or below they
+/// touch. A box in the hole of the ring counts from the inner side of the line.
+pub fn ring_gap(ring: &RingBand, b: Area) -> f64 {
+    let (x0, y0, x1, y1) = (b.0, b.1, b.0 + b.2, b.1 + b.3);
+    let near = (x0 - ring.x).max(ring.x - x1).max(0.0).hypot((y0 - ring.y).max(ring.y - y1).max(0.0));
+    let far = (ring.x - x0).abs().max((x1 - ring.x).abs()).hypot((ring.y - y0).abs().max((y1 - ring.y).abs()));
+    (near - ring.outer).max(ring.inner - far)
+}
+
+/// G34 2.1: what a preview ring may not touch on a screen, each with its box: each unit as
+/// drawn (the non-transparent part of the frame of its picture), each column (back, fill, mark
+/// and edge), the number above it, each name tag (plate and word), and every other word or
+/// number outside the button. A hit, its number, its plate and its hunter are drawn over the
+/// rings and are not among them, nor the words of the button.
+pub fn ring_free_boxes(p: &Pictures, art: &Art, opaque: &Opaque, layout: &Layout) -> Vec<(String, Area)> {
+    let mut out = Vec::new();
+    for i in &p.items {
+        if let (What::Unit(u), Draw::Sprite(s)) = (i.what, &i.draw) {
+            if let Some(b) = art.clip(s.clip).and_then(|d| opaque.on_screen(s, d)) {
+                out.push((format!("unit {}", u.name()), b));
+            }
+        }
+    }
+    out.extend(boxes_of(p, layout, |w, d| match (w, d) {
+        (What::G8(Part::Column(u) | Part::Fill(u) | Part::Mark(u) | Part::ColumnEdge(u)), _) => Some(format!("column {}", u.name())),
+        (What::G8(Part::Hp(u)), _) => Some(format!("number above the column {}", u.name())),
+        (What::TagPlate(u) | What::Tag(u), _) => Some(format!("name tag {}", u.name())),
+        (What::Word("btn_swap" | "btn_hint"), _) | (What::G8(Part::Damage(_)), _) => None,
+        (_, Draw::Label(l)) => Some(format!("word {}", l.key)),
+        (_, Draw::Shape(Shape::Text { text, .. })) => Some(format!("number {text:?}")),
+        _ => None,
+    }));
+    out
+}
+
 /// The scenes of the checks of G19 2.3 and 2.4, each a state set up for it (as the spec
 /// allows), in Walking at match clock 600 with the view clock at 1000:
 /// - `sign_and_will_fall`: BIG in front with 30 HP and SMALL behind, both standing at their
@@ -946,6 +1127,66 @@ pub fn ring_moment() -> Option<(u64, super::view::ViewScene)> {
         let (c, look, talk) = play_watched(seed, crate::Autoplayer::Planner, |_, _, _| {});
         ring_ticks(&look).map(|_| (seed, super::view::ViewScene { name: RING_MOMENT_NAME.to_string(), control: c, look, talk }))
     })
+}
+
+/// The number of steps after the step before SMALL first falls in front that G34 2.4 draws.
+pub const DOWN_SCENE_STEPS: usize = 12;
+
+/// G34 2.4, the new pictures: in the match on `seed` in which nobody presses after the start
+/// (Idle), the step before SMALL first falls in front and the `DOWN_SCENE_STEPS` steps after
+/// it, 13 steps in a row (`small_falls_in_front_00` to `_12`); and in the match of SlowMash on
+/// `seed`, the middle step of the longest time with both units down (`both_down_slowmash`; the
+/// earlier of the two middle steps of an even time).
+pub fn down_scenes(seed: u64) -> Vec<super::view::ViewScene> {
+    use super::view::ViewScene;
+    let scene = |name: String, c: &Control, look: &Look, talk: &Talk| ViewScene { name, control: c.clone(), look: look.clone(), talk: talk.clone() };
+    let mut out: Vec<ViewScene> = Vec::new();
+    let mut before: Option<ViewScene> = None;
+    play_watched(seed, crate::Autoplayer::Idle, |c, look, talk| {
+        let m = c.real();
+        if out.len() > DOWN_SCENE_STEPS || m.phase() != Phase::Walking {
+            return;
+        }
+        if out.is_empty() {
+            let prev = before.as_ref().map(|s| s.control.real());
+            if prev.is_some_and(|p| p.front() == Unit::Small && p.stands(Unit::Small)) && !m.stands(Unit::Small) {
+                let mut first = before.take().expect("the step before");
+                first.name = "small_falls_in_front_00".to_string();
+                out.push(first);
+            } else {
+                before = Some(scene(String::new(), c, look, talk));
+                return;
+            }
+        }
+        out.push(scene(format!("small_falls_in_front_{:02}", out.len()), c, look, talk));
+    });
+    assert_eq!(out.len(), DOWN_SCENE_STEPS + 1, "seed {seed}: SMALL falls in front in the match of Idle");
+
+    // The longest time with both units down in the match of SlowMash, then its middle step.
+    let both_down = |m: &Match| m.phase() == Phase::Walking && m.down_time(Unit::Big) > 0 && m.down_time(Unit::Small) > 0;
+    let (mut run, mut longest): (Option<(u32, u32)>, Option<(u32, u32)>) = (None, None);
+    play_watched(seed, crate::Autoplayer::SlowMash, |c, _, _| {
+        let m = c.real();
+        if both_down(m) {
+            let r = run.map_or((m.clock(), m.clock()), |(a, _)| (a, m.clock()));
+            run = Some(r);
+            if longest.is_none_or(|(a, b)| r.1 - r.0 > b - a) {
+                longest = Some(r);
+            }
+        } else {
+            run = None;
+        }
+    });
+    let (a, b) = longest.unwrap_or_else(|| panic!("seed {seed}: both units are down at a step of the match of SlowMash"));
+    let middle = a + (b - a) / 2;
+    let mut found = None;
+    play_watched(seed, crate::Autoplayer::SlowMash, |c, look, talk| {
+        if found.is_none() && c.real().phase() == Phase::Walking && c.real().clock() == middle {
+            found = Some(scene("both_down_slowmash".to_string(), c, look, talk));
+        }
+    });
+    out.push(found.expect("the middle step"));
+    out
 }
 
 /// The keys of the result lines and of the start band, as parts of the overlap check.

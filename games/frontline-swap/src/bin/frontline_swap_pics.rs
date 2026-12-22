@@ -30,7 +30,17 @@
 //! the commit before G26), and every pixel that differs is given to the background, the box of
 //! `hud_wasted`, the name tags or the words of the preview, or counted as outside all four.
 //!
-//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>]`
+//! And those of docs/spec/G34_preview_rings_and_clean_result_screens.md: at the four result
+//! screens and the moment of G24 2.2 the pixels where the columns would be (2.2); after the
+//! earlier scenes the new pictures of 2.4 (`down_scenes`, not compared). With `--earlier
+//! <folder>` (check 2) each earlier picture is compared with the PNG file of the same name in
+//! that folder in every channel, and the changed pixels are explained by the way of `exact`; a
+//! pixel put into the middle of BIG is found by it once in every run. With `--rings` it only
+//! measures the rings of the preview over one loop (2.1), and with `--loop` also writes the 111
+//! steps of that loop as `loop_<step>.png` (for the team; not compared).
+//!
+//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>] [--earlier <folder>]`
+//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] --rings [--loop]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
 //! top left corner of the main screen with y downwards (negative numbers are allowed). On
@@ -43,15 +53,17 @@ use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
-    result_hidden_items, result_ring_items, ring_moment, ring_ticks, screen, screen_with_all_tags, sign_gaps, sign_of, smallest,
-    start_band_gaps, tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
-    BLACK as BOX_BLACK, RING_MOMENT_NAME, RING_MOMENT_SEEDS, SIGN_YELLOW, WASTED_ORANGE, YELLOW as WORD_YELLOW,
+    band_line_gaps, button_box, button_word_boxes, check_scenes, down_label, down_scenes, games_scenes, grown, hidden_on_result, hud_items, is_column,
+    is_hud, is_tag, labels, match_items, name_line_space, page_scenes, page_screen, result_column_items, result_hidden_items, result_ring_items,
+    ring_moment, ring_ticks, screen, screen_with_all_tags,
+    sign_gaps, sign_of, smallest, start_band_gaps, tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps,
+    word_scenes, Gap, Talk, BLACK as BOX_BLACK, RING_BOX_GROW, RING_MOMENT_NAME, RING_MOMENT_SEEDS, SIGN_YELLOW, WASTED_ORANGE,
+    YELLOW as WORD_YELLOW,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{
     art_dir, background_check_distances, background_pictures, height_shares, hunter_height, load_art, outside_pictures, picture_bounds,
-    BackgroundMeasure, Draw, Layer, Look, Opaque, Picture, Pictures, What, HEIGHT_SHARE, UNIT_SCALE,
+    preview_loop, BackgroundMeasure, Draw, Layer, Look, Opaque, Picture, Pictures, ViewScene, What, HEIGHT_SHARE, UNIT_SCALE,
 };
 use frontline_swap::HitSize;
 use frontline_swap::board::words::{sample_texts, sizes, width_at, word_plan, word_step, Label, Lang, Value, Words, KEYS, PAGE_TEXTS};
@@ -639,19 +651,297 @@ fn compare_in(a: &[u8], b: &[u8], areas: &[(f64, f64, f64, f64)]) -> (usize, usi
     (n, same)
 }
 
+/// G34 check 2 (j): the radius 70 and growth 20 of the rings of the preview at the commit before
+/// G34 (G8 5.5), for the picture with the earlier rings put back.
+const EARLIER_RING_FROM: f64 = 70.0;
+const EARLIER_RING_GROWS: f64 = 20.0;
+
+/// G34 check 2 (j): the scene with the earlier things put back, at their place in the drawing
+/// order: the rings of the preview at their earlier radius, and on the result screen the two
+/// columns under the layer (the screen of the match filtered by the rule before G34 2.2).
+/// `None` when the scene has nothing to put back.
+fn put_back(s: &Scene, art: &frontline_swap::board::view::Art, layout: &glyph_sheet::Layout, words: &Words) -> Option<Pictures> {
+    let mut p = s.pictures.clone();
+    let mut changed = false;
+    if let Some(pr) = s.control.preview() {
+        let k = pr.steps() % frontline_swap::board::PREVIEW_LOOP_STEPS;
+        let now = frontline_swap::board::preview_rings(pr.steps());
+        let earlier = [0u64, 30].map(|offset| EARLIER_RING_FROM + EARLIER_RING_GROWS * (((k + offset) % 60) as f64 / 60.0));
+        let mut n = 0;
+        for i in p.items.iter_mut() {
+            if let (What::G8(BoardPart::Ring), Draw::Shape(Shape::Ring { r, .. })) = (i.what, &mut i.draw) {
+                assert!(n < 2 && *r == now[n].0, "{}: the rings of the preview are those of preview_rings", s.name);
+                *r = earlier[n];
+                n += 1;
+                changed = true;
+            }
+        }
+    }
+    if let Some(layer) = p.items.iter().position(|i| i.what == What::WordBox("result_layer")) {
+        let m = match_items(&s.control, &s.look, &s.talk, art, layout, words);
+        let kept = |hidden: &dyn Fn(What) -> bool| m.items.iter().filter(|i| !is_hud(i.what) && !hidden(i.what)).cloned().collect::<Vec<Picture>>();
+        // What lies under the layer now is the screen of the match by the rule of G34 2.2; the
+        // rule before it left the columns in.
+        if p.items[..layer] == kept(&hidden_on_result)[..] {
+            p.items.splice(..layer, kept(&|w| hidden_on_result(w) && !is_column(w)));
+            changed = true;
+        }
+    }
+    changed.then_some(p)
+}
+
+/// G34 check 2 (j) for one picture: the pixels (rows from the top) that differ from the earlier
+/// picture in any channel, those of them that the way of (j) does not explain, and the first
+/// of those.
+#[derive(Debug, Default, PartialEq)]
+struct Exact {
+    changed: usize,
+    unexplained: usize,
+    first: Option<(usize, usize)>,
+}
+
+impl Exact {
+    fn miss(&mut self, x: usize, y: usize) {
+        self.unexplained += 1;
+        self.first.get_or_insert((x, y));
+    }
+}
+
+/// G34: an error unless every picture of `pictures` (a name and its bytes) has the full size of
+/// the screen, 960 x 540 pixels of four bytes each.
+fn full_size(pictures: &[(&str, &[u8])]) -> Result<(), String> {
+    let want = SCREEN_W as usize * SCREEN_H as usize * 4;
+    match pictures.iter().find(|(_, p)| p.len() != want) {
+        Some((name, p)) => Err(format!("the picture {name} has {} bytes, not {want} ({SCREEN_W} x {SCREEN_H} x 4)", p.len())),
+        None => Ok(()),
+    }
+}
+
+/// The places (x, y; rows from the top) where two pictures differ in any channel.
+fn differ_at(a: &[u8], b: &[u8]) -> Vec<(usize, usize)> {
+    let w = SCREEN_W as usize;
+    a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate().filter(|(_, (p, q))| p != q).map(|(i, _)| (i % w, i / w)).collect()
+}
+
+/// G34 check 2 (j): `now` against `earlier`. Without the words of SMALL: every changed pixel is
+/// explained when the picture with the earlier things put back (`back`) is the same as the
+/// earlier picture in every pixel; a pixel where they differ is unexplained. With the words of
+/// SMALL (`words`: their box now; `without_now` and `without_back`: the picture now and the one
+/// put back, each without those words): `now` may differ from `without_now` only inside the box
+/// of the words, and the earlier picture from `without_back` only in a box of the same size at
+/// the same height (wherever it lies from left to right).
+/// An error when that is not the case for every picture it takes.
+fn exact(now: &[u8], earlier: &[u8], back: &[u8], words: Option<((usize, usize, usize, usize), &[u8], &[u8])>) -> Result<Exact, String> {
+    full_size(&[("now", now), ("earlier", earlier), ("put back", back)])?;
+    if let Some((_, without_now, without_back)) = words {
+        full_size(&[("now without the words", without_now), ("put back without the words", without_back)])?;
+    }
+    let mut e = Exact { changed: differ_at(now, earlier).len(), ..Exact::default() };
+    match words {
+        None => {
+            for (x, y) in differ_at(back, earlier) {
+                e.miss(x, y);
+            }
+        }
+        Some(((x0, y0, x1, y1), without_now, without_back)) => {
+            for (x, y) in differ_at(now, without_now) {
+                if !(x0..x1).contains(&x) || !(y0..y1).contains(&y) {
+                    e.miss(x, y);
+                }
+            }
+            let old = differ_at(earlier, without_back);
+            let (lo, hi) = old.iter().fold((usize::MAX, 0), |(lo, hi), &(x, _)| (lo.min(x), hi.max(x + 1)));
+            let too_wide = !old.is_empty() && hi - lo > x1 - x0;
+            for (x, y) in old {
+                if too_wide || !(y0..y1).contains(&y) {
+                    e.miss(x, y);
+                }
+            }
+        }
+    }
+    Ok(e)
+}
+
+/// The options of the program after the output folder: `--before <folder>` (G26 check 3),
+/// `--earlier <folder>` (G34 check 2), `--rings` and `--loop` (G34 2.1). What is left are the
+/// two numbers of the window place.
+struct Options {
+    before: Option<PathBuf>,
+    earlier: Option<PathBuf>,
+    rings: bool,
+    loop_pngs: bool,
+    place_args: Vec<String>,
+}
+
+fn options(args: &[String]) -> Options {
+    let mut o = Options { before: None, earlier: None, rings: false, loop_pngs: false, place_args: Vec::new() };
+    let mut k = 0;
+    while k < args.len() {
+        match args[k].as_str() {
+            name @ ("--before" | "--earlier") => {
+                let folder = PathBuf::from(args.get(k + 1).filter(|d| !d.is_empty()).unwrap_or_else(|| panic!("give the folder after {name}")));
+                if name == "--before" {
+                    o.before = Some(folder);
+                } else {
+                    o.earlier = Some(folder);
+                }
+                k += 2;
+                continue;
+            }
+            "--rings" => o.rings = true,
+            "--loop" => o.loop_pngs = true,
+            _ => o.place_args.push(args[k].clone()),
+        }
+        k += 1;
+    }
+    o
+}
+
+/// G34 2.1: a pixel whose colour differs by this much or more in one channel from the picture
+/// with the rings left out counts as a pixel of a ring that can be seen.
+const SEEN_DIFF: u8 = 40;
+
+/// G34 2.1: the lowest count of such pixels outside the button's box over one loop at the
+/// commit before G34, f7966f3, measured by `--rings` with the earlier rings (radius 70 to 90):
+/// English, Korean. Both at `preview_step_021`.
+const RINGS_LOWEST_BEFORE: Option<[usize; 2]> = Some([835, 835]);
+
+/// G34 2.1, the rings of the preview in the picture program: every step of one loop
+/// (`preview_loop`) as the game draws it, and once more with the two rings left out. Inside the
+/// boxes of `btn_swap`, `btn_hint` and the two arrows, each grown by `RING_BOX_GROW` px, no pixel
+/// may differ; outside the box of the button, the pixels that differ by `SEEN_DIFF` or more in
+/// one channel are counted, and the lowest count over the loop may not be lower than at the
+/// commit before G34. With `loop_pngs` (G34 (k)) each step is also written as
+/// `loop_<step>.png`. Returns the failures.
+async fn rings_run(dir: &Path, loop_pngs: bool, art: &ArtTextures, digits: &mut Digits, layout: &glyph_sheet::Layout, words: &Words, summary: &mut String) -> Vec<String> {
+    let steps = preview_loop();
+    let mut failed = Vec::new();
+    let w = SCREEN_W as usize;
+    let shown = |s: &ViewScene| screen(&s.control, &s.look, &s.talk, &art.art, layout, words);
+    // A few frames first, so the window is on screen before the first capture.
+    let first = shown(&steps[0]);
+    for _ in 0..20 {
+        draw_pictures(&first, art, digits);
+        next_frame().await;
+    }
+    let boxes = button_word_boxes(&first, layout);
+    let button = button_box(&first).expect("the preview draws the button");
+    for (name, b) in &boxes {
+        let g = grown(*b, RING_BOX_GROW);
+        writeln!(summary, "G34 2.1 box of {name}: x {:.1}, y {:.1}, {:.1} x {:.1}; grown by {RING_BOX_GROW}: x {:.1}..{:.1}, y {:.1}..{:.1}", b.0, b.1, b.2, b.3, g.0, g.0 + g.2, g.1, g.1 + g.3).unwrap();
+    }
+    writeln!(summary, "G34 2.1 box of the button: x {}..{}, y {}..{}", button.0, button.0 + button.2, button.1, button.1 + button.3).unwrap();
+    let start = get_time();
+    let (mut lowest, mut most_inside, mut empty, mut written): (Option<(usize, String)>, (usize, String), usize, usize) = (None, (0, String::new()), 0, 0);
+    for (k, s) in steps.iter().enumerate() {
+        let with = shown(s);
+        let mut without = with.clone();
+        without.items.retain(|i| i.what != What::G8(BoardPart::Ring));
+        draw_pictures(&with, art, digits);
+        let mut img = get_screen_data();
+        check_capture_size(&img, &s.name);
+        for px in img.bytes.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        if distinct_colours(&img.bytes, 100_000) <= 1 {
+            empty += 1;
+        }
+        let a = top_down(&img.bytes);
+        draw_pictures(&without, art, digits);
+        let b = top_down(&get_screen_data().bytes);
+        let grown_px: Vec<(usize, usize, usize, usize)> = button_word_boxes(&with, layout).iter().map(|(_, b)| pixels_of(*b, RING_BOX_GROW)).collect();
+        let (bx0, by0, bx1, by1) = pixels_of(button_box(&with).expect("the preview draws the button"), 0.0);
+        let (mut inside, mut first_inside, mut seen) = (0usize, None, 0usize);
+        for y in 0..SCREEN_H as usize {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if a[i..i + 3] == b[i..i + 3] {
+                    continue;
+                }
+                if grown_px.iter().any(|&(x0, y0, x1, y1)| x >= x0 && x < x1 && y >= y0 && y < y1) {
+                    inside += 1;
+                    first_inside.get_or_insert((x, y));
+                }
+                let in_button = x >= bx0 && x < bx1 && y >= by0 && y < by1;
+                if !in_button && (0..3).any(|c| a[i + c].abs_diff(b[i + c]) >= SEEN_DIFF) {
+                    seen += 1;
+                }
+            }
+        }
+        let rings: Vec<String> = with
+            .items
+            .iter()
+            .filter_map(|i| match (&i.what, &i.draw) {
+                (What::G8(BoardPart::Ring), Draw::Shape(Shape::Ring { r, thickness, colour, .. })) => Some(format!("r {r:.2} thickness {thickness} opacity {}", colour[3])),
+                _ => None,
+            })
+            .collect();
+        writeln!(
+            summary,
+            "G34 2.1 {}: rings {}; pixels that differ inside the grown boxes {inside}{}; outside the button's box, pixels that differ by {SEEN_DIFF} or more {seen}",
+            s.name,
+            rings.join(", "),
+            first_inside.map_or(String::new(), |(x, y)| format!(" (the first at x {x}, y {y})"))
+        )
+        .unwrap();
+        if inside > most_inside.0 || most_inside.1.is_empty() {
+            most_inside = (inside, s.name.clone());
+        }
+        if lowest.as_ref().is_none_or(|(l, _)| seen < *l) {
+            lowest = Some((seen, s.name.clone()));
+        }
+        if inside > 0 {
+            failed.push(format!("2.1 {}: {inside} pixels differ inside the grown boxes", s.name));
+        }
+        if loop_pngs {
+            img.export_png(dir.join(format!("loop_{k:03}.png")).to_str().expect("path"));
+            written += 1;
+        }
+        next_frame().await;
+    }
+    let (low, low_step) = lowest.expect("the loop has steps");
+    writeln!(
+        summary,
+        "G34 2.1 rings, {:?}: {} steps of one loop in {:.1} s; empty pictures {empty}; the most pixels that differ inside the grown boxes {} ({}); the lowest count outside the button's box {low} at {low_step}",
+        words.lang,
+        steps.len(),
+        get_time() - start,
+        most_inside.0,
+        most_inside.1
+    )
+    .unwrap();
+    let k = if words.lang == Lang::Korean { 1 } else { 0 };
+    match RINGS_LOWEST_BEFORE {
+        Some(before) => {
+            writeln!(summary, "G34 2.1 rings, {:?}: the lowest count at f7966f3 {}; now {low} ({})", words.lang, before[k], if low >= before[k] { "not lower" } else { "LOWER" }).unwrap();
+            if low < before[k] {
+                failed.push(format!("2.1 the lowest count {low} at {low_step} is below {} of f7966f3", before[k]));
+            }
+        }
+        None => writeln!(summary, "G34 2.1 rings: no count of the commit before G34 in the program yet").unwrap(),
+    }
+    if loop_pngs {
+        writeln!(summary, "G34 (k): {written} pictures loop_000.png to loop_{:03}.png of one loop of the preview", written.saturating_sub(1)).unwrap();
+    }
+    if empty > 0 || written != if loop_pngs { steps.len() } else { 0 } || digits.misses() > 0 {
+        failed.push(format!("2.1 empty pictures {empty}, written {written}, glyphs not baked {}", digits.misses()));
+    }
+    failed
+}
+
 #[macroquad::main(conf)]
 async fn main() {
-    // The window place comes first; `--before <folder>` (G26 check 3) is not part of it.
+    // The window place comes first; the options of `Options` are not part of it.
     let args: Vec<String> = std::env::args().collect();
-    let before_at = args.iter().position(|a| a == "--before");
-    let place_args: Vec<String> = args.iter().enumerate().filter(|(k, _)| before_at.is_none_or(|b| *k != b && *k != b + 1)).map(|(_, a)| a.clone()).collect();
+    let opts = options(&args);
+    let place_args = opts.place_args.clone();
     let asked = place::asked_place(&place_args, 2);
     let moved = asked.is_some_and(|(left, top)| place::move_to(left, top));
     let frame_after_move = place::frame_line("after the move", asked);
     let dir = PathBuf::from(std::env::args().nth(1).filter(|d| !d.is_empty()).expect("give the output folder"));
     std::fs::create_dir_all(&dir).expect("output folder");
     // G26 check 3: the folder of the pictures of the commit before G26, if given.
-    let before: Option<PathBuf> = before_at.map(|k| PathBuf::from(args.get(k + 1).filter(|d| !d.is_empty()).expect("give the folder after --before")));
+    let before: Option<PathBuf> = opts.before.clone();
 
     let mut summary = String::new();
     match asked {
@@ -767,6 +1057,20 @@ async fn main() {
     // tag and text lies inside, that no two lines of a result screen touch and that no two
     // parts of the keypad, the name line or the BEST 3 box overlap.
     let layout = digits.sheets().layout().clone();
+    // G34 2.1: with `--rings`, only the rings of the preview over one loop (with `--loop` also
+    // its pictures); the other scenes and checks belong to a run without it. The summary is
+    // written also when a limit fails, then the exit code is 1.
+    if opts.rings {
+        let failed = rings_run(&dir, opts.loop_pngs, &art, &mut digits, &layout, &words, &mut summary).await;
+        writeln!(summary, "{}", place::frame_line("at the end", asked)).unwrap();
+        writeln!(summary, "G34 2.1 checks of the picture program: {}", if failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {failed:?}") }).unwrap();
+        std::fs::write(dir.join("summary.txt"), &summary).expect("summary");
+        print!("{summary}");
+        if !failed.is_empty() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut scenes: Vec<Scene> = word_scenes(DEFAULT_SEED)
         .into_iter()
         .map(|s| {
@@ -826,6 +1130,14 @@ async fn main() {
             writeln!(summary, "G27 2.3: no seed of {}..={} has the moment of G24 2.2", RING_MOMENT_SEEDS.start(), RING_MOMENT_SEEDS.end()).unwrap();
         }
     }
+    // G34 2.4: the new pictures of the words over SMALL while it is down, after every earlier
+    // scene, so the names of the earlier pictures stay; they are not compared with earlier ones.
+    let first_new = scenes.len();
+    for s in down_scenes(DEFAULT_SEED) {
+        let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
+        scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
+    }
+    writeln!(summary, "G34 2.4 new pictures: {} scenes from number {}: {}", scenes.len() - first_new, first_new + 1, scenes[first_new..].iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
     // G19 2.2, 2.3, 2.4 and 2.8 in every scene where they apply; below a limit the program ends
     // with a failure that names the scene.
     let checks: [(&str, fn(&Pictures, &frontline_swap::board::view::Art, &Opaque, &glyph_sheet::Layout) -> Vec<Gap>); 4] = [
@@ -1008,6 +1320,12 @@ async fn main() {
     let mut self_checked = false;
     let mut g22_cases = 0;
     let mut ring_cases = 0;
+    // G34 2.2 (i) and check 2 (j).
+    let mut g34_failed: Vec<String> = Vec::new();
+    let mut column_cases = 0;
+    let mut exact_same: Vec<String> = Vec::new();
+    let mut exact_changed: Vec<String> = Vec::new();
+    let mut unit_checked = false;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -1304,6 +1622,157 @@ async fn main() {
                 }
                 ring_cases += 1;
             }
+            // G34 2.2 (i): at the four result cases and the moment of G24 2.2, the pixels where
+            // the columns would be are the same as in a picture with them left out, and not all
+            // the same as in a picture with them drawn under the layer.
+            if RESULT_CASES.contains(&name.as_str()) || name == RING_CASE {
+                let columns = result_column_items(c, look, talk, &art.art, &layout, &words);
+                let count = columns.iter().filter(|i| matches!(i.what, What::G8(BoardPart::Column(_)))).count();
+                let areas: Vec<(f64, f64, f64, f64)> = columns.iter().filter_map(|i| picture_bounds(&layout, &i.draw)).collect();
+                let layer = pictures.items.iter().position(|i| i.what == What::WordBox("result_layer")).unwrap_or(0);
+                let mut without = pictures.clone();
+                without.items.retain(|i| !is_column(i.what));
+                let mut with = pictures.clone();
+                for (k, item) in columns.iter().cloned().enumerate() {
+                    with.items.insert(layer + k, item);
+                }
+                let a = top_down(&img.bytes);
+                draw_pictures(&without, &art, &mut digits);
+                let b = top_down(&get_screen_data().bytes);
+                draw_pictures(&with, &art, &mut digits);
+                let h = top_down(&get_screen_data().bytes);
+                // Each of the three pictures must have the full size, and some pixel must be
+                // compared; else the case fails.
+                match full_size(&[("now", &a), ("without the columns", &b), ("with the columns", &h)]) {
+                    Err(why) => {
+                        g34_failed.push(format!("2.2 {name}: {why}"));
+                        writeln!(summary, "G34 2.2 result screen: {file}: FAILED: {why}").unwrap();
+                    }
+                    Ok(()) => {
+                        let (n, same_b) = compare_in(&a, &b, &areas);
+                        let (_, same_h) = compare_in(&a, &h, &areas);
+                        let drawn = pictures.items.iter().filter(|i| is_column(i.what)).count();
+                        writeln!(
+                            summary,
+                            "G34 2.2 result screen: {file}: a screen of the match would draw {count} columns ({} parts); {n} pixels where they would be; differ from the picture with them left out: {}; differ from a picture with them under the layer: {}; parts drawn: {drawn}",
+                            columns.len(),
+                            n - same_b,
+                            n - same_h
+                        )
+                        .unwrap();
+                        if n == 0 || count == 0 || same_b != n || same_h == n || drawn > 0 {
+                            g34_failed.push(format!("2.2 {name}: {count} columns, {n} pixels, {} differ without, {} with them under the layer, drawn {drawn}", n - same_b, n - same_h));
+                        }
+                    }
+                }
+                column_cases += 1;
+            }
+            // G34 check 2 (j): the picture against the earlier one of the same name, exactly.
+            if let (Some(folder), true) = (&opts.earlier, next < first_new) {
+                let now = top_down(&img.bytes);
+                let old = std::fs::read(folder.join(&file)).ok().and_then(|b| Image::from_file_with_format(&b, Some(ImageFormat::Png)).ok());
+                match old {
+                    None => g34_failed.push(format!("check 2: {file} not found in the earlier folder")),
+                    Some(old) if full_size(&[("now", &now), ("earlier", &old.bytes)]).is_err() => g34_failed.push(format!(
+                        "check 2: {file}: the earlier picture is {} x {} ({} bytes), the one now {} bytes; not the full size of the screen",
+                        old.width,
+                        old.height,
+                        old.bytes.len(),
+                        now.len()
+                    )),
+                    Some(old) if old.bytes == now => exact_same.push(file.clone()),
+                    Some(old) => {
+                        let back = put_back(scene, &art.art, &layout, &words);
+                        let small = down_label(&View::of(c), &layout, &words, Unit::Small).filter(|l| pictures.items.iter().any(|i| i.draw == Draw::Label(l.clone())));
+                        let shot = |p: &Pictures, digits: &mut Digits| {
+                            draw_pictures(p, &art, digits);
+                            let mut i = get_screen_data();
+                            for px in i.bytes.chunks_exact_mut(4) {
+                                px[3] = 255;
+                            }
+                            top_down(&i.bytes)
+                        };
+                        let back_p = back.clone().unwrap_or_else(|| pictures.clone());
+                        let (checked, way) = match &small {
+                            None => {
+                                let rb = shot(&back_p, &mut digits);
+                                (exact(&now, &old.bytes, &rb, None), if back.is_some() { "drawn again with the earlier rings or columns put back" } else { "nothing to put back" })
+                            }
+                            Some(l) => {
+                                let gone = |p: &Pictures| {
+                                    let mut q = p.clone();
+                                    q.items.retain(|i| i.draw != Draw::Label(l.clone()));
+                                    q
+                                };
+                                let wn = shot(&gone(pictures), &mut digits);
+                                let wb = shot(&gone(&back_p), &mut digits);
+                                let b = l.glyph_box(&layout).expect("the box of the words of SMALL");
+                                (exact(&now, &old.bytes, &wb, Some((pixels_of(b, 1.0), &wn, &wb))), "the words of SMALL taken out of the picture now and of the earlier one")
+                            }
+                        };
+                        match checked {
+                            Ok(e) => {
+                                writeln!(
+                                    summary,
+                                    "G34 check 2: {file}: {} pixels changed; {way}; unexplained {}{}",
+                                    e.changed,
+                                    e.unexplained,
+                                    e.first.map_or(String::new(), |(x, y)| format!(", the first at x {x}, y {y}"))
+                                )
+                                .unwrap();
+                                if e.unexplained > 0 {
+                                    g34_failed.push(format!("check 2 {file}: {} unexplained, the first at {:?}", e.unexplained, e.first));
+                                }
+                            }
+                            Err(why) => {
+                                writeln!(summary, "G34 check 2: {file}: FAILED: {why}").unwrap();
+                                g34_failed.push(format!("check 2 {file}: {why}"));
+                            }
+                        }
+                        exact_changed.push(file.clone());
+                    }
+                }
+            }
+            // G34 check 2 (j), once: a pixel put into the middle of BIG is found by the same
+            // comparison (on a copy; nothing of it is written).
+            if !unit_checked && c.preview().is_none() && c.real().phase() != Phase::Over && !pictures.items.iter().any(|i| matches!(i.what, What::WordBox("result_layer" | "name_layer"))) {
+                if let Some(Draw::Sprite(sp)) = pictures.find(What::Unit(Unit::Big)) {
+                    if let Some(b) = art.art.clip(sp.clip).and_then(|d| opaque.on_screen(sp, d)) {
+                        let (x0, y0, x1, y1) = pixels_of(b, 0.0);
+                        let (x, y) = ((x0 + x1) / 2, (y0 + y1) / 2);
+                        let now = top_down(&img.bytes);
+                        let mut planted = now.clone();
+                        let i = (y * SCREEN_W as usize + x) * 4;
+                        for k in 0..3 {
+                            planted[i + k] = 255 - planted[i + k];
+                        }
+                        // As a change of the drawing would, the pixel lies in the picture now and in
+                        // the one drawn again; the picture as captured stands for the earlier one.
+                        // A picture of another size gives no count, so the pixel is not found.
+                        let e = exact(&planted, &now, &planted, None).unwrap_or_else(|why| {
+                            writeln!(summary, "G34 check 2, the check can fail: {file}: FAILED: {why}").unwrap();
+                            Exact::default()
+                        });
+                        let found = e.changed == 1 && e.unexplained == 1 && e.first == Some((x, y));
+                        writeln!(
+                            summary,
+                            "G34 check 2, the check can fail: {file}: one pixel put at x {x}, y {y} in the middle of BIG (its box x {:.1}, y {:.1}, {:.1} x {:.1}): {} changed, {} unexplained ({}); not written",
+                            b.0,
+                            b.1,
+                            b.2,
+                            b.3,
+                            e.changed,
+                            e.unexplained,
+                            if found { "found" } else { "NOT FOUND" }
+                        )
+                        .unwrap();
+                        if !found {
+                            g34_failed.push(format!("check 2: the pixel put into BIG in {file} was not found"));
+                        }
+                        unit_checked = true;
+                    }
+                }
+            }
             // The capture comes bottom row first (the GL order); `export_png` turns it over
             // once, so the file is the right way round.
             img.export_png(dir.join(&file).to_str().expect("path"));
@@ -1391,6 +1860,55 @@ async fn main() {
             g26_failed.push(format!("2.1 background alone at {mm} mm: {}", measure.line()));
         }
     }
+    // G34 check 2 (j): the pictures of the direction check and of the background alone, exactly;
+    // nothing is put back in them.
+    if let Some(folder) = &opts.earlier {
+        let others: Vec<String> =
+            DIRECTION_FILES.iter().map(|f| f.to_string()).chain(distances.iter().enumerate().map(|(k, mm)| format!("bg_{}_{mm}mm.png", k + 1))).collect();
+        for file in others {
+            let read = |d: &Path| std::fs::read(d.join(&file)).ok().and_then(|b| Image::from_file_with_format(&b, Some(ImageFormat::Png)).ok());
+            match (read(&dir), read(folder)) {
+                (Some(now), Some(old)) if full_size(&[("now", &now.bytes), ("earlier", &old.bytes)]).is_err() => {
+                    g34_failed.push(format!("check 2: {file}: {} and {} bytes, not the full size of the screen", now.bytes.len(), old.bytes.len()))
+                }
+                (Some(now), Some(old)) if now.bytes == old.bytes => exact_same.push(file),
+                (Some(now), Some(old)) => {
+                    match exact(&now.bytes, &old.bytes, &now.bytes, None) {
+                        Ok(e) => {
+                            writeln!(summary, "G34 check 2: {file}: {} pixels changed; nothing to put back; unexplained {}, the first at {:?}", e.changed, e.unexplained, e.first).unwrap();
+                            g34_failed.push(format!("check 2 {file}: {} unexplained", e.unexplained));
+                        }
+                        Err(why) => g34_failed.push(format!("check 2 {file}: {why}")),
+                    }
+                    exact_changed.push(file);
+                }
+                _ => g34_failed.push(format!("check 2: {file} not read now or earlier")),
+            }
+        }
+        writeln!(
+            summary,
+            "G34 check 2 against the earlier folder {:?}: {} pictures changed: {}; {} the same in every pixel: {}",
+            folder.file_name().unwrap_or_default(),
+            exact_changed.len(),
+            exact_changed.join(" "),
+            exact_same.len(),
+            exact_same.join(" ")
+        )
+        .unwrap();
+    }
+    if column_cases != RESULT_CASES.len() + 1 {
+        g34_failed.push(format!("2.2 {column_cases} of {} result screens compared", RESULT_CASES.len() + 1));
+    }
+    if !unit_checked {
+        g34_failed.push("check 2: the pixel put into a unit was not tried".to_string());
+    }
+    writeln!(
+        summary,
+        "G34 checks of the picture program (2.2, check 2{}): {}",
+        if opts.earlier.is_some() { " against the earlier folder" } else { " without the earlier folder" },
+        if g34_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g34_failed:?}") }
+    )
+    .unwrap();
     match &lowest_share {
         Some((share, file, word, b)) => writeln!(
             summary,
@@ -1494,10 +2012,11 @@ async fn main() {
         || !g22_failed.is_empty()
         || !g24_failed.is_empty()
         || !g26_failed.is_empty()
+        || !g34_failed.is_empty()
     {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}, G34 checks failed {g34_failed:?}",
             scenes.len(),
             digits.misses()
         );
@@ -1505,4 +2024,90 @@ async fn main() {
     }
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");
     print!("{summary}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blank() -> Vec<u8> {
+        vec![0u8; SCREEN_W as usize * SCREEN_H as usize * 4]
+    }
+
+    fn set(p: &mut [u8], x: usize, y: usize) {
+        p[(y * SCREEN_W as usize + x) * 4] = 200;
+    }
+
+    /// G34 check 2 (j) can fail: a changed pixel that the picture put back does not give back is
+    /// unexplained; with the words of SMALL, a pixel outside their box now, a pixel of the
+    /// earlier words at another height, and earlier words wider than the box are unexplained.
+    #[test]
+    fn exact_comparison_finds_what_the_way_does_not_explain() {
+        let earlier = blank();
+        let mut now = blank();
+        set(&mut now, 10, 10);
+        assert_eq!(exact(&now, &earlier, &earlier, None), Ok(Exact { changed: 1, unexplained: 0, first: None }));
+        assert_eq!(exact(&now, &earlier, &now, None), Ok(Exact { changed: 1, unexplained: 1, first: Some((10, 10)) }));
+
+        // The words now at x 100..110, y 50..60; the earlier words at x 20..28 at that height.
+        let without = blank();
+        let mut words_now = blank();
+        set(&mut words_now, 105, 55);
+        let mut words_before = blank();
+        set(&mut words_before, 20, 52);
+        set(&mut words_before, 27, 58);
+        let b = (100, 50, 110, 60);
+        let words = |now: &[u8], before: &[u8]| exact(now, before, &without, Some((b, &without, &without))).expect("full size");
+        assert_eq!(words(&words_now, &words_before).unexplained, 0);
+        let mut stray = words_now.clone();
+        set(&mut stray, 300, 300);
+        assert_eq!(words(&stray, &words_before).first, Some((300, 300)));
+        let mut low = words_before.clone();
+        set(&mut low, 22, 70);
+        assert_eq!(words(&words_now, &low).first, Some((22, 70)));
+        let mut wide = words_before.clone();
+        set(&mut wide, 40, 55);
+        assert_eq!(words(&words_now, &wide).unexplained, 3);
+    }
+
+    /// Pictures that are not of the full size: empty, one pixel short, one byte short, one pixel
+    /// too long.
+    fn wrong_sizes() -> Vec<Vec<u8>> {
+        let n = SCREEN_W as usize * SCREEN_H as usize * 4;
+        vec![Vec::new(), vec![0u8; n - 4], vec![0u8; n - 1], vec![0u8; n + 4]]
+    }
+
+    /// G34 (correction at the middle stop): `exact` without the words of SMALL fails when the
+    /// picture now, the earlier one or the one put back is empty, short or longer, each in turn
+    /// and all at once.
+    #[test]
+    fn exact_comparison_fails_on_an_empty_or_short_picture() {
+        let full = blank();
+        for bad in wrong_sizes() {
+            let n = bad.len();
+            assert!(exact(&bad, &full, &full, None).is_err(), "now of {n} bytes");
+            assert!(exact(&full, &bad, &full, None).is_err(), "earlier of {n} bytes");
+            assert!(exact(&full, &full, &bad, None).is_err(), "put back of {n} bytes");
+            assert!(exact(&bad, &bad, &bad, None).is_err(), "all of {n} bytes");
+        }
+    }
+
+    /// G34 (correction at the middle stop): `exact` with the words of SMALL fails when any of
+    /// its five pictures is empty, short or longer: now, earlier, put back, now without the
+    /// words, put back without the words.
+    #[test]
+    fn exact_comparison_with_the_words_fails_on_an_empty_or_short_picture() {
+        let full = blank();
+        let b = (100, 50, 110, 60);
+        assert!(exact(&full, &full, &full, Some((b, &full, &full))).is_ok());
+        for bad in wrong_sizes() {
+            let n = bad.len();
+            assert!(exact(&bad, &full, &full, Some((b, &full, &full))).is_err(), "now of {n} bytes");
+            assert!(exact(&full, &bad, &full, Some((b, &full, &full))).is_err(), "earlier of {n} bytes");
+            assert!(exact(&full, &full, &bad, Some((b, &full, &full))).is_err(), "put back of {n} bytes");
+            assert!(exact(&full, &full, &full, Some((b, &bad, &full))).is_err(), "now without the words of {n} bytes");
+            assert!(exact(&full, &full, &full, Some((b, &full, &bad))).is_err(), "put back without the words of {n} bytes");
+            assert!(exact(&bad, &bad, &bad, Some((b, &bad, &bad))).is_err(), "all of {n} bytes");
+        }
+    }
 }

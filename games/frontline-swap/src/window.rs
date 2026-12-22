@@ -11,7 +11,7 @@ use crate::board::keypad::{KeyIn, Physical};
 use crate::board::upright::{UprightScreen, UprightShape};
 use crate::board::view::{Clip, Draw, Layer, Loaded, Pictures, Sprite};
 use crate::board::words::{word_glyph_sheets, word_glyph_sheets_of, Label};
-use crate::board::{text_quads, Board, Rgba, Shape, SCREEN_H, SCREEN_W};
+use crate::board::{ring_polygon_radius, text_quads, Board, Rgba, Shape, RING_SIDES, SCREEN_H, SCREEN_W};
 use crate::control::RawInput;
 
 /// The camera of the virtual screen for a window of `sw` x `sh` pixels: the screen scaled by
@@ -328,7 +328,7 @@ fn draw_shape(shape: &Shape, digits: &mut Digits) {
             draw_circle(*x as f32, *y as f32, *r as f32, colour(*c));
         }
         Shape::Ring { x, y, r, thickness, colour: c } => {
-            draw_poly_lines(*x as f32, *y as f32, 64, (*r - *thickness / 2.0) as f32, 0.0, *thickness as f32, colour(*c));
+            draw_poly_lines(*x as f32, *y as f32, RING_SIDES, ring_polygon_radius(*r, *thickness) as f32, 0.0, *thickness as f32, colour(*c));
         }
         Shape::Triangle { a, b, c: p, colour: c } => {
             draw_triangle(

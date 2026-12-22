@@ -1172,6 +1172,22 @@ fn tick(c: &mut Control, look: &mut Look, talk: &mut Talk, presses: &[Press]) {
     talk.frame(look, c);
 }
 
+/// G34 2.1: every step of the first loop of the preview as the game opens on the default
+/// seed, one frame of 1/60 s apart: `PREVIEW_LOOP_STEPS` scenes, `preview_step_000` to
+/// `preview_step_110`, by the step of the loop. The test of the rings and the picture program
+/// look at the same frames.
+pub fn preview_loop() -> Vec<ViewScene> {
+    let mut c = Control::new(crate::DEFAULT_SEED);
+    let mut look = Look::new();
+    let mut talk = Talk::new();
+    let mut out = Vec::new();
+    while let Some(p) = c.preview().filter(|p| p.loops() == 0) {
+        out.push(ViewScene { name: format!("preview_step_{:03}", p.steps()), control: c.clone(), look: look.clone(), talk: talk.clone() });
+        tick(&mut c, &mut look, &mut talk, &[]);
+    }
+    out
+}
+
 /// The scenes of G9 check 8, each after frames of 1/60 s: Ready after one match; the preview
 /// at clocks 35, 71 and 100; Walking at clocks 60 and 1500 with the Planner; half way through a
 /// crossing; 12 ticks after a blocked big hit; a unit down at L = 100 (from the match of

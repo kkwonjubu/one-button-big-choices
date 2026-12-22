@@ -61,6 +61,23 @@ pub fn at(c: Rgba, share: f64) -> Rgba {
     [c[0], c[1], c[2], (share * 255.0).round() as u8]
 }
 
+/// The sides of the polygon that the window draws a ring as.
+pub const RING_SIDES: u8 = 64;
+
+/// The radius at which the window starts the line of a ring of radius `r` (the middle of its
+/// line) and `thickness` px: the line runs from there `thickness` px outwards, from corner to
+/// corner of a polygon of `RING_SIDES` sides.
+pub fn ring_polygon_radius(r: f64, thickness: f64) -> f64 {
+    r - thickness / 2.0
+}
+
+/// The radii between which the window draws a ring: nearest to the centre at the middle of a
+/// side of the polygon, farthest at a corner (G34 2.1, the ring with its full thickness).
+pub fn ring_band(r: f64, thickness: f64) -> (f64, f64) {
+    let inner = ring_polygon_radius(r, thickness);
+    (inner * (std::f64::consts::PI / f64::from(RING_SIDES)).cos(), inner + thickness)
+}
+
 /// One shape of the board.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
@@ -314,6 +331,12 @@ pub fn finger_width(clock: u32) -> Option<f64> {
 /// The steps of one loop of the preview: 111.
 pub const PREVIEW_LOOP_STEPS: u64 = (PREVIEW_END - PREVIEW_START) as u64;
 
+/// The radius of a ring of the preview as it begins, and how much it grows over its second
+/// (docs/spec/G34_preview_rings_and_clean_result_screens.md 2.1, in place of 70 and 20 of G8
+/// 5.5): the inner side of its line stays clear of the words and the arrows of the button.
+pub const PREVIEW_RING_FROM: f64 = 100.0;
+pub const PREVIEW_RING_GROWS: f64 = 20.0;
+
 /// The two rings of the preview around the button's centre: radius and opacity of each, from
 /// the steps of the preview over all loops. The pulse is counted from the start of each loop
 /// (docs/spec/G19_frontline_swap_polish.md 2.1), so every loop shows the same rings at the same
@@ -322,8 +345,17 @@ pub fn preview_rings(steps: u64) -> [(f64, f64); 2] {
     let k = steps % PREVIEW_LOOP_STEPS;
     [0, 30].map(|offset| {
         let p = ((k + offset) % 60) as f64 / 60.0;
-        (70.0 + 20.0 * p, 1.0 - p)
+        (PREVIEW_RING_FROM + PREVIEW_RING_GROWS * p, 1.0 - p)
     })
+}
+
+/// The HP column of a unit as the board draws it (x, y, w, h): 30 px wide, ending 10 px left of
+/// the unit's block (standing or down), as high as the unit's full HP.
+pub fn column_box(m: &Match, places: Places, unit: Unit) -> (f64, f64, f64, f64) {
+    let (w, _) = if m.stands(unit) { block_size(unit) } else { down_size(unit) };
+    let left = places.x(unit) - w / 2.0;
+    let full = px(unit.full_hp());
+    (left - 10.0 - 30.0, GROUND_Y - full, 30.0, full)
 }
 
 /// The board of one frame.
@@ -378,8 +410,7 @@ pub fn board(v: View) -> Board {
         } else {
             b.push(Part::Down(unit), Shape::Rect { x: left, y: GROUND_Y - h, w, h, colour: DOWN_GREY });
         }
-        let full = px(unit.full_hp());
-        let cx = left - 10.0 - 30.0;
+        let (cx, _, _, full) = column_box(m, v.places, unit);
         b.push(Part::Column(unit), Shape::Rect { x: cx, y: GROUND_Y - full, w: 30.0, h: full, colour: COLUMN_BACK });
         let hp = m.hp(unit);
         let fill = px(hp);

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use gold_keeper::board::{format, parse, MapStore, Row, KEY, NO_NAME};
 use gold_keeper::font::FontMetrics;
 use gold_keeper::keypad::{KeyIn, QUIET_TICKS};
-use gold_keeper::screens::{Frame, RESULT_PRESS_DELAY};
+use gold_keeper::screens::{panel_shapes, Frame, PanelShape, PANEL_KEYS, RESULT_PRESS_DELAY};
 use gold_keeper::sheet::{Rig, P2};
 use gold_keeper::view::{Stage, SCREEN_H, SCREEN_W};
 use gold_keeper::web::{asset_files, board_box, to_virtual, FrameInput, Page, BOARD_BOX, NAME_BUTTON};
@@ -496,4 +496,134 @@ fn page_file_follows_section_1() {
     }
     assert!(!wake.contains("\"touchstart\""), "a touch start is not yet a gesture");
     println!("page: lang ko, UTF-8, no zoom, no scroll or selection or touch gestures, script order kept, title line {title_line}, icon line data:, in the head");
+}
+
+// ---- G34 2.3 (docs/spec/G34_preview_rings_and_clean_result_screens.md): the panels ----
+
+/// The panel shapes and panel words a frame draws, as the renderer takes them.
+fn panels_of(f: &Frame) -> (Vec<PanelShape>, Vec<&'static str>) {
+    (panel_shapes(f), f.panel_texts.iter().map(|t| t.key).filter(|k| PANEL_KEYS.contains(k)).collect())
+}
+
+/// What is drawn in every frame of a match, the preview and the start box: the hexagon, the
+/// BANK button and the map with its circle, path, camp, base and scout dot, with the label and
+/// number of the hexagon and the word, key hint and label of the button and the map.
+const ALWAYS: [PanelShape; 8] = [
+    PanelShape::Hexagon,
+    PanelShape::BankButton,
+    PanelShape::MapBox,
+    PanelShape::MapCircle,
+    PanelShape::MapPath,
+    PanelShape::MapCamp,
+    PanelShape::MapBase,
+    PanelShape::MapScout,
+];
+const ALWAYS_WORDS: [&str; 5] = ["hud_kept", "score", "btn_bank", "btn_hint", "map_label"];
+
+fn has_all_panels(f: &Frame) -> bool {
+    let (shapes, words) = panels_of(f);
+    ALWAYS.iter().all(|s| shapes.contains(s)) && ALWAYS_WORDS.iter().all(|k| words.contains(k))
+}
+
+#[test]
+fn g34_2_3_the_result_screen_draws_no_panel() {
+    let st = stage();
+    let fm = FontMetrics::built_in();
+    for (lang, file) in [("English", ENGLISH), ("Korean", KOREAN)] {
+        let words = Words::parse(file).unwrap();
+        let mut p = Page::new(DEFAULT_SEED, MapStore::new());
+        // The preview, then the match tick by tick; the last frame before the phase is Over.
+        assert!(has_all_panels(&p.frame_state(&st, &words, &fm)), "{lang}: the preview draws the panels");
+        while p.game().real().phase() == Phase::Ready {
+            step(&mut p, &st, &press());
+        }
+        let mut last = None;
+        let mut frames = 0;
+        while !p.game().real().is_over() {
+            let f = p.frame_state(&st, &words, &fm);
+            assert!(has_all_panels(&f), "{lang}: clock {}: a frame of the match draws every panel", p.game().real().clock());
+            last = Some((p.game().real().clock(), f));
+            frames += 1;
+            let pr = Autoplayer::Ideal.presses(p.game().real());
+            step(&mut p, &st, &FrameInput { press: pr, ..Default::default() });
+        }
+        let (last_clock, last) = last.unwrap();
+        let (shapes, panel_words) = panels_of(&last);
+        assert!(has_all_panels(&last));
+        println!("G34 2.3 {lang}: the last tick before the end (clock {last_clock}) draws {shapes:?} and {panel_words:?}");
+
+        // The result screen, without and with the name keypad over it.
+        let mut seen = Vec::new();
+        let f = p.frame_state(&st, &words, &fm);
+        seen.push(("the result screen", f));
+        idle(&mut p, &st, RESULT_PRESS_DELAY);
+        let f = p.frame_state(&st, &words, &fm);
+        seen.push(("the result screen after 1 s", f));
+        step(&mut p, &st, &press());
+        assert!(p.keypad().is_some(), "{lang}: the keypad is open");
+        let f = p.frame_state(&st, &words, &fm);
+        seen.push(("the name keypad over the result screen", f));
+        for (what, f) in &seen {
+            let (shapes, panel_words) = panels_of(f);
+            // No panel shape, and no panel word or number: the only `score` is the line of the
+            // result box.
+            assert!(shapes.is_empty(), "{lang}: {what} draws {shapes:?}");
+            assert!(f.panel_texts.is_empty(), "{lang}: {what}: no panel word {:?}", f.panel_texts.iter().map(|t| t.key).collect::<Vec<_>>());
+            assert!(f.texts.iter().all(|t| t.key == "score" || !PANEL_KEYS.contains(&t.key)), "{lang}: {what}: {panel_words:?}");
+            if *what != "the name keypad over the result screen" {
+                for key in ["res_title", "score"] {
+                    let n = f.texts.iter().filter(|t| t.key == key).count();
+                    assert_eq!(n, 1, "{lang}: {what}: {key} once in the result box");
+                }
+                let score = f.texts.iter().find(|t| t.key == "score").unwrap();
+                assert_eq!(score.text, p.game().real().score().to_string());
+            }
+            println!("G34 2.3 {lang}: {what}: panel shapes {shapes:?}, panel words {panel_words:?}, texts {}", f.all_texts().count());
+        }
+        println!("G34 2.3 {lang}: {frames} frames of the match drew every panel");
+    }
+    // The start box from the second match on draws the panels too.
+    let words = Words::parse(ENGLISH).unwrap();
+    let mut p = Page::new(DEFAULT_SEED, MapStore::new());
+    play(&mut p, &st, Autoplayer::Ideal);
+    idle(&mut p, &st, RESULT_PRESS_DELAY);
+    step(&mut p, &st, &press());
+    idle(&mut p, &st, QUIET_TICKS);
+    step(&mut p, &st, &keys(&"AB".chars().map(KeyIn::Char).collect::<Vec<_>>()));
+    step(&mut p, &st, &keys(&[KeyIn::Accept]));
+    assert!(p.keypad().is_none() && p.game().real().is_over());
+    step(&mut p, &st, &press());
+    assert_eq!(p.game().real().phase(), Phase::Ready, "the start box");
+    assert!(has_all_panels(&p.frame_state(&st, &words, &fm)), "the start box draws the panels");
+}
+
+#[test]
+fn g34_2_3_a_tap_where_the_bank_button_was_does_what_a_tap_elsewhere_does() {
+    use gold_keeper::view::layout::BANK;
+    let st = stage();
+    let fm = FontMetrics::built_in();
+    let words = Words::parse(ENGLISH).unwrap();
+    let bank = P2::new(BANK.0 + BANK.2 / 2.0, BANK.1 + BANK.3 / 2.0);
+    let elsewhere = P2::new(1100.0, 250.0);
+    let mut pages = [bank, elsewhere].map(|_| Page::new(DEFAULT_SEED, MapStore::new()));
+    for p in pages.iter_mut() {
+        play(p, &st, Autoplayer::Ideal);
+    }
+    let state = |p: &Page<MapStore>| format!("{:?} {:?} {} {:?}", p.frame_state(&st, &words, &fm), p.keypad().is_some(), p.game().real().clock(), stored(p));
+    assert_eq!(state(&pages[0]), state(&pages[1]));
+    // Before 1.0 s: the tap does nothing, wherever it lands; then it opens the keypad.
+    for (i, at) in [bank, elsewhere].into_iter().enumerate() {
+        step(&mut pages[i], &st, &tap(at));
+    }
+    assert_eq!(state(&pages[0]), state(&pages[1]), "a tap before 1.0 s");
+    assert!(pages.iter().all(|p| p.keypad().is_none()));
+    for p in pages.iter_mut() {
+        idle(p, &st, RESULT_PRESS_DELAY);
+    }
+    for (i, at) in [bank, elsewhere].into_iter().enumerate() {
+        step(&mut pages[i], &st, &tap(at));
+    }
+    assert_eq!(state(&pages[0]), state(&pages[1]), "a tap from 1.0 s");
+    assert!(pages.iter().all(|p| p.keypad().is_some()), "the keypad opens");
+    println!("G34 2.3: a tap at x {}, y {} (where BANK was) and one at x {}, y {} do the same on the result screen: nothing before 1.0 s, the name keypad from then on", bank.x, bank.y, elsewhere.x, elsewhere.y);
 }

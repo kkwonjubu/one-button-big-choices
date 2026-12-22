@@ -7,13 +7,13 @@ use std::sync::OnceLock;
 
 use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX, NAME_LINE_SIZE};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, games_scenes, gap, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
-    result_hidden_items, result_ring_items, ring_moment, ring_ticks, screen, screen_with_all_tags, sign_box, sign_gaps, smallest, start_band_gaps,
-    tag_plates_overlap, touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BAND_LINE_GAP, SIGN_TOP, SIGN_YELLOW,
-    START_BAND, START_BASELINES,
+    band_line_gaps, button_word_boxes, check_scenes, games_scenes, gap, grown, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space,
+    page_scenes, page_screen, preview_ring_bands, result_hidden_items, result_ring_items, ring_free_boxes, ring_gap, ring_moment, ring_ticks, screen,
+    screen_with_all_tags, sign_box, sign_gaps, smallest, start_band_gaps, tag_plates_overlap, touching_result_lines, unit_cover_gaps, wasted_gaps,
+    word_scenes, Gap, Talk, BAND_LINE_GAP, RING_BOX_GROW, SIGN_TOP, SIGN_YELLOW, START_BAND, START_BASELINES,
 };
 use frontline_swap::board::Part;
-use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Pictures, What};
+use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Picture, Pictures, What};
 use frontline_swap::board::words::{word_glyph_sheets, Label, Lang, Words};
 use frontline_swap::board::{autoplay_frame, Shape};
 use frontline_swap::control::{Control, Press};
@@ -513,7 +513,7 @@ fn g22_2_2_the_result_screen_draws_no_word_number_or_button_of_the_match() {
             let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
             assert!(under.contains(&What::G8(Part::Background)), "{lang:?} {}: background", s.name);
             for u in Unit::BOTH {
-                assert!(under.contains(&What::Unit(u)) && under.contains(&What::G8(Part::Column(u))), "{lang:?} {}: unit and column {u:?}", s.name);
+                assert!(under.contains(&What::Unit(u)), "{lang:?} {}: unit {u:?}", s.name);
             }
             assert_eq!(
                 p.items[layer].draw,
@@ -616,7 +616,7 @@ fn g24_2_2_the_result_screen_draws_no_ring_right_after_a_blocked_big_hit() {
         let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
         assert!(under.contains(&What::G8(Part::Background)));
         for u in Unit::BOTH {
-            assert!(under.contains(&What::Unit(u)) && under.contains(&What::G8(Part::Column(u))), "{lang:?}: unit and column {u:?}");
+            assert!(under.contains(&What::Unit(u)), "{lang:?}: unit {u:?}");
         }
         assert_eq!(p.items[layer].draw, Draw::Shape(Shape::Rect { x: 0.0, y: 0.0, w: 960.0, h: 540.0, colour: [15, 18, 23, (0.92f64 * 255.0).round() as u8] }));
         for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts"] {
@@ -1020,4 +1020,327 @@ fn g27_2_3_the_default_match_ends_without_a_ring_and_the_preview_has_no_fall() {
         assert!(p.rules().falls().is_empty() && p.rules().both_stand());
     }
     println!("G27 2.3: the last hit of seed {DEFAULT_SEED} lands at clock {last}; the end of the match shows no ring; no fall in three loops of the preview");
+}
+
+// ---- G34 (docs/spec/G34_preview_rings_and_clean_result_screens.md) 2.1, 2.2 and 2.4 ----
+
+/// The kind of a box of `ring_free_boxes`, for the smallest gap of each kind.
+fn kind_of(name: &str) -> &'static str {
+    ["unit", "column", "number above the column", "name tag", "word", "number"].into_iter().filter(|k| name.starts_with(k)).max_by_key(|k| k.len()).unwrap_or("other")
+}
+
+/// G34 2.1: what is wrong with the preview rings of a screen, by the places, sizes and
+/// opacities the game draws with: a ring in a grown box of the words or arrows of the button,
+/// or a ring that touches a unit as drawn, a column, the number above it, a name tag or a word
+/// outside the button. With the smallest gap of each kind and the smallest gap to the grown
+/// boxes.
+fn ring_problems(p: &Pictures) -> (Vec<String>, Vec<(&'static str, f64, String)>) {
+    let mut problems = Vec::new();
+    let mut least: Vec<(&'static str, f64, String)> = Vec::new();
+    let mut keep = |kind: &'static str, g: f64, name: &str| match least.iter_mut().find(|(k, ..)| *k == kind) {
+        Some(l) if g < l.1 => *l = (kind, g, name.to_string()),
+        Some(_) => {}
+        None => least.push((kind, g, name.to_string())),
+    };
+    let boxes = button_word_boxes(p, layout());
+    let free = ring_free_boxes(p, art(), opaque(), layout());
+    for (k, ring) in preview_ring_bands(p).iter().enumerate() {
+        for (name, b) in &boxes {
+            let g = ring_gap(ring, grown(*b, RING_BOX_GROW));
+            keep("grown box", g, name);
+            if g <= 0.0 {
+                problems.push(format!("ring {k} lies in the grown box of {name} ({g:.2})"));
+            }
+        }
+        for (name, b) in &free {
+            let g = ring_gap(ring, *b);
+            keep(kind_of(name), g, name);
+            if g <= 0.0 {
+                problems.push(format!("ring {k} touches {name} ({g:.2})"));
+            }
+        }
+    }
+    (problems, least)
+}
+
+#[test]
+fn g34_2_1_the_preview_rings_leave_the_button_words_free_and_touch_nothing() {
+    use frontline_swap::board::screen::button_box;
+    use frontline_swap::board::view::preview_loop;
+    let steps = preview_loop();
+    assert_eq!(steps.len() as u64, frontline_swap::board::PREVIEW_LOOP_STEPS);
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let mut least: Vec<(&'static str, f64, String, String)> = Vec::new();
+        for s in &steps {
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            let rings = preview_ring_bands(&p);
+            assert_eq!(rings.len(), 2, "{lang:?} {}: two rings", s.name);
+            // At least one ring is there outside the button's box with an opacity above 0.
+            let button = button_box(&p).expect("the button");
+            assert!(rings.iter().any(|r| r.alpha > 0 && r.leaves(button)), "{lang:?} {}: a ring shows outside the button: {rings:?}", s.name);
+            let (problems, gaps) = ring_problems(&p);
+            assert!(problems.is_empty(), "{lang:?} {}: {problems:?}", s.name);
+            for (kind, g, name) in gaps {
+                match least.iter_mut().find(|l| l.0 == kind) {
+                    Some(l) if g < l.1 => *l = (kind, g, name, s.name.clone()),
+                    Some(_) => {}
+                    None => least.push((kind, g, name, s.name.clone())),
+                }
+            }
+        }
+        let first = screen(&steps[0].control, &steps[0].look, &steps[0].talk, art(), layout(), &w);
+        for (name, b) in button_word_boxes(&first, layout()) {
+            let g = grown(b, RING_BOX_GROW);
+            println!("G34 2.1 {lang:?}: {name} box x {:.1}, y {:.1}, {:.1} x {:.1}; grown x {:.1}..{:.1}, y {:.1}..{:.1}", b.0, b.1, b.2, b.3, g.0, g.0 + g.2, g.1, g.1 + g.3);
+        }
+        for kind in ["grown box", "unit", "column", "number above the column", "name tag", "word", "number"] {
+            match least.iter().find(|l| l.0 == kind) {
+                Some((_, g, name, step)) => println!("G34 2.1 {lang:?}: the smallest gap of a ring to a {kind}: {g:.2} px ({name}, {step})"),
+                None => println!("G34 2.1 {lang:?}: no {kind} on the preview screens"),
+            }
+        }
+        for kind in ["grown box", "unit", "column", "number above the column", "name tag", "word"] {
+            assert!(least.iter().any(|l| l.0 == kind), "{lang:?}: a {kind} was measured");
+        }
+    }
+    // Two rings made for the test only, on the first step: one put through a name tag, one put
+    // through a unit. The same check finds each.
+    let w = Words::of(Lang::English);
+    let p = screen(&steps[0].control, &steps[0].look, &steps[0].talk, art(), layout(), &w);
+    let free = ring_free_boxes(&p, art(), opaque(), layout());
+    for kind in ["name tag", "unit"] {
+        let (name, b) = free.iter().find(|(n, _)| n.starts_with(kind)).expect("the box");
+        let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
+        let mut q = p.clone();
+        q.items.push(Picture { what: What::G8(Part::Ring), draw: Draw::Shape(Shape::Ring { x: cx + 20.0, y: cy, r: 20.0, thickness: 5.0, colour: [110, 200, 255, 255] }) });
+        let (problems, _) = ring_problems(&q);
+        assert!(problems.iter().any(|m| m.contains(name.as_str())), "a ring through {name}: {problems:?}");
+        println!("G34 2.1: a ring made for the test through {name} (centre x {:.1}, y {cy:.1}, radius 20): found: {problems:?}", cx + 20.0);
+    }
+}
+
+#[test]
+fn g34_2_2_the_result_screen_draws_no_column() {
+    use frontline_swap::board::screen::{is_column, match_items, result_column_items};
+    let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
+    let mut scenes: Vec<_> = word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())).collect();
+    scenes.push(ring_moment().expect("the moment of G24 2.2").1);
+    assert_eq!(scenes.len(), 5);
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        for s in &scenes {
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            // A screen of the match would draw both columns here, so the check can see them.
+            let columns = result_column_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            for u in Unit::BOTH {
+                for part in [Part::Column(u), Part::Fill(u), Part::ColumnEdge(u)] {
+                    assert!(columns.iter().any(|i| i.what == What::G8(part)), "{lang:?} {}: {part:?} in a screen of the match", s.name);
+                }
+            }
+            // The result screen draws none of them, nor any other part of a column.
+            assert!(!p.items.iter().any(|i| is_column(i.what)), "{lang:?} {}: no column drawn", s.name);
+            // The background, the units and the hunters stay under the layer.
+            let layer = p.items.iter().position(|i| i.what == What::WordBox("result_layer")).unwrap();
+            let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
+            assert!(under.contains(&What::G8(Part::Background)));
+            let hunters: Vec<What> = match_items(&s.control, &s.look, &s.talk, art(), layout(), &w).items.iter().map(|i| i.what).filter(|w| matches!(w, What::Hunter(_))).collect();
+            for want in Unit::BOTH.iter().map(|&u| What::Unit(u)).chain(hunters.iter().copied()) {
+                assert!(under.contains(&want), "{lang:?} {}: {want:?} under the layer", s.name);
+            }
+            println!(
+                "G34 2.2 {lang:?} {}: a screen of the match would draw {} parts of the columns ({} columns); drawn on the result screen 0; hunters under the layer {}",
+                s.name,
+                columns.len(),
+                columns.iter().filter(|i| matches!(i.what, What::G8(Part::Column(_)))).count(),
+                hunters.len()
+            );
+        }
+    }
+    // In a match, in the preview and on the start band the columns stay.
+    let w = Words::of(Lang::English);
+    let mut seen = 0;
+    for s in word_scenes(DEFAULT_SEED).into_iter().filter(|s| s.control.preview().is_some() || s.control.real().phase() != Phase::Over) {
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        for u in Unit::BOTH {
+            assert!(p.items.iter().any(|i| i.what == What::G8(Part::Column(u))), "{}: column {u:?}", s.name);
+        }
+        seen += 1;
+    }
+    println!("G34 2.2: both columns drawn in {seen} scenes of the preview, the start band and a match");
+}
+
+/// A box of a screen that `unit_down` of SMALL may not overlap, by its name.
+fn down_others(p: &Pictures, drawn: &Label) -> Vec<(String, (f64, f64, f64, f64))> {
+    p.items
+        .iter()
+        .filter(|i| i.draw != Draw::Label(drawn.clone()))
+        .filter_map(|i| {
+            let name = match (i.what, &i.draw) {
+                (What::G8(Part::Column(Unit::Big)), _) => "the column of BIG".to_string(),
+                (What::G8(Part::Hp(u)), _) => format!("the number above the column of {}", u.name()),
+                (What::TagPlate(u) | What::Tag(u), _) => format!("name tag {}", u.name()),
+                (What::WordBox("sign_took"), _) => "sign".to_string(),
+                (_, Draw::Label(l)) => format!("word {}", l.key),
+                (w, Draw::Shape(Shape::Text { text, .. })) => format!("number {w:?} {text:?}"),
+                _ => return None,
+            };
+            frontline_swap::board::view::picture_bounds(layout(), &i.draw).map(|b| (name, b))
+        })
+        .collect()
+}
+
+/// G34 2.4: what is wrong with words of `unit_down` of SMALL on a screen: an overlap with the
+/// column of BIG, the number above it, or any other word, number, name tag or sign (boxes that
+/// only share an edge, to within 0.01 px, do not overlap); a box not whole on the screen; a box
+/// that neither overlaps the column of SMALL from left to right nor shares an edge with it.
+/// `drawn` is the label of the screen that `words` stands in for. Also the gap to BIG's column.
+fn down_problems(p: &Pictures, words: &Label, drawn: &Label) -> (Vec<String>, f64) {
+    let b = words.glyph_box(layout()).expect("the box of the words");
+    let mut problems = Vec::new();
+    let mut big_gap = f64::INFINITY;
+    for (name, o) in down_others(p, drawn) {
+        let g = gap(b, o);
+        if name == "the column of BIG" {
+            big_gap = g;
+        }
+        if g < -0.01 {
+            problems.push(format!("overlaps {name} by {:.2} px", -g));
+        }
+    }
+    if b.0 < 0.0 || b.1 < 0.0 || b.0 + b.2 > 960.0 || b.1 + b.3 > 540.0 {
+        problems.push(format!("not whole on the screen: {b:?}"));
+    }
+    let small = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+        (What::G8(Part::Column(Unit::Small)), Draw::Shape(Shape::Rect { x, w, .. })) => Some((*x, *x + *w)),
+        _ => None,
+    });
+    let (s0, s1) = small.expect("the column of SMALL");
+    let across = (s0 - (b.0 + b.2)).max(b.0 - s1);
+    if across > 0.01 {
+        problems.push(format!("{across:.2} px away from the column of SMALL from left to right"));
+    }
+    (problems, big_gap)
+}
+
+#[test]
+fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
+    use frontline_swap::board::screen::down_label;
+    use frontline_swap::board::{column_box, down_size, View};
+    let started = std::time::Instant::now();
+    let sets = Lang::BOTH.map(Words::of);
+    #[derive(Default)]
+    struct Seen {
+        steps: usize,
+        moving: usize,
+        both_down: usize,
+        least_still: Option<(f64, String)>,
+        farthest: (f64, String),
+        farthest_still: (f64, String),
+        g10a_found: usize,
+    }
+    let mut seen: [Seen; 2] = Default::default();
+    let mut matches = 0;
+    for seed in std::iter::once(DEFAULT_SEED).chain(1..=60) {
+        for player in frontline_swap::autoplay::ALL {
+            matches += 1;
+            let mut c = Control::new(seed);
+            let (mut look, mut talk) = (Look::new(), Talk::new());
+            // The box of the words and the two columns at the step before, in each word set.
+            let mut before: [Option<((f64, f64, f64, f64), (f64, f64, f64, f64), (f64, f64, f64, f64))>; 2] = [None, None];
+            while c.real().phase() != Phase::Over {
+                autoplay_frame(&mut c, player);
+                look.frame(1.0 / 60.0, &c);
+                talk.frame(&look, &c);
+                let m = c.real();
+                if m.phase() == Phase::Over || m.down_time(Unit::Small) == 0 {
+                    before = [None, None];
+                    continue;
+                }
+                let v = View::of(&c);
+                let (s_col, b_col) = (column_box(m, v.places, Unit::Small), column_box(m, v.places, Unit::Big));
+                for (k, w) in sets.iter().enumerate() {
+                    let at = format!("{:?} seed {seed} {} clock {}", w.lang, player.name(), m.clock());
+                    let p = screen(&c, &look, &talk, art(), layout(), w);
+                    let words = down_label(&v, layout(), w, Unit::Small).expect("SMALL is down");
+                    assert!(p.items.iter().any(|i| i.draw == Draw::Label(words.clone())), "{at}: the screen draws the words");
+                    let (problems, big_gap) = down_problems(&p, &words, &words);
+                    assert!(problems.is_empty(), "{at}: {problems:?}");
+                    let b = words.glyph_box(layout()).unwrap();
+                    let s = &mut seen[k];
+                    s.steps += 1;
+                    if m.down_time(Unit::Big) > 0 {
+                        s.both_down += 1;
+                    }
+                    if let Some((pb, ps, pg)) = before[k] {
+                        let moved = (b.0 - pb.0).abs().max((b.0 + b.2 - pb.0 - pb.2).abs()).max((b.1 - pb.1).abs());
+                        let still = (s_col.0 - ps.0).abs() < 0.1 && (b_col.0 - pg.0).abs() < 0.1;
+                        if moved > s.farthest.0 {
+                            s.farthest = (moved, at.clone());
+                        }
+                        if still {
+                            assert!(moved < 2.0, "{at}: the words move {moved:.2} px while both columns stand still");
+                            if moved > s.farthest_still.0 {
+                                s.farthest_still = (moved, at.clone());
+                            }
+                            if s.least_still.as_ref().is_none_or(|(l, _)| big_gap < *l) {
+                                s.least_still = Some((big_gap, at.clone()));
+                            }
+                        } else {
+                            s.moving += 1;
+                        }
+                    }
+                    before[k] = Some((b, s_col, b_col));
+                    // The same check with the words put back at the place of G10a.
+                    let g10a = Label::left("unit_down", words.text.clone(), words.size, v.places.x(Unit::Small) - down_size(Unit::Small).0 / 2.0 - 26.0, words.baseline, words.colour);
+                    if !down_problems(&p, &g10a, &words).0.is_empty() {
+                        s.g10a_found += 1;
+                    }
+                }
+            }
+        }
+    }
+    for (k, s) in seen.iter().enumerate() {
+        let lang = sets[k].lang;
+        assert!(s.steps > 0 && s.moving > 0 && s.both_down > 0, "{lang:?}: steps {}, in a change of places {}, both down {}", s.steps, s.moving, s.both_down);
+        assert!(s.g10a_found > 0, "{lang:?}: the check finds the words at the place of G10a");
+        let (least, at) = s.least_still.clone().expect("a step with both columns still");
+        println!(
+            "G34 2.4 {lang:?}: {matches} matches; {} steps with SMALL down looked at, {} of them in a change of places, {} with both units down; the smallest gap to the column of BIG while both columns stand still {least:.2} px ({at}); the farthest the words move in one step {:.2} px ({}), while both columns stand still {:.2} px ({}); with the words at the place of G10a the check fails at {} steps",
+            s.steps,
+            s.moving,
+            s.both_down,
+            s.farthest.0,
+            s.farthest.1,
+            s.farthest_still.0,
+            s.farthest_still.1,
+            s.g10a_found
+        );
+    }
+    println!("G34 2.4: the test took {:.1} s", started.elapsed().as_secs_f64());
+}
+
+#[test]
+fn g34_2_4_the_new_pictures_show_small_falling_in_front_and_both_down() {
+    use frontline_swap::board::screen::{down_scenes, DOWN_SCENE_STEPS};
+    let scenes = down_scenes(DEFAULT_SEED);
+    assert_eq!(scenes.len(), DOWN_SCENE_STEPS + 2);
+    let first = scenes[0].control.real();
+    assert!(first.front() == Unit::Small && first.stands(Unit::Small), "the step before SMALL falls in front");
+    for (k, s) in scenes[1..=DOWN_SCENE_STEPS].iter().enumerate() {
+        assert_eq!(s.name, format!("small_falls_in_front_{:02}", k + 1));
+        assert_eq!(s.control.real().clock(), first.clock() + k as u32 + 1, "one step after the other");
+    }
+    assert!(!scenes[1].control.real().stands(Unit::Small), "SMALL falls");
+    let last = scenes.last().unwrap();
+    assert_eq!(last.name, "both_down_slowmash");
+    assert!(last.control.real().down_time(Unit::Big) > 0 && last.control.real().down_time(Unit::Small) > 0);
+    println!(
+        "G34 2.4 new pictures: {} at clock {} to {} (Idle), {} at clock {} (SlowMash)",
+        scenes[0].name,
+        first.clock(),
+        scenes[DOWN_SCENE_STEPS].control.real().clock(),
+        last.name,
+        last.control.real().clock()
+    );
 }

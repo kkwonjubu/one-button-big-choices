@@ -24,22 +24,35 @@
 //! that the build of the earlier pictures gave it (`earlier_line`); the summary gives each of
 //! the six lines earlier and now, and the program ends with exit code 1 when a placeholder is
 //! left unfilled in one of them (`unfilled`).
+//!
+//! `... -- <out-folder> [<left> <top>] --earlier <earlier-folder>`
+//!
+//! G34 check 2 (j): with `--earlier` and the folder of the pictures of the commit before, every
+//! picture written is compared with the one of the same name there in every channel
+//! (`explain`): a pixel that differs at all is changed. A picture of the result screen is drawn
+//! once more with the panels put back (G34 2.3); the changed pixels that this picture does not
+//! give back as in the earlier PNG are unexplained. The program ends with exit code 1 when one
+//! is. Without the option it works as before. Always, at every result screen, the pixels where
+//! the panels would be are compared with a picture with them left out and with one with them
+//! drawn (`panel_pixels`), and one pixel put into the middle of the scout is found
+//! (`scout_check`).
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use gold_keeper::font::{Align, FontMetrics};
 use gold_keeper::render::{
-    distinct_colours, draw_frame, draw_games_button, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
+    distinct_colours, draw_frame, draw_games_button, flip_rows, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
 };
 use gold_keeper::rules::{Match, Phase};
 use gold_keeper::screens::{
-    best_text, fit_values, fix_text, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_BOX, RESULT_MAX_WIDTH,
-    WHITE,
+    best_text, fit_values, fix_text, frame, key_sizes, panel_texts, picture_scenes, result_items, Frame, TextItem, PANEL_KEYS, RESULT_BOX,
+    RESULT_MAX_WIDTH, WHITE,
 };
 use gold_keeper::{fix_line, tenths, FixLine};
-use gold_keeper::web::booth::{games_button, BUTTON};
-use gold_keeper::view::{SCREEN_H, SCREEN_W};
+use gold_keeper::web::booth::{games_button, GamesButton, BUTTON};
+use gold_keeper::view::{cell_dest, layout, SCREEN_H, SCREEN_W};
 use gold_keeper::words::{Value, Words, ENGLISH, KEYS, KOREAN};
 use macroquad::prelude::*;
 
@@ -245,14 +258,164 @@ const PIXELS_ABOVE_LIMIT: usize = 200;
 /// The folder of earlier pictures: the last argument when there is one after the output
 /// folder (and after the window place, when that is given); with the window place, it may be
 /// followed by the word file of the build that made them.
-fn earlier_folder() -> (Option<PathBuf>, Option<PathBuf>) {
-    let args: Vec<String> = std::env::args().collect();
+fn earlier_folder(args: &[String]) -> (Option<PathBuf>, Option<PathBuf>) {
     match args.len() {
         3 => (Some(PathBuf::from(&args[2])), None),
         5 => (Some(PathBuf::from(&args[4])), None),
         6 => (Some(PathBuf::from(&args[4])), Some(PathBuf::from(&args[5]))),
         _ => (None, None),
     }
+}
+
+/// The option of G34 check 2 (j), followed by the folder of the earlier pictures.
+const EARLIER_OPTION: &str = "--earlier";
+
+/// The arguments without `--earlier <folder>`, and that folder.
+fn split_args(mut args: Vec<String>) -> (Vec<String>, Option<PathBuf>) {
+    let exact = args.iter().position(|a| a == EARLIER_OPTION).map(|i| {
+        let folder = args.get(i + 1).cloned().expect("a folder after --earlier");
+        args.drain(i..i + 2);
+        PathBuf::from(folder)
+    });
+    (args, exact)
+}
+
+/// A picture as captured: rows from the top, every alpha 255.
+fn capture(art: &Art, text: &Text, fm: &FontMetrics, f: &Frame, button: Option<&GamesButton>) -> Vec<u8> {
+    draw_frame(art, text, fm, f);
+    if let Some(b) = button {
+        draw_games_button(text, fm, b);
+    }
+    let mut img = get_screen_data();
+    set_opaque(&mut img.bytes);
+    flip_rows(&mut img.bytes, img.width as usize, img.height as usize);
+    img.bytes
+}
+
+/// The boxes where the panels of G4 would be (`layout::panels`), in whole pixels.
+fn panel_boxes() -> Vec<PixelBox> {
+    layout::panels().into_iter().map(|(_, b)| pixel_box(b)).collect()
+}
+
+/// G34: an error unless every picture of `pictures` (a name and its bytes) has `width` x
+/// `height` pixels of four bytes each.
+fn full_size(pictures: &[(&str, &[u8])], width: u32, height: u32) -> Result<(), String> {
+    let want = width as usize * height as usize * 4;
+    match pictures.iter().find(|(_, p)| p.len() != want) {
+        Some((name, p)) => Err(format!("the picture {name} has {} bytes, not {want} ({width} x {height} x 4)", p.len())),
+        None => Ok(()),
+    }
+}
+
+/// G34 2.3 (r): of two pictures of `width` x `height` (rows from the top), the pixels inside one
+/// of `boxes`, and how many of them differ in any channel. An error when a picture has another
+/// size or no pixel is compared.
+fn panel_pixels(a: &[u8], b: &[u8], width: u32, height: u32, boxes: &[PixelBox]) -> Result<(usize, usize), String> {
+    full_size(&[("now", a), ("other", b)], width, height)?;
+    let mut compared = 0;
+    let mut differ = 0;
+    for (i, (pa, pb)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
+        let (x, y) = ((i % width as usize) as i64, (i / width as usize) as i64);
+        if boxes.iter().any(|b| x >= b.0 && x < b.2 && y >= b.1 && y < b.3) {
+            compared += 1;
+            if pa != pb {
+                differ += 1;
+            }
+        }
+    }
+    if compared == 0 {
+        return Err("no pixel compared where the panels would be".to_string());
+    }
+    Ok((compared, differ))
+}
+
+/// G34 check 2 (j) for one picture: the pixels that differ from the earlier picture in any
+/// channel, and those of them that the picture with the earlier things put back does not give
+/// back as in the earlier picture (all of them when nothing is put back), with the first of
+/// them (x, y; rows from the top). Pixels where the put-back picture differs from the earlier
+/// one count as unexplained too. An error when a picture is not `width` x `height`.
+#[derive(Debug, PartialEq)]
+struct Explained {
+    changed: usize,
+    unexplained: usize,
+    first: Option<(usize, usize)>,
+}
+
+fn explain(now: &[u8], earlier: &[u8], put_back: Option<&[u8]>, width: u32, height: u32) -> Result<Explained, String> {
+    full_size(&[("now", now), ("earlier", earlier)], width, height)?;
+    if let Some(p) = put_back {
+        full_size(&[("put back", p)], width, height)?;
+    }
+    let mut e = Explained { changed: 0, unexplained: 0, first: None };
+    for (i, (a, b)) in now.chunks_exact(4).zip(earlier.chunks_exact(4)).enumerate() {
+        let changed = a != b;
+        let back = put_back.map_or(!changed, |p| &p[i * 4..i * 4 + 4] == b);
+        if changed {
+            e.changed += 1;
+        }
+        if (changed || put_back.is_some()) && !back {
+            e.unexplained += 1;
+            e.first.get_or_insert((i % width as usize, i / width as usize));
+        }
+    }
+    Ok(e)
+}
+
+/// The exact comparison of G34 check 2 (j): every picture written against the one of the same
+/// name in `earlier`, both read from disk; a picture of the result screen with the picture
+/// drawn with the panels put back. One summary line per picture. Returns the count of pictures
+/// with an unexplained pixel (a missing picture or another size counts).
+fn explain_lines(dir: &std::path::Path, earlier: &std::path::Path, files: &[String], put_back: &HashMap<String, Vec<u8>>, summary: &mut String) -> usize {
+    let mut failed = 0;
+    let mut changed_files = Vec::new();
+    for file in files {
+        let read = |d: &std::path::Path| std::fs::read(d.join(file)).ok().and_then(|b| Image::from_file_with_format(&b, None).ok());
+        let (Some(now), Some(before)) = (read(dir), read(earlier)) else {
+            failed += 1;
+            writeln!(summary, "exact {file}: NOT READ (now or earlier)").unwrap();
+            continue;
+        };
+        if (now.width, now.height) != (before.width, before.height) {
+            failed += 1;
+            writeln!(summary, "exact {file}: OTHER SIZE").unwrap();
+            continue;
+        }
+        let back = put_back.get(file).map(Vec::as_slice);
+        let e = match explain(&now.bytes, &before.bytes, back, SCREEN_W as u32, SCREEN_H as u32) {
+            Ok(e) => e,
+            Err(why) => {
+                failed += 1;
+                writeln!(summary, "exact {file}: FAILED: {why}").unwrap();
+                continue;
+            }
+        };
+        if e.changed == 0 && e.unexplained == 0 {
+            writeln!(summary, "exact {file}: the same in every pixel").unwrap();
+            continue;
+        }
+        changed_files.push(file.clone());
+        if e.unexplained > 0 {
+            failed += 1;
+        }
+        writeln!(
+            summary,
+            "exact {file}: {} pixels changed; {} ({}); unexplained {}{}",
+            e.changed,
+            if back.is_some() { "drawn again with the panels put back" } else { "nothing put back" },
+            if back.is_some() && e.unexplained == 0 { "the same as the earlier picture in every pixel" } else { "NOT the same as the earlier picture" },
+            e.unexplained,
+            e.first.map_or(String::new(), |(x, y)| format!(", the first at x {x}, y {y}"))
+        )
+        .unwrap();
+    }
+    writeln!(
+        summary,
+        "exact comparison with the earlier pictures: {} pictures, {} changed {changed_files:?}, {failed} with an unexplained pixel",
+        files.len(),
+        changed_files.len()
+    )
+    .unwrap();
+    failed
 }
 
 /// The six result lines of G29 2.2, the only lines whose words changed.
@@ -602,18 +765,14 @@ fn fit_result_lines(words: &Words, fm: &FontMetrics) -> Vec<TextItem> {
 #[macroquad::main(conf)]
 async fn main() {
     // The window place comes first, before the pictures of the game are loaded.
-    let asked = place::asked_place(&std::env::args().collect::<Vec<_>>(), 2);
+    let (args, exact_earlier) = split_args(std::env::args().collect());
+    let asked = place::asked_place(&args, 2);
     let moved = match asked {
         Some((left, top)) => place::move_to(left, top),
         None => false,
     };
     let frame_after_move = place::frame_line("after the move", asked);
-    let dir = PathBuf::from(
-        std::env::args()
-            .nth(1)
-            .filter(|d| !d.is_empty())
-            .expect("give the output folder"),
-    );
+    let dir = PathBuf::from(args.get(1).filter(|d| !d.is_empty()).expect("give the output folder"));
     std::fs::create_dir_all(&dir).expect("output folder");
 
     let mut summary = String::new();
@@ -666,7 +825,7 @@ async fn main() {
 
     let words = Words::active();
     // The words of the build that made the earlier pictures, for the exact comparison.
-    let (earlier, earlier_words_file) = earlier_folder();
+    let (earlier, earlier_words_file) = earlier_folder(&args);
     let earlier_words = earlier_words_file.map(|p| {
         let file = std::fs::read_to_string(&p).expect("the earlier word file");
         Words::parse(&file).expect("the earlier word file parses")
@@ -756,6 +915,13 @@ async fn main() {
     let mut next = 0;
     let mut empty = 0;
     let mut lowest_written = 255u8;
+    // G34: the captures made besides one per scene; the pictures drawn with the panels put back;
+    // the result screens at which the panel check fails; the scene for the scout check.
+    let mut extra = 0u64;
+    let mut put_back: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut panel_failed = 0;
+    let boxes = panel_boxes();
+    let mut scout_scene: Option<(String, Vec<u8>, (usize, usize))> = None;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let (name, g) = &scenes[next];
         let f = frame(g, &art.stage, &words, &fm);
@@ -783,6 +949,51 @@ async fn main() {
             let file = format!("{:02}_{name}.png", next + 1);
             img.export_png(dir.join(&file).to_str().expect("path"));
             written.push(file.clone());
+            let (w, h) = (u32::from(img.width), u32::from(img.height));
+            let mut now = img.bytes.clone();
+            flip_rows(&mut now, w as usize, h as usize);
+            if g.real().phase() == Phase::Over {
+                // G34 2.3 (r): the same moment with the panels left out and with them drawn.
+                let button_here = name.starts_with("games_").then_some(&button);
+                let mut left_out = f.clone();
+                left_out.panels = false;
+                left_out.panel_texts.retain(|t| !PANEL_KEYS.contains(&t.key));
+                let mut drawn = f.clone();
+                drawn.panels = true;
+                drawn.panel_texts = panel_texts(&f.view, f.show_time, &art.stage, &words, &fm).0;
+                let without = capture(&art, &text, &fm, &left_out, button_here);
+                let with = capture(&art, &text, &fm, &drawn, button_here);
+                extra += 2;
+                // The screen is 1280 x 720 (`check_capture_size`); every picture must be that.
+                let (sw, sh) = (SCREEN_W as u32, SCREEN_H as u32);
+                match (panel_pixels(&now, &without, sw, sh, &boxes), panel_pixels(&now, &with, sw, sh, &boxes)) {
+                    (Ok((compared, differ_without)), Ok((compared_with, differ_with))) => {
+                        let ok = differ_without == 0 && differ_with > 0 && compared == compared_with;
+                        if !ok {
+                            panel_failed += 1;
+                        }
+                        writeln!(
+                            summary,
+                            "panels {file}: {compared} pixels where the panels would be; differ from the picture with them left out: {differ_without}; from the picture with them drawn: {differ_with} ({})",
+                            if ok { "ok" } else { "FAILED" }
+                        )
+                        .unwrap();
+                    }
+                    (a, b) => {
+                        panel_failed += 1;
+                        writeln!(summary, "panels {file}: FAILED: {:?} {:?}", a.err(), b.err()).unwrap();
+                    }
+                }
+                put_back.insert(file.clone(), with);
+            } else if scout_scene.is_none() {
+                if let Some(s) = &f.view.scout {
+                    let (x, y, cw, ch) = cell_dest(&art.stage.rig, s, f.view.cam, f.view.zoom);
+                    let at = ((x + cw / 2.0) as usize, (y + ch / 2.0) as usize);
+                    if at.0 < w as usize && at.1 < h as usize {
+                        scout_scene = Some((file.clone(), now.clone(), at));
+                    }
+                }
+            }
             if let Some(old) = &earlier_words {
                 // The six lines of a result scene, as drawn before and now, with their boxes.
                 let lines = if g.real().phase() == Phase::Over {
@@ -816,10 +1027,10 @@ async fn main() {
         next_frame().await;
     }
     let end = texture_probe();
-    let expected = mid + next as u64 + 1;
+    let expected = mid + next as u64 + extra + 1;
     writeln!(
         summary,
-        "texture check over all scenes: probe ids {mid} -> {end}, {next} screen captures ({}); glyphs drawn that were not baked: {} {:?}",
+        "texture check over all scenes: probe ids {mid} -> {end}, {next} screen captures and {extra} more for the panel check ({}); glyphs drawn that were not baked: {} {:?}",
         if end == expected { "no other texture made" } else { "TEXTURE MADE" },
         text.misses(),
         text.missed()
@@ -843,6 +1054,47 @@ async fn main() {
             0
         }
     };
+    writeln!(summary, "panel check of G34 2.3: {} result screens, {panel_failed} failed", put_back.len()).unwrap();
+    // G34 check 2 (j): the check can fail: one pixel put into the middle of the scout is found.
+    let scout_found = match &scout_scene {
+        Some((file, now, (x, y))) => {
+            let mut planted = now.clone();
+            let i = (y * SCREEN_W as usize + x) * 4;
+            for c in 0..3 {
+                planted[i + c] = 255 - planted[i + c];
+            }
+            match explain(&planted, now, None, SCREEN_W as u32, SCREEN_H as u32) {
+                Ok(e) => {
+                    let found = e.changed == 1 && e.unexplained == 1 && e.first == Some((*x, *y));
+                    writeln!(
+                        summary,
+                        "scout check: one pixel put into the middle of the scout in {file} at x {x}, y {y}: {} changed, {} unexplained, first at {:?} ({})",
+                        e.changed,
+                        e.unexplained,
+                        e.first,
+                        if found { "found" } else { "NOT FOUND" }
+                    )
+                    .unwrap();
+                    found
+                }
+                Err(why) => {
+                    writeln!(summary, "scout check: FAILED: {why}").unwrap();
+                    false
+                }
+            }
+        }
+        None => {
+            writeln!(summary, "scout check: NO SCENE WITH THE SCOUT").unwrap();
+            false
+        }
+    };
+    let unexplained = match &exact_earlier {
+        Some(folder) => explain_lines(&dir, folder, &written, &put_back, &mut summary),
+        None => {
+            writeln!(summary, "exact comparison of G34 check 2: not asked").unwrap();
+            0
+        }
+    };
     if earlier_words.is_some() {
         writeln!(summary, "six lines with a placeholder left unfilled, earlier or now: {}", unfilled_lines.len()).unwrap();
         for u in &unfilled_lines {
@@ -863,11 +1115,73 @@ async fn main() {
         eprintln!("{} texts under the GAMES button", covered.len());
         std::process::exit(1);
     }
+    if panel_failed > 0 || put_back.is_empty() || !scout_found || unexplained > 0 {
+        eprintln!("G34: panel check failed at {panel_failed} result screens; scout check found: {scout_found}; {unexplained} pictures with an unexplained pixel");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// G34 check 2 (j): of two 4 x 2 pictures that differ in two pixels, nothing put back
+    /// leaves both unexplained; a put-back picture equal to the earlier one explains both; a
+    /// put-back picture that differs from the earlier one in one more pixel leaves that pixel.
+    #[test]
+    fn exact_compare_explains_only_what_is_put_back() {
+        let earlier = vec![10u8; 4 * 4 * 2];
+        let mut now = earlier.clone();
+        now[4 * 1] = 11;
+        now[4 * 6 + 2] = 0;
+        assert_eq!(explain(&now, &earlier, None, 4, 2), Ok(Explained { changed: 2, unexplained: 2, first: Some((1, 0)) }));
+        assert_eq!(explain(&now, &earlier, Some(&earlier), 4, 2), Ok(Explained { changed: 2, unexplained: 0, first: None }));
+        let mut back = earlier.clone();
+        back[4 * 7 + 3] = 9;
+        assert_eq!(explain(&now, &earlier, Some(&back), 4, 2), Ok(Explained { changed: 2, unexplained: 1, first: Some((3, 1)) }));
+        assert_eq!(explain(&earlier, &earlier, None, 4, 2), Ok(Explained { changed: 0, unexplained: 0, first: None }));
+    }
+
+    /// G34 (correction at the middle stop): `explain` fails when any picture it takes is empty,
+    /// short or longer, each in turn: the one now, the earlier one and the one put back.
+    #[test]
+    fn exact_compare_fails_on_an_empty_or_short_picture() {
+        let full = vec![10u8; 4 * 4 * 2];
+        for bad in [Vec::new(), vec![10u8; 4 * 4 * 2 - 4], vec![10u8; 4 * 4 * 2 - 1], vec![10u8; 4 * 4 * 2 + 4]] {
+            assert!(explain(&bad, &full, None, 4, 2).is_err(), "now of {} bytes", bad.len());
+            assert!(explain(&full, &bad, None, 4, 2).is_err(), "earlier of {} bytes", bad.len());
+            assert!(explain(&full, &full, Some(&bad), 4, 2).is_err(), "put back of {} bytes", bad.len());
+            assert!(explain(&bad, &bad, Some(&bad), 4, 2).is_err(), "all of {} bytes", bad.len());
+        }
+    }
+
+    /// G34 (correction at the middle stop): `panel_pixels` fails when either picture is empty,
+    /// short or longer, and when no pixel lies in the boxes; with full pictures it counts.
+    #[test]
+    fn panel_comparison_fails_on_an_empty_or_short_picture_or_no_pixel() {
+        let full = vec![10u8; 4 * 4 * 2];
+        let mut other = full.clone();
+        other[4 * 5] = 0;
+        let boxes = [(0, 0, 4, 2)];
+        assert_eq!(panel_pixels(&full, &other, 4, 2, &boxes), Ok((8, 1)));
+        for bad in [Vec::new(), vec![10u8; 4 * 4 * 2 - 4], vec![10u8; 4 * 4 * 2 + 4]] {
+            assert!(panel_pixels(&bad, &full, 4, 2, &boxes).is_err(), "now of {} bytes", bad.len());
+            assert!(panel_pixels(&full, &bad, 4, 2, &boxes).is_err(), "other of {} bytes", bad.len());
+        }
+        assert!(panel_pixels(&full, &other, 4, 2, &[]).is_err(), "no box");
+        assert!(panel_pixels(&full, &other, 4, 2, &[(10, 10, 20, 20)]).is_err(), "a box off the picture");
+    }
+
+    /// `--earlier <folder>` is taken out of the arguments, so the other forms read as before.
+    #[test]
+    fn the_earlier_option_leaves_the_other_arguments() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (rest, folder) = split_args(args(&["p", "out", "-1280", "600", "--earlier", "old"]));
+        assert_eq!((rest, folder), (args(&["p", "out", "-1280", "600"]), Some(PathBuf::from("old"))));
+        assert_eq!(earlier_folder(&args(&["p", "out", "-1280", "600"])), (None, None));
+        let (rest, folder) = split_args(args(&["p", "out", "old"]));
+        assert_eq!((rest.len(), folder), (3, None));
+    }
 
     /// G29 check 8 can fail: of two 10 x 8 pictures that differ in one pixel inside a line box
     /// and one pixel outside it, the first counts inside and the second outside.

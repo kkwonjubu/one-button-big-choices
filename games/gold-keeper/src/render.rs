@@ -11,7 +11,7 @@ use macroquad::miniquad::{
 use macroquad::prelude::*;
 
 use crate::font::{step_for, Align, FontMetrics, EXTRA_CHARS, KOREAN_STEPS, LADDER};
-use crate::screens::{Frame, Layer, PressDot, TextItem, LAYERS};
+use crate::screens::{panel_shapes, Frame, Layer, PanelShape, PressDot, TextItem, LAYERS};
 use crate::sheet::{find_marks, ClipId, Marks, P2};
 use crate::upright::{UprightScreen, UprightShape};
 use crate::view::{
@@ -665,50 +665,62 @@ pub fn draw_world(art: &Art, v: &ViewState) {
 
 }
 
-/// The shapes of the G4 panels; their words and numbers come with the frame.
-fn draw_panel_shapes(v: &ViewState, show_time: bool) {
-    // Kept gold.
-    let (hx, hy) = (layout::HEX_CENTRE.0 as f32, layout::HEX_CENTRE.1 as f32);
-    hexagon(hx, hy, layout::HEX_SIZE.0 as f32, layout::HEX_SIZE.1 as f32, TEAL, CYAN);
-
-    // Time left.
-    if show_time && v.time_text.is_some() {
-        let (bx, by, bw, bh) = layout::TIME_BAR;
-        draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.15));
-        draw_rectangle(bx as f32, by as f32, (bw * v.time_fraction.clamp(0.0, 1.0)) as f32, bh as f32, c(0.55, 0.8, 1.0, 1.0));
-    }
-
-    // Bank button.
-    let (x, y, w, h) = layout::BANK;
-    let fill = if v.bank_lit { c(0.1, 0.55, 0.62, 0.95) } else { TEAL };
-    draw_rectangle(x as f32, y as f32, w as f32, h as f32, fill);
-    draw_rectangle_lines(x as f32, y as f32, w as f32, h as f32, 3.0, CYAN);
-    let (bx, by, bw, bh) = layout::BANK_BAR;
-    if v.bank_bar > 0.0 {
-        draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.12));
-        draw_rectangle(bx as f32, by as f32, (bw * v.bank_bar) as f32, bh as f32, CYAN);
-    }
-
-    // Map.
-    let (mx, my, mw, mh) = layout::MAP_BOX;
-    draw_rectangle(mx as f32, my as f32, mw as f32, mh as f32, c(0.0, 0.0, 0.0, 0.5));
-    draw_rectangle_lines(mx as f32, my as f32, mw as f32, mh as f32, 2.0, c(0.7, 0.9, 1.0, 0.6));
+/// One shape of the G4 panels (`panel_shapes` gives which and in what order); their words and
+/// numbers come with the frame.
+fn draw_panel_shape(v: &ViewState, shape: PanelShape) {
     let (cx, cy) = (layout::MAP_CENTRE.0 as f32, layout::MAP_CENTRE.1 as f32);
-    draw_circle(cx, cy, layout::MAP_RADIUS as f32, c(0.04, 0.09, 0.11, 0.9));
-    draw_circle_lines(cx, cy, layout::MAP_RADIUS as f32, 2.0, c(0.7, 0.9, 1.0, 0.5));
-    for i in 0..=24 {
-        let p = map_path(f64::from(i) / 24.0);
-        draw_circle(p.x as f32, p.y as f32, 1.8, c(0.9, 0.9, 0.8, 0.6));
-    }
-    let camp = (cx + layout::MAP_CAMP.0 as f32, cy + layout::MAP_CAMP.1 as f32);
-    draw_circle(camp.0, camp.1, layout::MAP_CAMP_RADIUS as f32, c(0.35, 0.05, 0.05, 0.85));
-    draw_circle_lines(camp.0, camp.1, layout::MAP_CAMP_RADIUS as f32, 1.5, c(0.8, 0.2, 0.2, 0.8));
-    let base = (cx + layout::MAP_BASE.0 as f32, cy + layout::MAP_BASE.1 as f32);
-    draw_poly(base.0, base.1, 6, layout::MAP_BASE_RADIUS as f32, 30.0, CYAN);
-    draw_circle(v.map_scout.x as f32, v.map_scout.y as f32, 5.0, WHITE);
-    if let Some((p, pulse)) = v.map_hunter {
-        draw_circle(p.x as f32, p.y as f32, 5.0, c(1.0, 0.15, 0.1, 1.0));
-        draw_circle_lines(p.x as f32, p.y as f32, (8.0 + 6.0 * pulse) as f32, 2.0, c(1.0, 0.15, 0.1, (1.0 - 0.6 * pulse) as f32));
+    match shape {
+        PanelShape::Hexagon => {
+            let (hx, hy) = (layout::HEX_CENTRE.0 as f32, layout::HEX_CENTRE.1 as f32);
+            hexagon(hx, hy, layout::HEX_SIZE.0 as f32, layout::HEX_SIZE.1 as f32, TEAL, CYAN);
+        }
+        PanelShape::TimeBar => {
+            let (bx, by, bw, bh) = layout::TIME_BAR;
+            draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.15));
+            draw_rectangle(bx as f32, by as f32, (bw * v.time_fraction.clamp(0.0, 1.0)) as f32, bh as f32, c(0.55, 0.8, 1.0, 1.0));
+        }
+        PanelShape::BankButton => {
+            let (x, y, w, h) = layout::BANK;
+            let fill = if v.bank_lit { c(0.1, 0.55, 0.62, 0.95) } else { TEAL };
+            draw_rectangle(x as f32, y as f32, w as f32, h as f32, fill);
+            draw_rectangle_lines(x as f32, y as f32, w as f32, h as f32, 3.0, CYAN);
+        }
+        PanelShape::BankBar => {
+            let (bx, by, bw, bh) = layout::BANK_BAR;
+            draw_rectangle(bx as f32, by as f32, bw as f32, bh as f32, c(1.0, 1.0, 1.0, 0.12));
+            draw_rectangle(bx as f32, by as f32, (bw * v.bank_bar) as f32, bh as f32, CYAN);
+        }
+        PanelShape::MapBox => {
+            let (mx, my, mw, mh) = layout::MAP_BOX;
+            draw_rectangle(mx as f32, my as f32, mw as f32, mh as f32, c(0.0, 0.0, 0.0, 0.5));
+            draw_rectangle_lines(mx as f32, my as f32, mw as f32, mh as f32, 2.0, c(0.7, 0.9, 1.0, 0.6));
+        }
+        PanelShape::MapCircle => {
+            draw_circle(cx, cy, layout::MAP_RADIUS as f32, c(0.04, 0.09, 0.11, 0.9));
+            draw_circle_lines(cx, cy, layout::MAP_RADIUS as f32, 2.0, c(0.7, 0.9, 1.0, 0.5));
+        }
+        PanelShape::MapPath => {
+            for i in 0..=24 {
+                let p = map_path(f64::from(i) / 24.0);
+                draw_circle(p.x as f32, p.y as f32, 1.8, c(0.9, 0.9, 0.8, 0.6));
+            }
+        }
+        PanelShape::MapCamp => {
+            let camp = (cx + layout::MAP_CAMP.0 as f32, cy + layout::MAP_CAMP.1 as f32);
+            draw_circle(camp.0, camp.1, layout::MAP_CAMP_RADIUS as f32, c(0.35, 0.05, 0.05, 0.85));
+            draw_circle_lines(camp.0, camp.1, layout::MAP_CAMP_RADIUS as f32, 1.5, c(0.8, 0.2, 0.2, 0.8));
+        }
+        PanelShape::MapBase => {
+            let base = (cx + layout::MAP_BASE.0 as f32, cy + layout::MAP_BASE.1 as f32);
+            draw_poly(base.0, base.1, 6, layout::MAP_BASE_RADIUS as f32, 30.0, CYAN);
+        }
+        PanelShape::MapScout => draw_circle(v.map_scout.x as f32, v.map_scout.y as f32, 5.0, WHITE),
+        PanelShape::MapHunter => {
+            if let Some((p, pulse)) = v.map_hunter {
+                draw_circle(p.x as f32, p.y as f32, 5.0, c(1.0, 0.15, 0.1, 1.0));
+                draw_circle_lines(p.x as f32, p.y as f32, (8.0 + 6.0 * pulse) as f32, 2.0, c(1.0, 0.15, 0.1, (1.0 - 0.6 * pulse) as f32));
+            }
+        }
     }
 }
 
@@ -734,7 +746,9 @@ pub fn draw_frame(art: &Art, text: &Text, fm: &FontMetrics, f: &Frame) {
         match layer {
             Layer::World => draw_world(art, &f.view),
             Layer::Panels => {
-                draw_panel_shapes(&f.view, f.show_time);
+                for shape in panel_shapes(f) {
+                    draw_panel_shape(&f.view, shape);
+                }
                 let (hw, hh) = layout::COIN_HALF;
                 for (at, scale, alpha) in &f.coins {
                     let (x, y, s, a) = (at.x as f32, at.y as f32, *scale as f32, *alpha as f32);
