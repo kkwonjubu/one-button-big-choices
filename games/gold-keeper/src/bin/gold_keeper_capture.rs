@@ -1,6 +1,8 @@
 //! The capture command of Gold Keeper (docs/spec/G18_captures.md, section 2). It writes into an
-//! empty folder the numbered PNG frames of the preview clip and one cover picture, drawn by the
-//! game's own drawing in the words of this build, and a list file next to them. Everything that
+//! empty folder the numbered PNG frames of the clip and one cover picture, drawn by the game's
+//! own drawing in the words of this build, and a list file next to them. The frames are a part
+//! of the match of the cover, in which a scripted player presses and the gold comes home
+//! (docs/spec/G32_gold_keeper_clip_from_a_match.md). Everything that
 //! moves follows the step count, never the real time, so two runs give the same pictures. Every
 //! picture is made fully opaque just before it is written (G6 section 10.4). It plays no sound
 //! and closes by itself.
@@ -27,11 +29,11 @@ use std::path::{Path, PathBuf};
 
 use gold_keeper::font::FontMetrics;
 use gold_keeper::render::{distinct_colours, draw_frame, exit_on_panic, lowest_alpha, set_opaque, Art, Text};
-use gold_keeper::screens::{drive, frame, Game, Preview, PREVIEW_SEED};
+use gold_keeper::screens::{drive, frame, Game};
 use gold_keeper::view::Stage;
 use gold_keeper::web::Materials;
 use gold_keeper::words::Words;
-use gold_keeper::{Autoplayer, Match, Phase, Plan, DEFAULT_SEED, MATCH_TICKS};
+use gold_keeper::{Autoplayer, Match, Phase, DEFAULT_SEED, MATCH_TICKS};
 use macroquad::prelude::*;
 
 /// The name of the game in the list file.
@@ -41,9 +43,13 @@ const USAGE: &str = "usage: gold_keeper_capture <en|ko> <empty-folder> [<left> <
 /// The size of the frames of the clip and of the cover picture (G18 section 1).
 const CLIP_SIZE: (u32, u32) = (960, 540);
 const COVER_SIZE: (u32, u32) = (1280, 720);
-/// The clip starts this many ticks before the hunter's arrival in the preview.
-const CLIP_LEAD: u32 = 60;
-/// Every second step of the start screen is one frame.
+/// The part of the match of the cover that the clip shows (G32 2.1): the match clocks from
+/// `PART_START` up to `PART_END`, which is not in it.
+const PART_START: u32 = 288;
+const PART_END: u32 = 504;
+/// The match clock of the first frame, and so of the poster (G32 2.1).
+const FIRST_CLOCK: u32 = 346;
+/// Every second clock of the part is one frame.
 const FRAME_EVERY: u32 = 2;
 /// The cover is taken this many ticks before the hunter's first arrival.
 const COVER_LEAD: u32 = 40;
@@ -148,57 +154,40 @@ fn prepare_folder(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// The frames of the clip in steps of the start screen, counted from the opening of the game.
+/// The frames of the clip in match clocks of the match of the cover (G32 2.1 and 2.2). The clock
+/// of a frame is the match clock before the rules take that tick, as for the cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ClipPlan {
-    /// The step of the first frame.
-    start: u32,
-    /// The steps of one loop of the preview.
-    loop_steps: u32,
-    /// Loops the frames cover: one when a loop has an even number of steps, else two.
-    loops: u32,
+    /// The part of the match: from `part.0` up to `part.1`, which is not in it.
+    part: (u32, u32),
+    /// The clock of the first frame (the poster).
+    first: u32,
     frames: u32,
 }
 
 impl ClipPlan {
-    /// The step of frame `i` (0 is the first).
-    fn step_of(&self, i: u32) -> u32 {
-        self.start + FRAME_EVERY * i
+    /// The match clock of frame `i` (0 is the first): every second clock from the first frame,
+    /// around the part, so after the last clock of the part the frames go on from its start
+    /// (the one cut).
+    fn clock_of(&self, i: u32) -> u32 {
+        let (start, end) = self.part;
+        let c = self.first + FRAME_EVERY * i;
+        if c >= end {
+            c - (end - start)
+        } else {
+            c
+        }
     }
 
-    /// The step after the last frame: the same point of the loop as the first frame.
+    /// The clock after the last frame: the clock of the first frame again.
     fn after_last(&self) -> u32 {
-        self.start + self.loops * self.loop_steps
+        self.clock_of(self.frames)
     }
 }
 
-/// The clip of section 1: from 60 ticks before the hunter's arrival in the preview, every second
-/// step, around whole loops.
+/// The clip of G32: the part from clock 288 up to 504, every second clock, from clock 346.
 fn clip_plan() -> ClipPlan {
-    let arrival = Plan::new(PREVIEW_SEED, 1).arrival;
-    let mut p = Preview::new();
-    let mut start = 0;
-    while !(p.rules().phase() == Phase::Camp && p.rules().camp_timer() + CLIP_LEAD == arrival) {
-        p.tick();
-        start += 1;
-    }
-    let mut p = Preview::new();
-    let mut loop_steps = 0;
-    while p.loops() == 0 {
-        p.tick();
-        loop_steps += 1;
-    }
-    let loops = if loop_steps % 2 == 0 { 1 } else { 2 };
-    ClipPlan { start, loop_steps, loops, frames: loops * loop_steps / FRAME_EVERY }
-}
-
-/// The start screen as it is `step` steps after the game opened.
-fn start_screen(step: u32, stage: &Stage) -> Game {
-    let mut g = Game::new(DEFAULT_SEED);
-    for _ in 0..step {
-        g.tick(false, stage);
-    }
-    g
+    ClipPlan { part: (PART_START, PART_END), first: FIRST_CLOCK, frames: (PART_END - PART_START) / FRAME_EVERY }
 }
 
 fn ideal(m: &Match) -> bool {
@@ -220,7 +209,7 @@ fn default_cover_step() -> Result<u32, String> {
     Err("no tick of the first sortie lies 40 ticks before the arrival".to_string())
 }
 
-/// The match of the cover at match clock `step`.
+/// The match of the cover at match clock `step`. The frames of the clip come from the same match.
 fn cover_game(step: u32, stage: &Stage) -> Result<Game, String> {
     let g = drive(DEFAULT_SEED, ideal, stage, |g| g.real().phase() != Phase::Ready && g.real().clock() == step);
     let m = g.real();
@@ -230,26 +219,70 @@ fn cover_game(step: u32, stage: &Stage) -> Result<Game, String> {
     Ok(g)
 }
 
+/// One tick of the game as `drive` plays it: the Ideal autoplayer presses while the match runs.
+fn play_tick(g: &mut Game, stage: &Stage) {
+    let press = match g.real().phase() {
+        Phase::Ready => true,
+        Phase::Over => false,
+        _ => ideal(g.real()),
+    };
+    g.tick(press, stage);
+}
+
+/// The game at the clock of each frame of `clip`, and at the clock after the last frame: the
+/// match of the cover from the clock of the first frame, two ticks a frame, and from the start
+/// of the part again after its last clock (the cut).
+fn clip_games(clip: &ClipPlan, stage: &Stage) -> Result<Vec<Game>, String> {
+    let mut out = Vec::new();
+    let mut g = cover_game(clip.first, stage)?;
+    for i in 0..=clip.frames {
+        let clock = clip.clock_of(i);
+        if i > 0 && clock == clip.part.0 {
+            g = cover_game(clip.part.0, stage)?;
+        }
+        let m = g.real();
+        if m.phase() == Phase::Ready || m.is_over() || m.clock() != clock {
+            return Err(format!("frame {}: the match does not run at clock {clock}", i + 1));
+        }
+        out.push(g.clone());
+        for _ in 0..FRAME_EVERY {
+            play_tick(&mut g, stage);
+        }
+    }
+    Ok(out)
+}
+
 fn frame_file(i: u32) -> String {
     format!("frame_{:03}.png", i + 1)
+}
+
+/// The frames of the clip in words, for the list file and the summary (G32 2.4).
+fn frames_line(clip: &ClipPlan) -> String {
+    let last = clip.clock_of(clip.frames - 1);
+    let cut_from = (0..clip.frames).map(|i| clip.clock_of(i)).max().unwrap_or(clip.first);
+    format!(
+        "{} of {} x {}; step = match clock of the default seed with the Ideal autoplayer; the part of the match from clock {} up to {} (not in it), every second clock; the first frame, the poster, is at clock {}; a scripted player (the Ideal autoplayer) presses; the frames go from clock {} to {}, then from {} to {}; the one cut is between {} and {}; the clock after the last frame is {}, the first frame again",
+        clip.frames,
+        CLIP_SIZE.0,
+        CLIP_SIZE.1,
+        clip.part.0,
+        clip.part.1,
+        clip.first,
+        clip.first,
+        cut_from,
+        clip.part.0,
+        last,
+        cut_from,
+        clip.part.0,
+        clip.after_last()
+    )
 }
 
 /// The list file: comment lines on the steps, then one row for each picture.
 fn list_file(language: &str, clip: &ClipPlan, cover_step: u32, given: bool) -> String {
     let mut s = String::new();
     writeln!(s, "# {GAME}, {language} words, default seed {DEFAULT_SEED}").unwrap();
-    writeln!(
-        s,
-        "# frames: {} of {} x {}; step = step of the start screen since the game opened; every second step from step {}; one loop of the preview is {} steps and the frames cover {} loop(s); the step after the last frame is step {}, the same point of the loop as the first frame",
-        clip.frames,
-        CLIP_SIZE.0,
-        CLIP_SIZE.1,
-        clip.start,
-        clip.loop_steps,
-        clip.loops,
-        clip.after_last()
-    )
-    .unwrap();
+    writeln!(s, "# frames: {}", frames_line(clip)).unwrap();
     writeln!(
         s,
         "# cover: {} x {}; step = match clock of the default seed with the Ideal autoplayer; {}",
@@ -260,7 +293,7 @@ fn list_file(language: &str, clip: &ClipPlan, cover_step: u32, given: bool) -> S
     .unwrap();
     writeln!(s, "file\tgame\tlanguage\tstep\tseed").unwrap();
     for i in 0..clip.frames {
-        writeln!(s, "{}\t{GAME}\t{language}\t{}\t{DEFAULT_SEED}", frame_file(i), clip.step_of(i)).unwrap();
+        writeln!(s, "{}\t{GAME}\t{language}\t{}\t{DEFAULT_SEED}", frame_file(i), clip.clock_of(i)).unwrap();
     }
     writeln!(s, "{COVER_FILE}\t{GAME}\t{language}\t{cover_step}\t{DEFAULT_SEED}").unwrap();
     s
@@ -270,6 +303,8 @@ fn list_file(language: &str, clip: &ClipPlan, cover_step: u32, given: bool) -> S
 struct Job {
     args: Args,
     clip: ClipPlan,
+    /// The game at the clock of each frame, and at the clock after the last one.
+    games: Vec<Game>,
     cover_step: u32,
     cover: Game,
 }
@@ -279,12 +314,13 @@ fn prepare(args: &[String]) -> Result<Job, String> {
     prepare_folder(&args.folder)?;
     let stage = Stage::new(Materials::built_in().rig()?);
     let clip = clip_plan();
+    let games = clip_games(&clip, &stage)?;
     let cover_step = match args.cover_step {
         Some(s) => s,
         None => default_cover_step()?,
     };
     let cover = cover_game(cover_step, &stage)?;
-    Ok(Job { args, clip, cover_step, cover })
+    Ok(Job { args, clip, games, cover_step, cover })
 }
 
 fn fail(reason: &str) -> ! {
@@ -347,9 +383,8 @@ async fn run(job: Job) {
     let mut lowest = 255u8;
     let mut one_colour: Vec<String> = Vec::new();
 
-    // The frames: the start screen from the step of the first frame, two steps a frame.
-    let mut game = start_screen(job.clip.start, &art.stage);
-    let first = frame(&game, &art.stage, &words, &fm);
+    // The frames: the running match at the clock of each frame (G32 2.2 and 2.3).
+    let first = frame(&job.games[0], &art.stage, &words, &fm);
     for _ in 0..WARM_FRAMES {
         draw_frame(&art, &text, &fm, &first);
         next_frame().await;
@@ -358,7 +393,7 @@ async fn run(job: Job) {
         if over_time() {
             fail(&format!("not done after {TIME_LIMIT} s, at frame {}", i + 1));
         }
-        draw_frame(&art, &text, &fm, &frame(&game, &art.stage, &words, &fm));
+        draw_frame(&art, &text, &fm, &frame(&job.games[i as usize], &art.stage, &words, &fm));
         let file = frame_file(i);
         match write_capture(&dir, &file, CLIP_SIZE) {
             Ok((alpha, coloured)) => {
@@ -369,12 +404,10 @@ async fn run(job: Job) {
             }
             Err(e) => fail(&e),
         }
-        for _ in 0..FRAME_EVERY {
-            game.tick(false, &art.stage);
-        }
         next_frame().await;
     }
-    let again = format!("{:?}", frame(&game, &art.stage, &words, &fm)) == format!("{first:?}");
+    let after = &job.games[job.clip.frames as usize];
+    let again = format!("{:?}", frame(after, &art.stage, &words, &fm)) == format!("{first:?}");
 
     // The cover: the window is made 1280 x 720, then the match is drawn at that size.
     let resized = place::set_inside(f64::from(COVER_SIZE.0), f64::from(COVER_SIZE.1));
@@ -414,20 +447,8 @@ async fn run(job: Job) {
     }
     let c = &job.clip;
     writeln!(out, "words: {}", job.args.language).unwrap();
-    writeln!(
-        out,
-        "frames: {} of {} x {}, steps {} to {}; one loop is {} steps, {} loop(s); the step after the last frame is step {}",
-        c.frames,
-        CLIP_SIZE.0,
-        CLIP_SIZE.1,
-        c.start,
-        c.step_of(c.frames - 1),
-        c.loop_steps,
-        c.loops,
-        c.after_last()
-    )
-    .unwrap();
-    writeln!(out, "the drawing at the step after the last frame equals the first frame: {}", if again { "yes" } else { "NO" }).unwrap();
+    writeln!(out, "frames: {}", frames_line(c)).unwrap();
+    writeln!(out, "the drawing at the clock after the last frame equals the first frame: {}", if again { "yes" } else { "NO" }).unwrap();
     writeln!(out, "cover: {} x {} at match clock {} (waited {waited} frames for the size)", COVER_SIZE.0, COVER_SIZE.1, job.cover_step).unwrap();
     writeln!(out, "lowest alpha read back from all {} PNGs: {lowest}; pictures of one colour: {}", c.frames + 1, one_colour.len()).unwrap();
     writeln!(out, "{}", place::frame_line("at the end", None)).unwrap();
@@ -456,6 +477,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gold_keeper::rules::Event;
     use gold_keeper::screens::match_frame;
 
     fn strings(a: &[&str]) -> Vec<String> {
@@ -512,50 +534,102 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// G32 check 1: the plan of the frames.
     #[test]
-    fn the_clip_starts_60_ticks_before_the_arrival_and_covers_whole_loops() {
+    fn the_frames_go_around_the_part_from_the_poster() {
         let c = clip_plan();
-        let stage = stage();
-        let g = start_screen(c.start, &stage);
-        let p = g.preview().expect("the start screen shows the preview");
-        let arrival = Plan::new(PREVIEW_SEED, 1).arrival;
-        assert_eq!(p.rules().phase(), Phase::Camp);
-        assert_eq!(p.rules().camp_timer() + 60, arrival);
-        assert_eq!(c.start, 50, "the preview starts 110 ticks before the arrival");
-        // One loop: 110 ticks to the arrival at the most, the pause, and so on; whole loops only.
-        assert_eq!(c.loops, if c.loop_steps % 2 == 0 { 1 } else { 2 });
-        assert_eq!(c.frames * 2, c.loops * c.loop_steps, "the frames are half of the steps");
-        assert_eq!(c.step_of(c.frames - 1) + 2, c.after_last(), "the last frame is two steps before the end");
-        // The step after the last frame is the first frame again.
-        let after = start_screen(c.after_last(), &stage);
-        assert_eq!(after.preview().unwrap().loops(), c.loops);
-        assert_eq!(format!("{:?}", after.preview().unwrap().rules()), format!("{:?}", p.rules()));
-        assert_eq!(after.preview().unwrap().press_dot(), p.press_dot());
-        assert_eq!(after.preview().unwrap().paused(), p.paused());
-        // No two frames of one run are the same point of the loop.
-        let mut points: Vec<u32> = (0..c.frames).map(|i| c.step_of(i) % c.loop_steps).collect();
-        if c.loops == 1 {
-            points.sort_unstable();
-            points.dedup();
-            assert_eq!(points.len() as u32, c.frames);
-        }
+        let clocks: Vec<u32> = (0..c.frames).map(|i| c.clock_of(i)).collect();
+        assert_eq!(c.frames, 108);
+        assert_eq!(clocks[0], 346, "the first frame, the poster");
+        // Every even clock of the part once, and no other.
+        let mut sorted = clocks.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (288..504).filter(|c| c % 2 == 0).collect::<Vec<u32>>());
+        // Two clocks after the one before, apart from the one cut.
+        let cuts: Vec<(u32, u32)> = clocks.windows(2).filter(|w| w[1] != w[0] + 2).map(|w| (w[0], w[1])).collect();
+        assert_eq!(cuts, [(502, 288)]);
+        assert_eq!(clocks[c.frames as usize - 1] + 2, clocks[0], "the last frame is two clocks before the first");
+        assert_eq!(c.after_last(), clocks[0]);
+        println!("G32 check 1: {} frames, the first at clock {}, the last at clock {}, the cut from {} to {}", c.frames, clocks[0], clocks[c.frames as usize - 1], cuts[0].0, cuts[0].1);
     }
 
+    /// G32 check 2: every frame is the drawing of the running match at its clock, the same as
+    /// the cover at that clock, without anything of the start screen, and the match runs.
     #[test]
-    fn every_frame_shows_the_preview_with_its_words() {
+    fn every_frame_is_the_running_match_at_its_clock() {
         let c = clip_plan();
         let stage = stage();
         let fm = FontMetrics::built_in();
         let words = Words::active();
-        let mut g = start_screen(c.start, &stage);
+        let games = clip_games(&c, &stage).unwrap();
+        assert_eq!(games.len() as u32, c.frames + 1);
         for i in 0..c.frames {
-            let f = frame(&g, &stage, &words, &fm);
-            let keys: Vec<&str> = f.texts.iter().map(|t| t.key).collect();
-            assert_eq!(keys, ["tag_preview", "band_start"], "frame {}", i + 1);
-            assert!(f.dark > 0.0);
-            g.tick(false, &stage);
-            g.tick(false, &stage);
+            let g = &games[i as usize];
+            let clock = c.clock_of(i);
+            let m = g.real();
+            assert_eq!(m.clock(), clock, "frame {}", i + 1);
+            assert!(!m.is_over() && m.phase() != Phase::Over && m.phase() != Phase::Ready, "frame {}: the match runs", i + 1);
+            assert!(g.preview().is_none());
+            let f = frame(g, &stage, &words, &fm);
+            let cover = cover_game(clock, &stage).unwrap();
+            assert_eq!(format!("{f:?}"), format!("{:?}", frame(&cover, &stage, &words, &fm)), "frame {}: the cover at clock {clock}", i + 1);
+            assert_eq!(format!("{f:?}"), format!("{:?}", match_frame(g, &stage, &words, &fm)), "frame {}: the drawing of the match", i + 1);
+            assert_eq!(f.dark, 0.0, "frame {}: no dark layer", i + 1);
+            assert!(f.boxes.is_empty(), "frame {}: no start box", i + 1);
+            assert!(f.press_dot.is_none(), "frame {}: no press dot", i + 1);
+            assert!(
+                f.texts.iter().all(|t| !["tag_preview", "band_start", "start_1", "start_2", "start_line"].contains(&t.key)),
+                "frame {}: no word of the preview or the start box",
+                i + 1
+            );
         }
+        // The clock after the last frame draws the first frame again.
+        let after = frame(&games[c.frames as usize], &stage, &words, &fm);
+        assert_eq!(format!("{after:?}"), format!("{:?}", frame(&games[0], &stage, &words, &fm)));
+    }
+
+    /// G32 check 3: in the part of the match there is one press, at clock 366 with 59 gold; the
+    /// kept gold is 0 in every frame before clock 444 and 59 from the frame at 444 on; no sortie
+    /// of the part is lost.
+    #[test]
+    fn the_part_holds_one_press_and_the_gold_comes_home() {
+        let c = clip_plan();
+        let stage = stage();
+        let games = clip_games(&c, &stage).unwrap();
+        // The match at the end of the part: what the rules keep for each press and recall.
+        let end = cover_game(PART_END, &stage).unwrap();
+        let m = end.real();
+        let presses: Vec<u32> = m.presses().iter().filter(|p| p.phase != Phase::Ready && (PART_START..PART_END).contains(&p.tick)).map(|p| p.tick).collect();
+        assert_eq!(presses, [366], "the presses in the part");
+        let recall = m.recalls().iter().find(|r| r.press_tick == 366).expect("the press at 366 is a recall");
+        assert_eq!(recall.gold, 59, "the carried gold at the press");
+        // The kept gold, from the score of the match at each frame.
+        let mut sorties = Vec::new();
+        for i in 0..c.frames {
+            let g = &games[i as usize];
+            let clock = c.clock_of(i);
+            let want = if clock < 444 { 0 } else { 59 };
+            assert_eq!(g.real().score(), want, "the kept gold at clock {clock}");
+            sorties.push(g.real().sortie());
+        }
+        sorties.sort_unstable();
+        sorties.dedup();
+        // No sortie of the part is lost: no hunter reaches it and none runs out.
+        let lost: Vec<_> = m
+            .events()
+            .iter()
+            .filter(|(_, e)| matches!(e, Event::Reached { sortie, .. } | Event::Expired { sortie, .. } if sorties.contains(sortie)))
+            .collect();
+        assert!(lost.is_empty(), "lost in the sorties {sorties:?} of the part: {lost:?}");
+        let before: Vec<u32> = (0..c.frames).map(|i| c.clock_of(i)).filter(|k| *k < 444).collect();
+        println!(
+            "G32 check 3: presses in the part {presses:?}; the recall at clock {} with {} gold, outcome {:?}; kept gold 0 at the {} frames before clock 444, 59 at the {} frames from 444; sorties of the part {sorties:?}, none lost",
+            recall.press_tick,
+            recall.gold,
+            recall.outcome,
+            before.len(),
+            c.frames as usize - before.len()
+        );
     }
 
     #[test]
@@ -594,20 +668,29 @@ mod tests {
         assert!(cover_game(MATCH_TICKS, &stage).is_err());
     }
 
+    /// G32 check 4: one row for each frame with its match clock, and the row of the cover as
+    /// before.
     #[test]
-    fn the_list_file_names_every_picture_with_its_step() {
+    fn the_list_file_names_every_frame_with_its_match_clock() {
         let c = clip_plan();
         let step = default_cover_step().unwrap();
-        let list = list_file("en", &c, step, false);
+        let language = built_language();
+        let list = list_file(language, &c, step, false);
+        println!("G32 check 4, the list file of the {language} build:\n{list}");
         let rows: Vec<&str> = list.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(rows[0], "file\tgame\tlanguage\tstep\tseed");
         assert_eq!(rows.len() as u32, 1 + c.frames + 1);
-        assert_eq!(rows[1], format!("frame_001.png\tgold-keeper\ten\t{}\t1207", c.start));
-        let last = rows[c.frames as usize].split('\t').collect::<Vec<_>>();
-        assert_eq!(last[0], frame_file(c.frames - 1));
-        assert_eq!(last[3].parse::<u32>().unwrap() + 2, c.after_last());
-        assert_eq!(rows[rows.len() - 1], format!("cover.png\tgold-keeper\ten\t{step}\t1207"));
-        assert!(list.contains(&format!("the step after the last frame is step {}", c.after_last())));
+        for i in 0..c.frames {
+            assert_eq!(rows[1 + i as usize], format!("frame_{:03}.png\tgold-keeper\t{language}\t{}\t1207", i + 1, c.clock_of(i)));
+        }
+        assert_eq!(rows[1], format!("frame_001.png\tgold-keeper\t{language}\t346\t1207"));
+        assert_eq!(rows[c.frames as usize], format!("frame_108.png\tgold-keeper\t{language}\t344\t1207"));
+        let comment = list.lines().find(|l| l.starts_with("# frames:")).unwrap();
+        for part in ["default seed with the Ideal autoplayer", "from clock 288 up to 504", "is at clock 346", "a scripted player", "the one cut is between 502 and 288"] {
+            assert!(comment.contains(part), "the comment on the frames names {part:?}: {comment}");
+        }
+        assert!(!list.contains("loop") && !list.contains("start screen"));
+        assert_eq!(rows[rows.len() - 1], format!("cover.png\tgold-keeper\t{language}\t{step}\t1207"));
         assert!(list_file("ko", &c, 7, true).contains("cover.png\tgold-keeper\tko\t7\t1207\n"));
         assert!(list.is_ascii());
     }
