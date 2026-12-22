@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use frontline_swap::board::screen::{fix_texts, preview_tag_box, result_baselines, secs_tenths, sign_box};
+use frontline_swap::board::screen::{fix_texts, result_baselines, secs_tenths, sign_box};
 use frontline_swap::board::view::view_plan;
 use frontline_swap::board::words::{
     has_hangul, placeholders, sample_texts, sizes, width_at, word_glyph_sheets, word_plan, word_step, CharMap, Label, Lang, Value, Words,
@@ -263,16 +263,20 @@ fn check4_every_centred_line_fits_after_shrink_and_the_sign_fits() {
         };
         let mut in_match = Vec::new();
         for u in Unit::BOTH {
-            let b = sign_box(sign_w(u), None);
+            let b = sign_box(sign_w(u), false);
             assert!(b.0 >= 0.0 && b.0 + b.2 <= SCREEN_W, "{lang:?} sign of {u:?} in a match: {b:?}");
             in_match.push(format!("{} x {:.1}..{:.1}", w.unit(u), b.0, b.0 + b.2));
         }
-        let tag = preview_tag_box(&w, l);
-        let p = sign_box(sign_w(Unit::Big), Some(tag));
+        // G26 2.5: in the preview the sign is smaller (63 px) and centred; there is no tag.
+        let preview_w = {
+            let text = w.text("sign_took", &[("unit", Value::Text(w.unit(Unit::Big)))]);
+            width_at(l, word_step("sign_took", 63.0, &text), &text, 63.0)
+        };
+        let p = sign_box(preview_w, true);
         assert!(p.0 >= 0.0 && p.0 + p.2 <= SCREEN_W, "{lang:?} sign of BIG in the preview: {p:?}");
-        assert!(p.0 >= tag.0 + tag.2 + 16.0 - 1e-9, "16 px free between the sign and the tag");
+        assert!((p.0 + p.2 / 2.0 - SCREEN_W / 2.0).abs() < 1e-9, "centred on x 480");
         println!(
-            "check 4: {lang:?} (longer unit name {}): all {} centred lines fit in 900 px (widest {} at {:.1} px; shrunk: {}); sign_took box in a match: {}; in the preview with {}: x {:.1}..{:.1} (tag ends at {:.1})",
+            "check 4: {lang:?} (longer unit name {}): all {} centred lines fit in 900 px (widest {} at {:.1} px; shrunk: {}); sign_took box in a match: {}; in the preview with {}: x {:.1}..{:.1} (centred, no tag)",
             w.unit(longer),
             CENTRED.len(),
             widest.1,
@@ -281,8 +285,7 @@ fn check4_every_centred_line_fits_after_shrink_and_the_sign_fits() {
             in_match.join(", "),
             w.unit(Unit::Big),
             p.0,
-            p.0 + p.2,
-            tag.0 + tag.2
+            p.0 + p.2
         );
     }
 }

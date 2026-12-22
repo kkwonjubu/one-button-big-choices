@@ -15,7 +15,7 @@ materials/font/c9_ko_subset.otf	font	both	subset of Noto Sans CJK (Korean glyphs
 materials/frontline-swap/art/bg8_crease.png	picture	frontline-swap	ImageMagick commands	AI tool output
 materials/frontline-swap/art/bg8_glow.png	picture	frontline-swap	ImageMagick commands	AI tool output
 materials/frontline-swap/art/bg8_ground_m.png	picture	frontline-swap	Blender (bpy) script and ImageMagick commands	AI tool output
-materials/frontline-swap/art/bg8_wall.png	picture	frontline-swap	made from gold-keeper/art/bg.png: cropped, darkened and blurred with ImageMagick commands	AI tool output
+materials/frontline-swap/art/bg8_wall.png	picture	frontline-swap	made from gold-keeper/art/bg.png: three crops, put together, darkened and blurred with ImageMagick commands	AI tool output
 materials/frontline-swap/art/big_brace.png	frame sheet	frontline-swap	frames rendered with Blender (bpy) scripts from a 3D model made with Hyper3D Rodin 2.5 via Higgsfield	AI tool output
 materials/frontline-swap/art/big_brace.txt	frame data	frontline-swap	numbers taken from the 3D renders of the frame sheet of the same name (frame count, grid, scale, anchors, foot points); brought in unchanged, comment lines are column notes and render take names only	same as its frame sheet
 materials/frontline-swap/art/big_fall.png	frame sheet	frontline-swap	frames rendered with Blender (bpy) scripts from a 3D model made with Hyper3D Rodin 2.5 via Higgsfield	AI tool output

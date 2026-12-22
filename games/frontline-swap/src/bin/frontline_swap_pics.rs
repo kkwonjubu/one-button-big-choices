@@ -11,17 +11,26 @@
 //! It also makes the measurements and overlap checks of docs/spec/G19_frontline_swap_polish.md
 //! and writes the measured values into `summary.txt`: the start band with the name line (2.2),
 //! the sign over `will_fall` and `pop_wasted` with the longest words (2.3, 2.4, in two scenes set
-//! up for them), the result screens without the match HUD (2.5), the mean grey of the wall in
-//! the Walking picture at clock 1500 (2.7), and the height share of the units and that no unit
-//! picture covers a number or a word (2.8). Each check below its limit ends the program with
-//! exit code 1 and the scene and values in stderr.
+//! up for them), the result screens without the match HUD (2.5), and the height share of the
+//! units and that no unit picture covers a number or a word (2.8). Each check below its limit
+//! ends the program with exit code 1 and the scene and values in stderr. The mean grey of the
+//! wall of G19 2.7 gave way to the checks of G26 2.1 below.
 //!
 //! And those of docs/spec/G22_start_band_result_window_code.md: the gap between the lines of the
 //! start band in every scene that shows it (2.1), and on the four result screens the pixels
 //! where the words and numbers of the match and the SWAP button would be (2.2). A failing check
 //! ends the program in the same way.
 //!
-//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>]`
+//! And those of docs/spec/G26_frontline_swap_screen.md 2.1: the background alone (the plain
+//! colour and the layers) at five distances over one tile of the wall, each written as a PNG
+//! file `bg_<k>_<mm>mm.png`, with the mean grey of its rows; and the contrast of every word and
+//! number drawn above y 200 in a match, in the preview and on the start band against the
+//! picture of the same moment without words. With `--before <folder>` it also makes check 3 of
+//! G26: each picture is compared with the PNG file of the same name in that folder (made at
+//! the commit before G26), and every pixel that differs is given to the background, the box of
+//! `hud_wasted`, the name tags or the words of the preview, or counted as outside all four.
+//!
+//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
 //! top left corner of the main screen with y downwards (negative numbers are allowed). On
@@ -34,18 +43,19 @@ use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, labels, name_line_space, page_scenes, page_screen,
-    result_hidden_items, result_ring_items, ring_ticks, screen, sign_gaps, smallest, start_band_gaps, touching_result_lines, under_games_button,
-    unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
+    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
+    result_hidden_items, result_ring_items, ring_ticks, screen, screen_with_all_tags, sign_gaps, sign_of, smallest, start_band_gaps,
+    tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BLACK as BOX_BLACK,
+    SIGN_YELLOW, WASTED_ORANGE, YELLOW as WORD_YELLOW,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{
-    art_dir, height_shares, hunter_height, load_art, mean_grey, outside_pictures, picture_bounds, Look, Opaque, Pictures, HEIGHT_SHARE,
-    UNIT_SCALE, WALL_LIGHT,
+    art_dir, background_check_distances, background_pictures, height_shares, hunter_height, load_art, outside_pictures, picture_bounds,
+    BackgroundMeasure, Draw, Layer, Look, Opaque, Picture, Pictures, What, HEIGHT_SHARE, UNIT_SCALE,
 };
 use frontline_swap::HitSize;
-use frontline_swap::board::words::{sample_texts, sizes, word_plan, Label, Lang, Words, KEYS, PAGE_TEXTS};
-use frontline_swap::board::{SCREEN_H, SCREEN_W};
+use frontline_swap::board::words::{sample_texts, sizes, width_at, word_plan, word_step, Label, Lang, Value, Words, KEYS, PAGE_TEXTS};
+use frontline_swap::board::{at, Part as BoardPart, Rgba, Shape, View, SCREEN_H, SCREEN_W};
 use frontline_swap::control::Control;
 use frontline_swap::window::{draw_pictures, exit_on_panic, virtual_camera, ArtTextures, Digits};
 use frontline_swap::{Phase, Unit, DEFAULT_SEED};
@@ -332,16 +342,275 @@ fn top_down(bytes: &[u8]) -> Vec<u8> {
     bytes.chunks_exact(row).rev().flatten().copied().collect()
 }
 
-/// The grey (the mean of red, green and blue) of the most common colour of rows `y0..y1` of a
-/// picture with its top row first: the plain colour above the wall (G19 2.7).
-fn most_common_grey(rows: &[u8], y0: usize, y1: usize) -> f64 {
-    let w = SCREEN_W as usize;
-    let mut counts = std::collections::HashMap::new();
-    for px in rows[y0 * w * 4..y1 * w * 4].chunks_exact(4) {
-        *counts.entry([px[0], px[1], px[2]]).or_insert(0u64) += 1;
+/// A box (x, y, w, h).
+type Area = (f64, f64, f64, f64);
+
+/// The pixels of a box with `pad` px around it, inside 960 x 540: x0, y0, x1, y1 (ends left out).
+fn pixels_of(b: Area, pad: f64) -> (usize, usize, usize, usize) {
+    let x0 = (b.0 - pad).floor().max(0.0) as usize;
+    let y0 = (b.1 - pad).floor().max(0.0) as usize;
+    let x1 = (b.0 + b.2 + pad).ceil().clamp(0.0, SCREEN_W) as usize;
+    let y1 = (b.1 + b.3 + pad).ceil().clamp(0.0, SCREEN_H) as usize;
+    (x0, y0, x1, y1)
+}
+
+/// G26 2.1: the relative luminance of a colour (as WCAG 2 counts it), 0 to 1.
+fn luminance(c: [u8; 3]) -> f64 {
+    let lin = |v: u8| {
+        let s = f64::from(v) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// The contrast of two colours, 1 to 21 (as WCAG 2 counts it).
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// The words and numbers of a screen: a name, the box the text measurement of the game gives,
+/// and the colour.
+fn word_items(p: &Pictures, layout: &glyph_sheet::Layout) -> Vec<(String, Area, Rgba)> {
+    p.items
+        .iter()
+        .filter_map(|i| {
+            let (name, colour) = match &i.draw {
+                Draw::Label(l) => (format!("{} {:?}", l.key, l.text), l.colour),
+                Draw::Shape(Shape::Text { text, colour, .. }) => (format!("number {text:?}"), *colour),
+                _ => return None,
+            };
+            picture_bounds(layout, &i.draw).map(|b| (name, b, colour))
+        })
+        .collect()
+}
+
+/// G26 2.1: the box of the sign of a blocked hit (its plate; the yellow edge lies inside it),
+/// if the screen draws the sign.
+fn sign_area(p: &Pictures) -> Option<Area> {
+    p.items.iter().find_map(|i| match (&i.what, &i.draw) {
+        (What::WordBox("sign_took"), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
+        _ => None,
+    })
+}
+
+/// G26 2.1, the contrast of one word or number: the pixels of its box that were left out
+/// because the box of the sign covers them, the pixels measured, and the share of those
+/// measured whose contrast is 3 to 1 or more (`None` when none is left).
+struct Share {
+    left_out: usize,
+    measured: usize,
+    share: Option<f64>,
+}
+
+/// G26 2.1: the share of the pixels inside a box of the picture without words (RGBA, top row
+/// first) whose contrast with `colour` at full strength is 3 to 1 or more. With `skip` (the box
+/// of the sign, for a word that is not the sign's own), the pixels that box covers are left out,
+/// as the team decided at the middle stop of part 32.
+fn contrast_share(bare: &[u8], b: Area, colour: Rgba, skip: Option<Area>) -> Share {
+    let (x0, y0, x1, y1) = pixels_of(b, 0.0);
+    let covered = |x: usize, y: usize| {
+        skip.is_some_and(|s| {
+            let (sx0, sy0, sx1, sy1) = pixels_of(s, 0.0);
+            (sx0..sx1).contains(&x) && (sy0..sy1).contains(&y)
+        })
+    };
+    let (mut left_out, mut n, mut good) = (0usize, 0usize, 0usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            if covered(x, y) {
+                left_out += 1;
+                continue;
+            }
+            let i = (y * SCREEN_W as usize + x) * 4;
+            n += 1;
+            good += usize::from(contrast([bare[i], bare[i + 1], bare[i + 2]], [colour[0], colour[1], colour[2]]) >= 3.0);
+        }
     }
-    let best = counts.into_iter().max_by_key(|(c, n)| (*n, *c)).map(|(c, _)| c).unwrap_or([0, 0, 0]);
-    (f64::from(best[0]) + f64::from(best[1]) + f64::from(best[2])) / 3.0
+    Share { left_out, measured: n, share: (n > 0).then(|| good as f64 / n as f64) }
+}
+
+/// G26 2.1: the key of a name of `word_items` ("number" for a number).
+fn key_of(name: &str) -> &str {
+    name.split(' ').next().unwrap_or(name)
+}
+
+/// Check 3 of G26: the screen as the commit before G26 drew it at the same moment, and the
+/// boxes, as that screen drew them, of three of the four groups of a changed pixel: `hud_wasted`
+/// at a count of 0, the two name tags where their plates overlap, and in the preview the tag
+/// and the sign (with the box of the sign as it is drawn now).
+struct Earlier {
+    pictures: Pictures,
+    wasted: Vec<Area>,
+    tags: Vec<Area>,
+    preview: Vec<Area>,
+}
+
+/// The things of G26 2.2, 2.3 and 2.5 put back into a scene as the commit before G26 drew them:
+/// `hud_wasted` at a count of 0 (G10a section 5), both name tags at a moment their plates
+/// overlap (G9 4.4), and in the preview the tag (G10a 4.1) and the sign at 84 px with its top at
+/// y 34, 16 px right of the tag if needed (G10a section 5).
+fn earlier_scene(s: &Scene, art: &frontline_swap::board::view::Art, layout: &glyph_sheet::Layout, words: &Words) -> Earlier {
+    let mut p = s.pictures.clone();
+    let (mut wasted, mut tags, mut preview_boxes) = (Vec::new(), Vec::new(), Vec::new());
+    let bounds = |pic: &Picture| picture_bounds(layout, &pic.draw);
+    // The tags, each right after its unit as the picture board draws them.
+    let all = screen_with_all_tags(&s.control, &s.look, &s.talk, art, layout, words);
+    if tag_plates_overlap(&all) && !p.items.iter().any(|i| is_tag(i.what)) {
+        for u in Unit::BOTH {
+            let pair: Vec<Picture> = all.items.iter().filter(|i| matches!(i.what, What::TagPlate(v) | What::Tag(v) if v == u)).cloned().collect();
+            tags.extend(pair.iter().filter_map(bounds));
+            if let Some(k) = p.items.iter().position(|i| i.what == What::Unit(u)) {
+                for (j, item) in pair.into_iter().enumerate() {
+                    p.items.insert(k + 1 + j, item);
+                }
+            }
+        }
+    }
+    let preview = s.control.preview().is_some();
+    let m = View::of(&s.control).m;
+    if !preview && m.phase() == Phase::Walking && m.counts().wasted == 0 {
+        let l = Label::left("hud_wasted", words.text("hud_wasted", &[("count", Value::Whole(0))]), 28.0, 24.0, 522.0, WASTED_ORANGE);
+        let item = Picture { what: What::Word("hud_wasted"), draw: Draw::Label(l) };
+        wasted.extend(bounds(&item));
+        let k = p.items.iter().rposition(|i| matches!(i.what, What::Word("btn_hint" | "will_fall" | "unit_down"))).map_or(p.items.len(), |k| k + 1);
+        p.items.insert(k, item);
+    }
+    if preview {
+        let text = words.text("tag_preview", &[]);
+        let tw = width_at(layout, word_step("tag_preview", 30.0, &text), &text, 30.0);
+        let tag = (18.0, 18.0, tw + 32.0, 48.0);
+        let items = vec![
+            Picture { what: What::WordBox("tag_preview"), draw: Draw::Shape(Shape::Rect { x: tag.0, y: tag.1, w: tag.2, h: tag.3, colour: at(BOX_BLACK, 0.65) }) },
+            Picture { what: What::Word("tag_preview"), draw: Draw::Label(Label::left("tag_preview", text, 30.0, 34.0, 54.0, WORD_YELLOW)) },
+        ];
+        preview_boxes.extend(items.iter().filter_map(bounds));
+        let k = p.items.iter().position(|i| i.what == What::WordBox("preview_frame")).map_or(0, |k| k + 1);
+        for (j, item) in items.into_iter().enumerate() {
+            p.items.insert(k + j, item);
+        }
+        if let Some((unit, a)) = sign_of(&s.look) {
+            let now: Vec<usize> =
+                p.items.iter().enumerate().filter(|(_, i)| matches!(i.what, What::WordBox("sign_took") | What::Word("sign_took"))).map(|(k, _)| k).collect();
+            preview_boxes.extend(now.iter().filter_map(|&k| bounds(&p.items[k])));
+            let text = words.text("sign_took", &[("unit", Value::Text(words.unit(unit)))]);
+            let sw = width_at(layout, word_step("sign_took", 84.0, &text), &text, 84.0) + 48.0;
+            let (x, y) = ((SCREEN_W / 2.0 - sw / 2.0).max(tag.0 + tag.2 + 16.0), 34.0);
+            let old = vec![
+                Picture { what: What::WordBox("sign_took"), draw: Draw::Shape(Shape::Rect { x, y, w: sw, h: 104.0, colour: at(BOX_BLACK, 0.75 * a) }) },
+                Picture { what: What::WordBox("sign_took"), draw: Draw::Shape(Shape::Edge { x, y, w: sw, h: 104.0, thickness: 6.0, colour: at(SIGN_YELLOW, a) }) },
+                Picture {
+                    what: What::Word("sign_took"),
+                    draw: Draw::Label(Label::centred(layout, "sign_took", text, 84.0, x + sw / 2.0, y + 80.0, at(SIGN_YELLOW, a))),
+                },
+            ];
+            preview_boxes.extend(old.iter().filter_map(bounds));
+            if let Some(&first) = now.first() {
+                for &k in now.iter().rev() {
+                    p.items.remove(k);
+                }
+                for (j, item) in old.into_iter().enumerate() {
+                    p.items.insert(first + j, item);
+                }
+            }
+        }
+    }
+    Earlier { pictures: p, wasted, tags, preview: preview_boxes }
+}
+
+/// A scene with the plain colour and the wall layer in one colour, all else as it is.
+fn backdrop_in(p: &Pictures, colour: Rgba) -> Pictures {
+    let mut q = p.clone();
+    for item in &mut q.items {
+        let place = match (item.what, &item.draw) {
+            (What::G8(BoardPart::Background), Draw::Shape(Shape::Rect { x, y, w, h, .. })) | (What::Layer(Layer::Wall), Draw::Tile { x, y, w, h, .. }) => {
+                Some((*x, *y, *w, *h))
+            }
+            _ => None,
+        };
+        if let Some((x, y, w, h)) = place {
+            item.draw = Draw::Shape(Shape::Rect { x, y, w, h, colour });
+        }
+    }
+    q
+}
+
+/// The px around each box of a group of check 3, for the soft edges of words and shapes.
+const GROUP_PAD: f64 = 2.0;
+
+fn in_boxes(boxes: &[Area], x: usize, y: usize) -> bool {
+    boxes.iter().any(|&b| {
+        let (x0, y0, x1, y1) = pixels_of(b, GROUP_PAD);
+        x >= x0 && x < x1 && y >= y0 && y < y1
+    })
+}
+
+/// The groups of check 3, in the order a pixel is given to them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Group {
+    Wasted,
+    Tags,
+    Preview,
+    Background,
+    Outside,
+}
+
+fn group_of(e: &Earlier, backdrop: &[bool], x: usize, y: usize) -> Group {
+    if in_boxes(&e.wasted, x, y) {
+        Group::Wasted
+    } else if in_boxes(&e.tags, x, y) {
+        Group::Tags
+    } else if in_boxes(&e.preview, x, y) {
+        Group::Preview
+    } else if backdrop[y * SCREEN_W as usize + x] {
+        Group::Background
+    } else {
+        Group::Outside
+    }
+}
+
+/// What check 3 found in one picture.
+struct Changes {
+    changed: usize,
+    groups: [usize; 5],
+    first_outside: Option<(usize, usize)>,
+    /// Pixels of y 0 to 439 where the background does not show.
+    not_background: usize,
+    /// The largest difference of a colour channel from y 272 down, over the pixels of the
+    /// background group in none of the other three.
+    low_diff: u8,
+}
+
+fn count_changes(new: &[u8], old: &[u8], backdrop: &[bool], e: &Earlier) -> Changes {
+    let w = SCREEN_W as usize;
+    let mut c = Changes { changed: 0, groups: [0; 5], first_outside: None, not_background: 0, low_diff: 0 };
+    for y in 0..SCREEN_H as usize {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let differs = new[i..i + 3] != old[i..i + 3];
+            let group = group_of(e, backdrop, x, y);
+            if y < 440 && !backdrop[y * w + x] {
+                c.not_background += 1;
+            }
+            if y >= 272 && group == Group::Background {
+                for k in 0..3 {
+                    c.low_diff = c.low_diff.max(new[i + k].abs_diff(old[i + k]));
+                }
+            }
+            if differs {
+                c.changed += 1;
+                c.groups[group as usize] += 1;
+                if group == Group::Outside && c.first_outside.is_none() {
+                    c.first_outside = Some((x, y));
+                }
+            }
+        }
+    }
+    c
 }
 
 /// The pixels of two pictures (top row first) inside the boxes, each counted once (2 px around
@@ -371,12 +640,17 @@ fn compare_in(a: &[u8], b: &[u8], areas: &[(f64, f64, f64, f64)]) -> (usize, usi
 
 #[macroquad::main(conf)]
 async fn main() {
-    // The window place comes first.
-    let asked = place::asked_place(&std::env::args().collect::<Vec<_>>(), 2);
+    // The window place comes first; `--before <folder>` (G26 check 3) is not part of it.
+    let args: Vec<String> = std::env::args().collect();
+    let before_at = args.iter().position(|a| a == "--before");
+    let place_args: Vec<String> = args.iter().enumerate().filter(|(k, _)| before_at.is_none_or(|b| *k != b && *k != b + 1)).map(|(_, a)| a.clone()).collect();
+    let asked = place::asked_place(&place_args, 2);
     let moved = asked.is_some_and(|(left, top)| place::move_to(left, top));
     let frame_after_move = place::frame_line("after the move", asked);
     let dir = PathBuf::from(std::env::args().nth(1).filter(|d| !d.is_empty()).expect("give the output folder"));
     std::fs::create_dir_all(&dir).expect("output folder");
+    // G26 check 3: the folder of the pictures of the commit before G26, if given.
+    let before: Option<PathBuf> = before_at.map(|k| PathBuf::from(args.get(k + 1).filter(|d| !d.is_empty()).expect("give the folder after --before")));
 
     let mut summary = String::new();
     match asked {
@@ -698,8 +972,19 @@ async fn main() {
     let mut next = 0;
     let mut empty = 0;
     let mut lowest_written = 255u8;
-    let mut wall_seen = false;
     let mut result_cases = 0;
+    // G26 2.1 contrast and check 3.
+    let mut g26_failed: Vec<String> = Vec::new();
+    let mut contrast_words = 0;
+    let mut contrast_scenes = 0;
+    let mut lowest_share: Option<(f64, String, String, Area)> = None;
+    let mut sign_overlaps = 0;
+    let mut wholly_under: Vec<(String, String)> = Vec::new();
+    let mut overlapped: Vec<(String, String)> = Vec::new();
+    let mut clear_of_sign: std::collections::BTreeMap<String, Vec<(String, String, f64)>> = std::collections::BTreeMap::new();
+    let mut unchanged: Vec<String> = Vec::new();
+    let mut changed_files = 0;
+    let mut self_checked = false;
     let mut g22_cases = 0;
     let mut ring_cases = 0;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
@@ -724,21 +1009,142 @@ async fn main() {
                 empty += 1;
             }
             let file = format!("{:02}_{name}.png", next + 1);
-            // G19 2.7: the wall in the Walking picture at clock 1500.
-            if name == "walking_clock_1500" {
-                let rows = top_down(&img.bytes);
-                let wall = mean_grey(&rows, SCREEN_W as usize, 205, 395);
-                let above = most_common_grey(&rows, 0, 200);
-                writeln!(
-                    summary,
-                    "G19 2.7 wall: {file}: mean grey over y 205..395 {wall:.1} (at least 50), the plain colour above the wall grey {above:.1}, {:.1} above it (at least 20); wall factor {WALL_LIGHT}",
-                    wall - above
-                )
-                .unwrap();
-                if wall < 50.0 || wall - above < 20.0 {
-                    g19_failed.push(format!("2.7 wall: mean grey {wall:.1}, {:.1} above the plain colour", wall - above));
+            // G26 2.1: in a match, in the preview and on the start band (not on the result
+            // screen or under the keypad), every word and number drawn above y 200 against the
+            // picture of the same moment without words.
+            let layered = pictures.items.iter().any(|i| matches!(i.what, What::WordBox("result_layer" | "name_layer")));
+            let high: Vec<(String, Area, Rgba)> = word_items(pictures, &layout).into_iter().filter(|(_, b, _)| b.1 < 200.0).collect();
+            if !layered && !high.is_empty() {
+                let mut bare = pictures.clone();
+                bare.items.retain(|i| !matches!(i.draw, Draw::Label(_) | Draw::Shape(Shape::Text { .. })));
+                draw_pictures(&bare, &art, &mut digits);
+                let bg = top_down(&get_screen_data().bytes);
+                let mut least: Option<(f64, String, Area)> = None;
+                let sign = sign_area(pictures);
+                for (word, b, colour) in high {
+                    // The team's decision at the middle stop of part 32: where the sign is
+                    // drawn, a word or number whose box overlaps the sign's box is measured
+                    // without the pixels that the sign's box covers; the sign's own word as before.
+                    let skip = sign.filter(|_| key_of(&word) != "sign_took");
+                    let s = contrast_share(&bg, b, colour, skip);
+                    contrast_words += 1;
+                    if s.left_out > 0 {
+                        sign_overlaps += 1;
+                        overlapped.push((file.clone(), word.clone()));
+                        match s.share {
+                            Some(v) => writeln!(
+                                summary,
+                                "G26 2.1 contrast under the sign: {file}: {word} (key {}): {} pixels left out under the sign box, {} measured, share {:.2}% over those",
+                                key_of(&word),
+                                s.left_out,
+                                s.measured,
+                                v * 100.0
+                            )
+                            .unwrap(),
+                            None => {
+                                writeln!(
+                                    summary,
+                                    "G26 2.1 contrast under the sign: {file}: {word} (key {}): wholly under the sign box ({} pixels left out, none left to measure)",
+                                    key_of(&word),
+                                    s.left_out
+                                )
+                                .unwrap();
+                                wholly_under.push((file.clone(), word.clone()));
+                            }
+                        }
+                    } else if let Some(v) = s.share {
+                        clear_of_sign.entry(key_of(&word).to_string()).or_default().push((file.clone(), word.clone(), v));
+                    }
+                    let Some(share) = s.share else { continue };
+                    if share < 0.95 {
+                        g26_failed.push(format!("2.1 contrast {file} {word} {b:?}: {:.1}%", share * 100.0));
+                    }
+                    if least.as_ref().is_none_or(|(l, _, _)| share < *l) {
+                        least = Some((share, word, b));
+                    }
                 }
-                wall_seen = true;
+                if let Some((share, word, b)) = least {
+                    writeln!(summary, "G26 2.1 contrast: {file}: the lowest share {:.2}% for {word} (box x {:.1}, y {:.1}, {:.1} x {:.1})", share * 100.0, b.0, b.1, b.2, b.3).unwrap();
+                    if lowest_share.as_ref().is_none_or(|(l, ..)| share < *l) {
+                        lowest_share = Some((share, file.clone(), word, b));
+                    }
+                }
+                contrast_scenes += 1;
+            }
+            // G26 check 3: compared with the picture of the same name made before G26.
+            if let Some(before) = &before {
+                let new = top_down(&img.bytes);
+                let old = std::fs::read(before.join(&file)).ok().and_then(|b| Image::from_file_with_format(&b, Some(ImageFormat::Png)).ok());
+                match old {
+                    None => g26_failed.push(format!("check 3: {file} not found in the earlier folder")),
+                    Some(old) if old.bytes.len() != new.len() => g26_failed.push(format!("check 3: {file}: the earlier picture is {} x {}", old.width, old.height)),
+                    Some(old) if old.bytes.chunks_exact(4).zip(new.chunks_exact(4)).all(|(a, b)| a[..3] == b[..3]) => unchanged.push(file.clone()),
+                    Some(old) => {
+                        changed_files += 1;
+                        let earlier = earlier_scene(scene, &art.art, &layout, &words);
+                        let shade = |colour: Rgba, digits: &mut Digits| {
+                            draw_pictures(&backdrop_in(&earlier.pictures, colour), &art, digits);
+                            top_down(&get_screen_data().bytes)
+                        };
+                        let black = shade([0, 0, 0, 255], &mut digits);
+                        let white = shade([255, 255, 255, 255], &mut digits);
+                        let backdrop: Vec<bool> = black.chunks_exact(4).zip(white.chunks_exact(4)).map(|(a, b)| a[..3] != b[..3]).collect();
+                        let c = count_changes(&new, &old.bytes, &backdrop, &earlier);
+                        writeln!(
+                            summary,
+                            "G26 check 3: {file}: {} pixels differ: background {}, hud_wasted {}, name tags {}, words of the preview {}, outside all four {}{}; pixels of y 0..439 where the background does not show {}; largest channel difference of the background from y 272 down {} (at most 1)",
+                            c.changed,
+                            c.groups[Group::Background as usize],
+                            c.groups[Group::Wasted as usize],
+                            c.groups[Group::Tags as usize],
+                            c.groups[Group::Preview as usize],
+                            c.groups[Group::Outside as usize],
+                            c.first_outside.map_or(String::new(), |(x, y)| format!(" (the first at x {x}, y {y})")),
+                            c.not_background,
+                            c.low_diff
+                        )
+                        .unwrap();
+                        if c.groups[Group::Outside as usize] > 0 || c.low_diff > 1 {
+                            g26_failed.push(format!("check 3 {file}: outside {} (first {:?}), largest difference from y 272 down {}", c.groups[Group::Outside as usize], c.first_outside, c.low_diff));
+                        }
+                        // Once: a changed pixel put into the middle of a unit is counted as
+                        // outside (on a copy; nothing of it is written).
+                        if !self_checked && !layered && scene.control.preview().is_none() {
+                            if let Some(Draw::Sprite(sp)) = pictures.find(What::Unit(Unit::Big)) {
+                                if let Some(b) = art.art.clip(sp.clip).and_then(|d| opaque.on_screen(sp, d)) {
+                                    let (x0, y0, x1, y1) = pixels_of(b, 0.0);
+                                    let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+                                    let spot = (cy..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).find(|&(x, y)| group_of(&earlier, &backdrop, x, y) == Group::Outside && (y > cy || x >= cx));
+                                    if let Some((x, y)) = spot {
+                                        let mut planted = new.clone();
+                                        let i = (y * SCREEN_W as usize + x) * 4;
+                                        for k in 0..3 {
+                                            planted[i + k] = if old.bytes[i + k] > 127 { 0 } else { 255 };
+                                        }
+                                        let p = count_changes(&planted, &old.bytes, &backdrop, &earlier);
+                                        let caught = p.groups[Group::Outside as usize] == c.groups[Group::Outside as usize] + 1;
+                                        writeln!(
+                                            summary,
+                                            "G26 check 3, the check can fail: {file}: a changed pixel put at x {x}, y {y} in the middle of BIG (its box x {:.1}, y {:.1}, {:.1} x {:.1}): outside {} -> {} ({}); not written",
+                                            b.0,
+                                            b.1,
+                                            b.2,
+                                            b.3,
+                                            c.groups[Group::Outside as usize],
+                                            p.groups[Group::Outside as usize],
+                                            if caught { "counted as outside" } else { "NOT COUNTED" }
+                                        )
+                                        .unwrap();
+                                        if !caught {
+                                            g26_failed.push(format!("check 3: the pixel put into BIG in {file} was not counted as outside"));
+                                        }
+                                        self_checked = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             // G19 2.5: on the four result screens the pixels where the HUD would be are the same
             // as in a picture of the same moment with the HUD left out. A third picture with the
@@ -943,16 +1349,91 @@ async fn main() {
     )
     .unwrap();
     art_texture_lines(&art, "after the last scene", &mut summary);
-    writeln!(summary, "{}", place::frame_line("at the end", asked)).unwrap();
-    if !wall_seen {
-        g19_failed.push("2.7 the Walking picture at clock 1500 was not made".to_string());
+    // G26 2.1: the background alone (the plain colour and the layers, without units, words or
+    // HUD) at five distances over one tile of the wall, each written as a PNG file.
+    let distances = background_check_distances(&art.art);
+    if distances.len() != 5 {
+        g26_failed.push(format!("2.1 {} distances for the background alone", distances.len()));
     }
+    for (k, &mm) in distances.iter().enumerate() {
+        draw_pictures(&background_pictures(&art.art, mm), &art, &mut digits);
+        let mut img = get_screen_data();
+        check_capture_size(&img, "background alone");
+        for px in img.bytes.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        let measure = BackgroundMeasure::of(&top_down(&img.bytes), SCREEN_W as usize);
+        let file = format!("bg_{}_{mm}mm.png", k + 1);
+        img.export_png(dir.join(&file).to_str().expect("path"));
+        writeln!(summary, "G26 2.1 background alone: {file} at {mm} mm: {}", measure.line()).unwrap();
+        if !measure.ok() {
+            g26_failed.push(format!("2.1 background alone at {mm} mm: {}", measure.line()));
+        }
+    }
+    match &lowest_share {
+        Some((share, file, word, b)) => writeln!(
+            summary,
+            "G26 2.1 contrast, {:?}: {contrast_words} words and numbers above y 200 in {contrast_scenes} scenes; the lowest share of background pixels with a contrast of 3 to 1 or more {:.2}% (at least 95%) for {word} in {file}, box x {:.1}, y {:.1}, {:.1} x {:.1}",
+            words.lang,
+            share * 100.0,
+            b.0,
+            b.1,
+            b.2,
+            b.3
+        )
+        .unwrap(),
+        None => g26_failed.push("2.1 contrast: no word measured".to_string()),
+    }
+    // The words that the sign overlaps, and the pictures where their keys are drawn clear of it.
+    writeln!(
+        summary,
+        "G26 2.1 contrast, {:?}: {sign_overlaps} words or numbers overlap the sign box (its pixels left out), {} of them wholly under it",
+        words.lang,
+        wholly_under.len()
+    )
+    .unwrap();
+    for (file, word) in &overlapped {
+        let key = key_of(word);
+        let wholly = wholly_under.iter().any(|(f, w)| f == file && w == word);
+        match clear_of_sign.get(key) {
+            Some(clear) => {
+                let list: Vec<String> = clear.iter().map(|(f, w, v)| format!("{f} {w} {:.2}%", v * 100.0)).collect();
+                writeln!(
+                    summary,
+                    "G26 2.1 contrast, key {key} ({word} in {file}{}): drawn clear of the sign in {}",
+                    if wholly { ", wholly under the sign" } else { "" },
+                    list.join("; ")
+                )
+                .unwrap();
+            }
+            None => writeln!(
+                summary,
+                "G26 2.1 contrast, key {key} ({word} in {file}{}): no picture draws this key clear of the sign",
+                if wholly { ", wholly under the sign" } else { "" }
+            )
+            .unwrap(),
+        }
+    }
+    if let Some(before) = &before {
+        writeln!(
+            summary,
+            "G26 check 3 against the earlier folder {:?}: {changed_files} pictures changed; {} the same: {}",
+            before.file_name().unwrap_or_default(),
+            unchanged.len(),
+            unchanged.join(" ")
+        )
+        .unwrap();
+        if !self_checked {
+            g26_failed.push("check 3: the pixel put into a unit was not tried".to_string());
+        }
+    }
+    writeln!(summary, "{}", place::frame_line("at the end", asked)).unwrap();
     if result_cases != RESULT_CASES.len() {
         g19_failed.push(format!("2.5 {result_cases} of {} result screens compared", RESULT_CASES.len()));
     }
     writeln!(
         summary,
-        "G19 checks of the picture program (2.2, 2.3, 2.4, 2.5, 2.7, 2.8): {}",
+        "G19 checks of the picture program (2.2, 2.3, 2.4, 2.5, 2.8): {}",
         if g19_failed.is_empty() { "all within their limits".to_string() } else { format!("BELOW A LIMIT: {g19_failed:?}") }
     )
     .unwrap();
@@ -975,6 +1456,13 @@ async fn main() {
         if g24_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g24_failed:?}") }
     )
     .unwrap();
+    writeln!(
+        summary,
+        "G26 checks of the picture program (2.1{}): {}",
+        if before.is_some() { ", check 3" } else { "" },
+        if g26_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g26_failed:?}") }
+    )
+    .unwrap();
     // A failure ends with exit code 1 and no summary file.
     if next < scenes.len()
         || empty > 0
@@ -984,10 +1472,11 @@ async fn main() {
         || !g19_failed.is_empty()
         || !g22_failed.is_empty()
         || !g24_failed.is_empty()
+        || !g26_failed.is_empty()
     {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}",
             scenes.len(),
             digits.misses()
         );

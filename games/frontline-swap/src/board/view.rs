@@ -223,9 +223,12 @@ impl Layer {
         }
     }
 
+    /// The top and the height of each layer. G26 2.1, in place of the row of `bg8_wall.png` in
+    /// G9 section 3: the wall picture of G26 is drawn from y 0, 440 px high, so the background
+    /// reaches the top of the screen (it was y 200, 240 px high, with the plain colour above).
     pub fn top(self) -> f64 {
         match self {
-            Layer::Wall => 200.0,
+            Layer::Wall => 0.0,
             Layer::Glow => 404.0,
             Layer::Ground => 440.0,
             Layer::Crease => 433.0,
@@ -234,7 +237,7 @@ impl Layer {
 
     pub fn height(self) -> f64 {
         match self {
-            Layer::Wall => 240.0,
+            Layer::Wall => 440.0,
             Layer::Glow => 32.0,
             Layer::Ground => 100.0,
             Layer::Crease => 14.0,
@@ -247,20 +250,6 @@ impl Layer {
             Layer::Wall => 0.45,
             Layer::Glow | Layer::Crease => 0.0,
             Layer::Ground => 1.0,
-        }
-    }
-}
-
-/// The factor on the colour of the wall layer (G19 2.7): its red, green and blue are multiplied
-/// by it once while loading (at most 255), so the wall stands out from the plain colour above
-/// it. The material file does not change; the other three layers are drawn as they are.
-pub const WALL_LIGHT: f64 = 2.5;
-
-/// Multiplies red, green and blue of RGBA bytes by `factor`, at most 255; alpha stays.
-pub fn lighten(bytes: &mut [u8], factor: f64) {
-    for px in bytes.chunks_exact_mut(4) {
-        for c in &mut px[..3] {
-            *c = (f64::from(*c) * factor).round().min(255.0) as u8;
         }
     }
 }
@@ -399,12 +388,11 @@ pub fn load_art_with(get: &mut Get) -> Loaded {
         clip_images.clear();
     }
     let mut layers = [None; 4];
+    // Every layer as it is in its file: no layer gets a factor on its colours (G26 2.1, in place
+    // of the factor of G19 2.7 on the wall).
     let layer_images: [Option<Image>; 4] = std::array::from_fn(|i| match read_png(get, Layer::ALL[i].file()) {
-        Ok(mut image) if image.width > 0 && image.height > 0 => {
+        Ok(image) if image.width > 0 && image.height > 0 => {
             layers[i] = Some((u32::from(image.width), u32::from(image.height)));
-            if Layer::ALL[i] == Layer::Wall {
-                lighten(&mut image.bytes, WALL_LIGHT);
-            }
             Some(image)
         }
         Ok(_) => {
@@ -582,6 +570,97 @@ pub fn layer_tiles(layer: Layer, tile_w: f64, mm: u64) -> Vec<f64> {
         x += tile_w;
     }
     xs
+}
+
+/// The tiles of every layer that loaded at a distance, in drawing order (section 3): each at
+/// its top and height, side by side over x 0..960.
+pub fn layer_pictures(art: &Art, mm: u64) -> Vec<Picture> {
+    let mut out = Vec::new();
+    for layer in Layer::ALL {
+        if let Some(tw) = art.tile_width(layer) {
+            for x in layer_tiles(layer, tw, mm) {
+                out.push(Picture { what: What::Layer(layer), draw: Draw::Tile { layer, x, y: layer.top(), w: tw, h: layer.height() } });
+            }
+        }
+    }
+    out
+}
+
+/// The background alone at a distance, for the checks of G26 2.1: the plain colour of the G8
+/// board, then the tiles of every layer that loaded, as `picture_board` draws them (no units,
+/// words or HUD).
+pub fn background_pictures(art: &Art, mm: u64) -> Pictures {
+    let c = crate::control::Control::new(crate::DEFAULT_SEED);
+    let g8 = board::board(View::of(&c));
+    let mut items: Vec<Picture> = g8
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Background)
+        .map(|i| Picture { what: What::G8(Part::Background), draw: Draw::Shape(i.shape.clone()) })
+        .collect();
+    items.extend(layer_pictures(art, mm));
+    Pictures { items, plain: false }
+}
+
+/// G26 2.1: five distances spread evenly over one tile of the wall layer (the distance over
+/// which the wall moves by one tile width), from 0 on, to the nearest mm. Empty when the wall
+/// did not load.
+pub fn background_check_distances(art: &Art) -> Vec<u64> {
+    let Some(tw) = art.tile_width(Layer::Wall) else {
+        return Vec::new();
+    };
+    let tile_mm = tw / (PX_PER_M / 1000.0 * Layer::Wall.moves());
+    (0..5).map(|k| (tile_mm * f64::from(k) / 5.0).round() as u64).collect()
+}
+
+/// The rows of the checks of G26 2.1: from y 0 to y 395.
+pub const BACKGROUND_CHECK_ROWS: usize = 396;
+
+/// G26 2.1: the measurements of a picture of the background alone (RGBA, top row first).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BackgroundMeasure {
+    /// The largest difference of the mean grey of a row and of the row below it, for the rows
+    /// from y 0 to y 395 (at most 2), and the upper row of that pair.
+    pub largest_step: f64,
+    pub step_row: usize,
+    /// The mean grey over y 205 to 395 (at least 50).
+    pub mean: f64,
+    /// The rows from y 0 to y 395 with the plain colour from edge to edge (none).
+    pub plain_rows: usize,
+}
+
+impl BackgroundMeasure {
+    pub fn of(bytes: &[u8], width: usize) -> BackgroundMeasure {
+        let row = |y: usize| mean_grey(bytes, width, y, y + 1);
+        let (mut largest_step, mut step_row) = (0.0, 0);
+        for y in 0..BACKGROUND_CHECK_ROWS {
+            let d = (row(y) - row(y + 1)).abs();
+            if d > largest_step {
+                (largest_step, step_row) = (d, y);
+            }
+        }
+        let plain = board::BACKGROUND;
+        let plain_rows = (0..BACKGROUND_CHECK_ROWS)
+            .filter(|&y| bytes[y * width * 4..(y + 1) * width * 4].chunks_exact(4).all(|p| p[..3] == plain[..3]))
+            .count();
+        BackgroundMeasure { largest_step, step_row, mean: mean_grey(bytes, width, 205, BACKGROUND_CHECK_ROWS), plain_rows }
+    }
+
+    pub fn ok(&self) -> bool {
+        self.largest_step <= 2.0 && self.mean >= 50.0 && self.plain_rows == 0
+    }
+
+    pub fn line(&self) -> String {
+        format!(
+            "largest difference of the mean grey of two rows {:.2} (rows {} and {}; at most 2), mean grey over y 205..395 {:.1} (at least 50), rows of the plain colour {} (none){}",
+            self.largest_step,
+            self.step_row,
+            self.step_row + 1,
+            self.mean,
+            self.plain_rows,
+            if self.ok() { "" } else { " BEYOND A LIMIT" }
+        )
+    }
 }
 
 /// The height of a hunter: it tells the damage.
@@ -919,13 +998,7 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
     // Section 3: the plain colour, then the layers that loaded; with none, the G8 ground.
     copy(&mut p, Part::Background);
     if lit {
-        for layer in Layer::ALL {
-            if let Some(tw) = art.tile_width(layer) {
-                for x in layer_tiles(layer, tw, m.distance()) {
-                    p.push(What::Layer(layer), Draw::Tile { layer, x, y: layer.top(), w: tw, h: layer.height() });
-                }
-            }
-        }
+        p.items.extend(layer_pictures(art, m.distance()));
     } else {
         copy(&mut p, Part::Ground);
         copy(&mut p, Part::Dash);

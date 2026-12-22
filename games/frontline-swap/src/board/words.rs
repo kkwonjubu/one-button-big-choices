@@ -398,7 +398,8 @@ pub fn sizes(key: &str, lang: Lang) -> &'static [f64] {
         "will_fall" => &[20.0],
         "unit_down" => &[22.0],
         "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" => &[34.0],
-        "sign_took" => &[84.0],
+        // 84 in a match, 63 in the preview (G26 2.5).
+        "sign_took" => &[84.0, 63.0],
         "res_title" => &[30.0],
         "res_distance" => &[135.0],
         "fall_crossing" | "fall_other" | "fall_nobody" | "fall_none" | "next_crossing" | "next_other" | "next_nobody" | "next_none" => &[24.0],

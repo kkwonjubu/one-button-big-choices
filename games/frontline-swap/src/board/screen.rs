@@ -47,6 +47,13 @@ pub const START_BASELINES: [f64; 3] = [120.0, 154.0, 188.0];
 pub const BAND_LINE_GAP: f64 = 4.0;
 /// The top of the sign box in a match (G19 2.3, in place of "top at y 118" of G10a section 5).
 pub const SIGN_TOP: f64 = 100.0;
+/// The size of the words of the sign in a match (G10a section 5).
+pub const SIGN_SIZE: f64 = 84.0;
+/// G26 2.5: the sign of the preview is a little smaller, its words at 63 px (three quarters of
+/// 84), its box, edge and inner spaces smaller by the same factor; centred on x 480 with its top
+/// at y 34. In place of the place of G10a section 5, 16 px right of the tag, which is gone.
+pub const PREVIEW_SIGN_SIZE: f64 = 63.0;
+pub const PREVIEW_SIGN_TOP: f64 = 34.0;
 /// `pop_wasted` (G19 2.4, in place of the row of G10a section 5): 34 px, its right edge at
 /// x 936 (the right edge of the swap button), base line 48, at the top right where nothing else
 /// is drawn in a match.
@@ -259,22 +266,35 @@ pub fn result_lines(m: &Match, seed: u64, again: bool, w: &Words, layout: &Layou
     lines
 }
 
-/// The preview tag: its box (x, y, w, h).
-pub fn preview_tag_box(w: &Words, layout: &Layout) -> (f64, f64, f64, f64) {
-    let text = w.text("tag_preview", &[]);
-    let tw = width_at(layout, word_step("tag_preview", 30.0, &text), &text, 30.0);
-    (18.0, 18.0, tw + 32.0, 48.0)
+/// The size of the words of the sign: `SIGN_SIZE` in a match, `PREVIEW_SIGN_SIZE` in the preview.
+pub fn sign_size(preview: bool) -> f64 {
+    if preview {
+        PREVIEW_SIGN_SIZE
+    } else {
+        SIGN_SIZE
+    }
 }
 
-/// The sign's box (x, y, w, h) for a text width: centred, top at `SIGN_TOP` (G19 2.3); in the
-/// preview top at y 34 and moved right so that 16 px stay free between it and the tag.
-pub fn sign_box(text_w: f64, preview_tag: Option<(f64, f64, f64, f64)>) -> (f64, f64, f64, f64) {
-    let w = text_w + 48.0;
-    let centred = SCREEN_W / 2.0 - w / 2.0;
-    match preview_tag {
-        Some((tx, _, tw, _)) => (centred.max(tx + tw + 16.0), 34.0, w, 104.0),
-        None => (centred, SIGN_TOP, w, 104.0),
-    }
+/// The factor of the box, edge and inner spaces of the sign on those of a match.
+pub fn sign_factor(preview: bool) -> f64 {
+    sign_size(preview) / SIGN_SIZE
+}
+
+/// The sign's box (x, y, w, h) for a text width: text width + 48 wide, 104 high, centred on x
+/// 480, top at `SIGN_TOP` (G19 2.3); in the preview (G26 2.5) the 48 and the 104 smaller by
+/// `sign_factor`, top at `PREVIEW_SIGN_TOP`.
+pub fn sign_box(text_w: f64, preview: bool) -> (f64, f64, f64, f64) {
+    let f = sign_factor(preview);
+    let w = text_w + 48.0 * f;
+    let top = if preview { PREVIEW_SIGN_TOP } else { SIGN_TOP };
+    (SCREEN_W / 2.0 - w / 2.0, top, w, 104.0 * f)
+}
+
+/// The edge of the sign box and the place of the base line of its words under the top of the
+/// box: 6 and 80 px in a match, smaller by `sign_factor` in the preview.
+pub fn sign_edge_and_baseline(preview: bool) -> (f64, f64) {
+    let f = sign_factor(preview);
+    (6.0 * f, 80.0 * f)
 }
 
 /// Adds the words to the picture board.
@@ -306,7 +326,17 @@ impl Ink<'_> {
 /// `w` (sections 4 to 6). Pure: the control, the view clock with its marks, the pop-up words,
 /// what loaded and the glyph layout.
 pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
-    let mut ink = Ink { p: match_screen(c, look, talk, art, layout, w), layout };
+    screen_of(c, look, talk, art, layout, w, false)
+}
+
+/// The screen as `screen` draws it, but with the two name tags of the standing units at every
+/// tick, also when their plates overlap (as before G26 2.3). For the checks only.
+pub fn screen_with_all_tags(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
+    screen_of(c, look, talk, art, layout, w, true)
+}
+
+fn screen_of(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words, all_tags: bool) -> Pictures {
+    let mut ink = Ink { p: match_screen(c, look, talk, art, layout, w, all_tags), layout };
     // 6. The result screen. The match HUD (G19 2.5) and the words and numbers of the match with
     // the SWAP button (G22 2.2) are not drawn while it shows.
     if c.preview().is_none() && View::of(c).m.phase() == Phase::Over {
@@ -353,11 +383,32 @@ pub fn ring_ticks(look: &Look) -> Option<u64> {
 /// The items of `hidden_on_result` as a screen of the match would draw them at this moment, in
 /// drawing order. For the check that the result screen shows none of them.
 pub fn result_hidden_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
-    match_screen(c, look, talk, art, layout, w).items.into_iter().filter(|i| hidden_on_result(i.what)).collect()
+    match_screen(c, look, talk, art, layout, w, false).items.into_iter().filter(|i| hidden_on_result(i.what)).collect()
 }
 
-/// The screen of `screen` before the result screen is laid over it.
-fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Pictures {
+/// A part of a name tag: its plate or its word.
+pub fn is_tag(what: What) -> bool {
+    matches!(what, What::TagPlate(_) | What::Tag(_))
+}
+
+/// The plates of the two name tags of a screen, when both are drawn.
+pub fn tag_plates(p: &Pictures) -> Option<[Area; 2]> {
+    let plate = |u: Unit| match p.find(What::TagPlate(u)) {
+        Some(Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
+        _ => None,
+    };
+    Some([plate(Unit::Big)?, plate(Unit::Small)?])
+}
+
+/// G26 2.3: the two plates of the name tags overlap (they share more than an edge).
+pub fn tag_plates_overlap(p: &Pictures) -> bool {
+    tag_plates(p).is_some_and(|[a, b]| gap(a, b) < 0.0)
+}
+
+/// The screen of `screen` before the result screen is laid over it. G26 2.3, in place of G9 4.4
+/// at those ticks: at a tick when the plates of the two name tags would overlap, neither tag is
+/// drawn (unless `all_tags`, for the checks).
+fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words, all_tags: bool) -> Pictures {
     let v = View::of(c);
     let m = v.m;
     let preview = c.preview().is_some();
@@ -390,6 +441,11 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
             _ => {}
         }
     }
+    // G26 2.3: neither tag where the two plates, as wide as their words, would overlap. The
+    // rings and everything else stay as they are.
+    if !all_tags && tag_plates_overlap(&ink.p) {
+        ink.p.items.retain(|i| !is_tag(i.what));
+    }
 
     // The swap button's words.
     ink.centred("btn_swap", w.text("btn_swap", &[]), if korean { 38.0 } else { 30.0 }, 798.0, 492.0, WHITE);
@@ -415,12 +471,10 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
         }
     }
 
-    let tag = preview.then(|| preview_tag_box(w, layout));
-    if let Some((tx, ty, tw, th)) = tag {
-        // 4.1 The preview: frame, tag and band.
+    if preview {
+        // 4.1 The preview: frame and band. G26 2.5, in place of the tag of G10a 4.1: the tag
+        // `tag_preview` is not drawn; the band and the frame say that no match runs yet.
         ink.shape("preview_frame", Shape::Edge { x: 6.0, y: 6.0, w: SCREEN_W - 12.0, h: SCREEN_H - 12.0, thickness: 4.0, colour: at(YELLOW, 0.75) });
-        ink.shape("tag_preview", Shape::Rect { x: tx, y: ty, w: tw, h: th, colour: at(BLACK, 0.65) });
-        ink.left("tag_preview", w.text("tag_preview", &[]), 30.0, 34.0, 54.0, YELLOW);
         ink.shape("band_start", Shape::Rect { x: 0.0, y: 172.0, w: SCREEN_W, h: 66.0, colour: at(BLACK, 0.60) });
         ink.centred("band_start", w.text("band_start", &[]), 44.0, SCREEN_W / 2.0, 222.0, YELLOW);
     } else {
@@ -435,7 +489,9 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
                 ink.centred("start_line", w.text("start_line", &[]), 26.0, SCREEN_W / 2.0, b3, YELLOW);
             }
             Phase::Walking | Phase::Over => {
-                if m.phase() == Phase::Walking {
+                // G26 2.2, in place of "shown all through Walking" of G10a section 5: only from
+                // the first press that did nothing on, not while the count is 0.
+                if m.phase() == Phase::Walking && m.counts().wasted > 0 {
                     let count = Value::Whole(i64::from(m.counts().wasted));
                     ink.left("hud_wasted", w.text("hud_wasted", &[("count", count)]), 28.0, 24.0, 522.0, WASTED_ORANGE);
                 }
@@ -457,14 +513,16 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
         }
     }
 
-    // The sign of a blocked big hit, over the pop-up words.
+    // The sign of a blocked big hit, over the pop-up words; smaller in the preview (G26 2.5).
     if let Some((unit, a)) = sign_of(look) {
+        let size = sign_size(preview);
+        let (edge, baseline) = sign_edge_and_baseline(preview);
         let text = w.text("sign_took", &[("unit", Value::Text(w.unit(unit)))]);
-        let tw = width_at(layout, word_step("sign_took", 84.0, &text), &text, 84.0);
-        let (x, y, bw, bh) = sign_box(tw, tag);
+        let tw = width_at(layout, word_step("sign_took", size, &text), &text, size);
+        let (x, y, bw, bh) = sign_box(tw, preview);
         ink.shape("sign_took", Shape::Rect { x, y, w: bw, h: bh, colour: at(BLACK, 0.75 * a) });
-        ink.shape("sign_took", Shape::Edge { x, y, w: bw, h: bh, thickness: 6.0, colour: at(SIGN_YELLOW, a) });
-        ink.centred("sign_took", text, 84.0, x + bw / 2.0, y + 80.0, at(SIGN_YELLOW, a));
+        ink.shape("sign_took", Shape::Edge { x, y, w: bw, h: bh, thickness: edge, colour: at(SIGN_YELLOW, a) });
+        ink.centred("sign_took", text, size, x + bw / 2.0, y + baseline, at(SIGN_YELLOW, a));
     }
     ink.p
 }
@@ -743,7 +801,8 @@ pub fn check_scenes(w: &Words, layout: &Layout) -> Vec<super::view::ViewScene> {
 
 /// The match HUD as a screen of a match would draw it at this moment (G19 2.5): the distance in
 /// words, the time track and bar, the time and the count of wasted presses. For the check that
-/// the result screen shows none of it.
+/// the result screen shows none of it; the count is in it at any count, also at 0, where a
+/// match does not draw it (G26 2.2), so the check always sees it.
 pub fn hud_items(c: &Control, w: &Words) -> Vec<Picture> {
     let v = View::of(c);
     let m = v.m;

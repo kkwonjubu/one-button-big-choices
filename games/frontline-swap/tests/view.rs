@@ -7,10 +7,10 @@ use std::sync::OnceLock;
 
 use frontline_swap::autoplay::{Autoplayer, ALL};
 use frontline_swap::board::view::{
-    art_dir, fall_frame, frame_of, ground_shift, height_shares, hunter_height, hunter_pose, hunter_scale, hunter_x, layer_tiles,
-    lighten, load_art, mean_grey, outside_pictures, picture_board, unit_halo_t, unit_pose, unit_shade_w, view_glyph_sheets,
-    view_plan, view_scenes, Art, Clip, Draw, Layer, Look, Opaque, Owner, Pictures, Pose, Sprite, What, HEIGHT_SHARE,
-    OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, UNIT_SCALE, UNIT_SCALE_DEN, UNIT_SCALE_NUM, WALL_LIGHT, WARM,
+    art_dir, background_check_distances, background_pictures, fall_frame, frame_of, ground_shift, height_shares, hunter_height,
+    hunter_pose, hunter_scale, hunter_x, layer_tiles, load_art, outside_pictures, picture_board, unit_halo_t, unit_pose,
+    unit_shade_w, view_glyph_sheets, view_plan, view_scenes, Art, BackgroundMeasure, Clip, Draw, Layer, Look, Opaque, Owner,
+    Pictures, Pose, Sprite, What, HEIGHT_SHARE, OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, UNIT_SCALE, UNIT_SCALE_DEN, UNIT_SCALE_NUM, WARM,
 };
 use frontline_swap::board::{self, block_size, hit_left, shield_x, Part, Shape, View, BACKGROUND, WHITE};
 use frontline_swap::control::{Control, Places, Press, BACK_X, FRONT_X};
@@ -816,31 +816,125 @@ fn g19_2_8_every_unit_clip_at_s_u_with_its_feet_on_the_ground_halo_and_shade() {
     assert!(seen.len() >= 8, "{seen:?}");
 }
 
+// ---- G26 (docs/spec/G26_frontline_swap_screen.md) 2.1, in place of the checks of G19 2.7 ----
+
 #[test]
-fn g19_2_7_only_the_wall_layer_is_lightened_by_its_factor() {
+fn g26_2_1_every_layer_is_drawn_with_the_colours_of_its_file_and_the_wall_from_y_0() {
     let loaded = load_art(&art_dir());
     for (layer, image) in Layer::ALL.iter().zip(&loaded.layer_images) {
         let image = image.as_ref().expect("layer loaded");
         let bytes = std::fs::read(art_dir().join(layer.file())).unwrap();
         let file = macroquad::texture::Image::from_file_with_format(&bytes, Some(macroquad::prelude::ImageFormat::Png)).unwrap();
-        let mut want = file.bytes.clone();
-        if *layer == Layer::Wall {
-            lighten(&mut want, WALL_LIGHT);
-            let (w, h) = (usize::from(file.width), usize::from(file.height));
-            // The rows of y 205..395 of the screen in the wall picture (top 200, 240 high).
-            let (r0, r1) = ((5.0 / 240.0 * h as f64).round() as usize, (195.0 / 240.0 * h as f64).round() as usize);
-            println!(
-                "G19 2.7: {} {w} x {h}: mean grey of its rows for y 205..395 {:.1} as in the file, {:.1} with the factor {WALL_LIGHT}",
-                layer.file(),
-                mean_grey(&file.bytes, w, r0, r1),
-                mean_grey(&want, w, r0, r1)
-            );
-        }
-        assert!(image.bytes == want, "{}: {}", layer.file(), if *layer == Layer::Wall { "lightened" } else { "as in the file" });
+        assert!(image.bytes == file.bytes, "{}: as in the file, no factor", layer.file());
+        println!("G26 2.1: {} {} x {}: loaded as in the file; top {}, {} px high", layer.file(), file.width, file.height, layer.top(), layer.height());
     }
-    let mut px = vec![10, 100, 200, 77];
-    lighten(&mut px, 2.0);
-    assert_eq!(px, vec![20, 200, 255, 77], "at most 255, alpha stays");
+    assert_eq!((Layer::Wall.top(), Layer::Wall.height()), (0.0, 440.0), "the wall from y 0, 440 px high");
+    // The other three layers keep their places of G9 section 3.
+    for (layer, top, height) in [(Layer::Glow, 404.0, 32.0), (Layer::Ground, 440.0, 100.0), (Layer::Crease, 433.0, 14.0)] {
+        assert_eq!((layer.top(), layer.height()), (top, height), "{layer:?}");
+    }
+}
+
+/// The background alone put together without a window, as the window draws it: the items of
+/// `background_pictures` at a distance (the plain colour, then the tiles of each layer with the
+/// places, sizes, order and offsets of the game), each tile sampled from its picture as loaded
+/// with linear filtering (the textures of the window use `FilterMode::Linear`) and laid over
+/// with its alpha. RGBA bytes, 960 x 540, top row first.
+fn background_put_together(loaded: &frontline_swap::board::view::Loaded, mm: u64) -> Vec<u8> {
+    let (w, h) = (960usize, 540usize);
+    let mut px = vec![[0.0f64; 3]; w * h];
+    for item in background_pictures(&loaded.art, mm).items {
+        match item.draw {
+            Draw::Shape(Shape::Rect { x, y, w: rw, h: rh, colour }) => {
+                for yy in 0..h {
+                    for xx in 0..w {
+                        let (cx, cy) = (xx as f64 + 0.5, yy as f64 + 0.5);
+                        if cx >= x && cx < x + rw && cy >= y && cy < y + rh {
+                            px[yy * w + xx] = [f64::from(colour[0]), f64::from(colour[1]), f64::from(colour[2])];
+                        }
+                    }
+                }
+            }
+            Draw::Tile { layer, x, y, w: tw, h: th } => {
+                let image = loaded.layer_images[layer.index()].as_ref().expect("layer loaded");
+                let (iw, ih) = (usize::from(image.width), usize::from(image.height));
+                let texel = |tx: usize, ty: usize| {
+                    let i = (ty * iw + tx) * 4;
+                    [0, 1, 2, 3].map(|k| f64::from(image.bytes[i + k]))
+                };
+                for yy in 0..h {
+                    let cy = yy as f64 + 0.5;
+                    if cy < y || cy >= y + th {
+                        continue;
+                    }
+                    let v = ((cy - y) / th * ih as f64 - 0.5).clamp(0.0, (ih - 1) as f64);
+                    let (v0, fv) = (v.floor() as usize, v - v.floor());
+                    let v1 = (v0 + 1).min(ih - 1);
+                    for xx in 0..w {
+                        let cx = xx as f64 + 0.5;
+                        if cx < x || cx >= x + tw {
+                            continue;
+                        }
+                        let u = ((cx - x) / tw * iw as f64 - 0.5).clamp(0.0, (iw - 1) as f64);
+                        let (u0, fu) = (u.floor() as usize, u - u.floor());
+                        let u1 = (u0 + 1).min(iw - 1);
+                        let (a, b, c, d) = (texel(u0, v0), texel(u1, v0), texel(u0, v1), texel(u1, v1));
+                        let s: [f64; 4] = std::array::from_fn(|k| (a[k] * (1.0 - fu) + b[k] * fu) * (1.0 - fv) + (c[k] * (1.0 - fu) + d[k] * fu) * fv);
+                        let alpha = s[3] / 255.0;
+                        let p = &mut px[yy * w + xx];
+                        for k in 0..3 {
+                            p[k] = s[k] * alpha + p[k] * (1.0 - alpha);
+                        }
+                    }
+                }
+            }
+            other => panic!("the background alone has only the plain colour and tiles: {other:?}"),
+        }
+    }
+    px.iter().flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]).collect()
+}
+
+#[test]
+fn g26_2_1_the_background_alone_has_no_join_and_no_row_of_the_plain_colour() {
+    let loaded = load_art(&art_dir());
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    let distances = background_check_distances(&loaded.art);
+    assert_eq!(distances.len(), 5);
+    // The background of the board is the same, item for item.
+    let m = walking(100, Unit::Big, vec![]);
+    let board = pictures(&m, &Look::new());
+    let alone = background_pictures(&loaded.art, m.distance()).items;
+    assert_eq!(board.items[..alone.len()], alone[..], "the board starts with the background alone");
+    assert!(!matches!(board.items[alone.len()].what, What::Layer(_)));
+    let mut worst: Option<(u64, BackgroundMeasure)> = None;
+    for &mm in &distances {
+        let rgba = background_put_together(&loaded, mm);
+        let measure = BackgroundMeasure::of(&rgba, 960);
+        println!("G26 2.1 (test, put together without a window) at {mm} mm: {}", measure.line());
+        assert!(measure.ok(), "{mm} mm: {}", measure.line());
+        if worst.as_ref().is_none_or(|(_, w)| measure.largest_step > w.largest_step) {
+            worst = Some((mm, measure));
+        }
+    }
+    let (mm, w) = worst.unwrap();
+    println!("G26 2.1 (test): distances {distances:?} mm; the largest difference of two rows {:.2} at {mm} mm (rows {} and {})", w.largest_step, w.step_row, w.step_row + 1);
+}
+
+#[test]
+fn g26_2_1_the_measurements_see_a_join_a_dark_wall_and_a_row_of_the_plain_colour() {
+    // A picture that fails each limit once, so that the checks can fail.
+    let (w, h) = (960usize, 540usize);
+    let grey = |g: u8| [g, g, g, 255];
+    let picture = |row: &dyn Fn(usize) -> [u8; 4]| -> Vec<u8> { (0..h).flat_map(|y| (0..w).flat_map(move |_| row(y))).collect() };
+    let good = picture(&|_| grey(80));
+    assert!(BackgroundMeasure::of(&good, w).ok());
+    let join = picture(&|y| grey(if y < 200 { 80 } else { 84 }));
+    assert_eq!((BackgroundMeasure::of(&join, w).largest_step, BackgroundMeasure::of(&join, w).step_row), (4.0, 199));
+    assert!(!BackgroundMeasure::of(&join, w).ok());
+    let dark = picture(&|_| grey(49));
+    assert!(!BackgroundMeasure::of(&dark, w).ok());
+    let plain = picture(&|y| if y < 100 { BACKGROUND } else { grey(80) });
+    assert_eq!(BackgroundMeasure::of(&plain, w).plain_rows, 100);
 }
 
 #[test]

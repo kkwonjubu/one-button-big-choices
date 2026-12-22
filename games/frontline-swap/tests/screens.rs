@@ -7,9 +7,10 @@ use std::sync::OnceLock;
 
 use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX, NAME_LINE_SIZE};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, games_scenes, hidden_on_result, is_hud, labels, name_line_space, page_scenes, page_screen, result_hidden_items,
-    result_ring_items, ring_ticks, screen, sign_box, sign_gaps, smallest, start_band_gaps, touching_result_lines, unit_cover_gaps, wasted_gaps,
-    word_scenes, Gap, Talk, BAND_LINE_GAP, SIGN_TOP, SIGN_YELLOW, START_BAND, START_BASELINES, YELLOW,
+    band_line_gaps, check_scenes, games_scenes, gap, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
+    result_hidden_items, result_ring_items, ring_ticks, screen, screen_with_all_tags, sign_box, sign_gaps, smallest, start_band_gaps,
+    tag_plates_overlap, touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BAND_LINE_GAP, SIGN_TOP, SIGN_YELLOW,
+    START_BAND, START_BASELINES,
 };
 use frontline_swap::board::Part;
 use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Pictures, What};
@@ -135,9 +136,10 @@ fn check6_a_mash_match_never_has_a_pop_up_word_outside_the_screen() {
 }
 
 #[test]
-fn check6_the_sign_shows_for_a_blocked_big_hit_and_moves_beside_the_preview_tag() {
+fn check6_the_sign_shows_for_a_blocked_big_hit_and_is_smaller_in_the_preview() {
     let w = Words::of(Lang::English);
-    // The preview blocks its big hit: the sign shows with its top at y 34, right of the tag.
+    // The preview blocks its big hit: the sign shows with its top at y 34, centred and smaller
+    // (G26 2.5; it stood right of the tag, which is not drawn any more).
     let mut c = Control::new(DEFAULT_SEED);
     let (mut look, mut talk) = (Look::new(), Talk::new());
     let mut found = None;
@@ -158,17 +160,16 @@ fn check6_the_sign_shows_for_a_blocked_big_hit_and_moves_beside_the_preview_tag(
         .filter_map(|i| if let Draw::Shape(s) = &i.draw { Some(s) } else { None })
         .collect();
     let Shape::Rect { x, y, w: bw, h, .. } = *boxes[0] else { panic!() };
-    let tag = p.items.iter().find(|i| i.what == What::WordBox("tag_preview")).unwrap();
-    let Draw::Shape(Shape::Rect { x: tx, w: tw, .. }) = tag.draw else { panic!() };
-    assert_eq!((y, h), (34.0, 104.0));
-    assert!(x >= tx + tw + 16.0 - 1e-9 && x + bw <= 960.0);
+    assert!(!p.items.iter().any(|i| matches!(i.what, What::WordBox("tag_preview") | What::Word("tag_preview"))), "no tag (G26 2.5)");
+    assert_eq!((y, h), (34.0, 104.0 * 0.75));
+    assert!((x + bw / 2.0 - 480.0).abs() < 1e-9 && x >= 0.0 && x + bw <= 960.0);
     let sign = label(&p, "sign_took").unwrap();
     assert_eq!(sign.text, "BIG TOOK IT!");
     assert_eq!(sign.colour, SIGN_YELLOW);
-    assert_eq!(sign.baseline, 34.0 + 80.0);
+    assert_eq!(sign.baseline, 34.0 + 80.0 * 0.75);
     // In a match the box is centred with its top at SIGN_TOP (G19 2.3; it was y 118).
-    assert_eq!(sign_box(300.0, None), (480.0 - 174.0, SIGN_TOP, 348.0, 104.0));
-    println!("check 6: the sign of the preview's blocked big hit: box x {x:.1}..{:.1}, y 34..138 (the tag ends at {:.1})", x + bw, tx + tw);
+    assert_eq!(sign_box(300.0, false), (480.0 - 174.0, SIGN_TOP, 348.0, 104.0));
+    println!("check 6: the sign of the preview's blocked big hit: box x {x:.1}..{:.1}, y 34..{:.1}, centred on x 480", x + bw, y + h);
 }
 
 #[test]
@@ -236,9 +237,11 @@ fn check9_every_scene_in_both_word_sets_has_its_texts_inside_and_no_result_lines
             let k = keys(&p);
             match s.name.as_str() {
                 n if n.starts_with("preview_clock_") => {
-                    for key in ["tag_preview", "band_start", "btn_swap", "btn_hint"] {
+                    // G26 2.5: `tag_preview` is not drawn any more.
+                    for key in ["band_start", "btn_swap", "btn_hint"] {
                         assert!(k.contains(&key), "{n}: {key}");
                     }
+                    assert!(!k.contains(&"tag_preview"), "{n}: no tag_preview");
                     assert!(!k.iter().any(|k| k.starts_with("hud_") || k.starts_with("pop_")), "{n}: no hud_ or pop-up words");
                 }
                 "ready_after_one_match" => {
@@ -280,8 +283,8 @@ fn section4_the_preview_and_the_start_band_are_placed_as_the_spec_says() {
         talk.frame(&look, &c);
     }
     let p = screen(&c, &look, &talk, art(), layout(), &w);
-    let tag = label(&p, "tag_preview").unwrap();
-    assert_eq!((tag.x, tag.baseline, tag.size, tag.colour), (34.0, 54.0, 30.0, YELLOW));
+    // G26 2.5: no tag (it was 30 px yellow, left edge 34, base line 54); the band says it.
+    assert!(label(&p, "tag_preview").is_none());
     let band = label(&p, "band_start").unwrap();
     assert_eq!((band.x, band.baseline, band.size, band.centred), (480.0, 222.0, 44.0, true));
     let frame = p.items.iter().find(|i| i.what == What::WordBox("preview_frame")).unwrap();
@@ -311,8 +314,9 @@ fn section5_words_of_a_match_name_tags_and_distance_in_each_set() {
         let d = label(&p, "hud_distance").unwrap();
         assert_eq!((d.x, d.baseline, d.size), (24.0, 36.0, 30.0));
         assert!(p.find(What::G8(frontline_swap::board::Part::Distance)).is_none(), "the words take the place of the bare number");
-        let wasted = label(&p, "hud_wasted").unwrap();
-        assert_eq!((wasted.x, wasted.baseline, wasted.size), (24.0, 522.0, 28.0));
+        // G26 2.2: the count is 0 here, so `hud_wasted` is not drawn (its place: the G26 test).
+        assert_eq!(w60.control.real().counts().wasted, 0);
+        assert!(label(&p, "hud_wasted").is_none());
         for unit in Unit::BOTH {
             let Some(Draw::Label(tag)) = p.find(What::Tag(unit)) else { panic!("{lang:?}: tag of {unit:?}") };
             assert_eq!(tag.text, w.unit(unit));
@@ -321,7 +325,7 @@ fn section5_words_of_a_match_name_tags_and_distance_in_each_set() {
         }
         let swap = label(&p, "btn_swap").unwrap();
         assert_eq!((swap.x, swap.baseline, swap.size), (798.0, 492.0, if lang == Lang::Korean { 38.0 } else { 30.0 }));
-        println!("section 5: {lang:?}: {:?} / {:?} / tags {:?}", d.text, wasted.text, Unit::BOTH.map(|u| w.unit(u)));
+        println!("section 5: {lang:?}: {:?} / tags {:?}", d.text, Unit::BOTH.map(|u| w.unit(u)));
     }
 }
 
@@ -393,7 +397,7 @@ fn g19_2_3_the_sign_ends_8_px_above_will_fall_with_big_in_front() {
         assert_eq!((*y, *h), (SIGN_TOP, 104.0));
     }
     // Its place in the preview does not change: top at y 34.
-    assert_eq!(sign_box(300.0, Some((18.0, 18.0, 300.0, 48.0))).1, 34.0);
+    assert_eq!(sign_box(300.0, true).1, 34.0);
 }
 
 #[test]
@@ -447,7 +451,14 @@ fn g19_2_5_the_result_screen_has_no_match_hud() {
     let w = Words::of(Lang::English);
     let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "walking_clock_60").unwrap();
     let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+    // G26 2.2: the wasted count is 0 at that moment, so it is not drawn (it was 5 with it).
+    assert_eq!(p.items.iter().filter(|i| is_hud(i.what)).count(), 4, "distance, track, bar, time");
+    // At a moment with a count above 0 the check sees all five parts, the wasted count too.
+    let s = check_scenes(&w, layout()).into_iter().find(|s| s.name == "pop_wasted_and_longest_words").unwrap();
+    assert!(s.control.real().counts().wasted > 0);
+    let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
     assert_eq!(p.items.iter().filter(|i| is_hud(i.what)).count(), 5, "distance, track, bar, time, wasted count");
+    assert!(p.items.iter().any(|i| i.what == What::Word("hud_wasted")));
 }
 
 // ---- G22 (docs/spec/G22_start_band_result_window_code.md) 2.1 and 2.2 ----
@@ -670,4 +681,259 @@ fn g19_2_8_no_unit_picture_covers_a_number_or_a_word() {
     }
     let least = least.expect("measured");
     println!("G19 2.8 ({:?} words): {measured} gaps between a unit and a number or word, the smallest {}", w.lang, least.line());
+}
+
+// ---- G26 (docs/spec/G26_frontline_swap_screen.md) 2.2, 2.3 and 2.5 ----
+
+fn step_frame(c: &mut Control, look: &mut Look, talk: &mut Talk, presses: &[Press]) {
+    c.frame(1.0 / 60.0, presses);
+    look.frame(1.0 / 60.0, c);
+    talk.frame(look, c);
+}
+
+#[test]
+fn g26_2_2_the_count_of_presses_that_did_nothing_shows_from_the_first_such_press_on() {
+    // SMALL in front falls to a small hit; while it is down a press does nothing.
+    let mut m = Match::by_hand(HandSetUp {
+        seed: DEFAULT_SEED,
+        clock: 590,
+        front: Unit::Small,
+        hp: [Unit::Big.full_hp(), 10],
+        hits: vec![Hit { clock: 592, size: HitSize::Small }],
+    });
+    while m.clock() < 594 {
+        m.step();
+    }
+    assert!(!m.stands(Unit::Small) && m.phase() == Phase::Walking);
+    let (look, talk) = (Look::new(), Talk::new());
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let mut m = m.clone();
+        let mut seen = Vec::new();
+        for count in 0..=2 {
+            assert_eq!(m.counts().wasted, count);
+            let p = screen(&Control::with_match(m.clone(), false), &look, &talk, art(), layout(), &w);
+            match label(&p, "hud_wasted") {
+                None => assert_eq!(count, 0, "{lang:?}: shown at a count of {count}"),
+                Some(l) => {
+                    assert!(count > 0, "{lang:?}: not drawn at a count of 0");
+                    // Its place, size, colour and words stay.
+                    let text = w.text("hud_wasted", &[("count", frontline_swap::board::words::Value::Whole(i64::from(count)))]);
+                    assert_eq!((l.text.as_str(), l.x, l.baseline, l.size, l.colour, l.centred), (text.as_str(), 24.0, 522.0, 28.0, [240, 170, 90, 255], false));
+                    seen.push(l.text.clone());
+                }
+            }
+            m.press();
+        }
+        assert_eq!(seen.len(), 2);
+        println!("G26 2.2 {lang:?}: at a count of 0 not drawn; at 1 and 2: {seen:?}");
+    }
+    // In whole matches: drawn at a tick of Walking exactly when the count is above 0.
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let mut ticks = [0u32; 2];
+        for player in frontline_swap::autoplay::ALL {
+            let mut c = Control::new(DEFAULT_SEED);
+            let (mut look, mut talk) = (Look::new(), Talk::new());
+            while c.real().phase() != Phase::Over {
+                autoplay_frame(&mut c, player);
+                look.frame(1.0 / 60.0, &c);
+                talk.frame(&look, &c);
+                if c.preview().is_some() || c.real().phase() != Phase::Walking {
+                    continue;
+                }
+                let p = screen(&c, &look, &talk, art(), layout(), &w);
+                let count = c.real().counts().wasted;
+                assert_eq!(label(&p, "hud_wasted").is_some(), count > 0, "{lang:?} {} clock {}: count {count}", player.name(), c.real().clock());
+                ticks[usize::from(count > 0)] += 1;
+            }
+        }
+        assert!(ticks[0] > 0 && ticks[1] > 0, "{lang:?}: ticks at a count of 0 and above 0: {ticks:?}");
+        println!("G26 2.2 {lang:?}: the matches of the autoplayers: {} ticks of Walking at a count of 0 without it, {} above 0 with it", ticks[0], ticks[1]);
+    }
+    // The result screen check of G19 2.5 sees every part of the HUD, the count too, and the
+    // result screen draws none of them.
+    let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
+    for s in word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())) {
+        for lang in Lang::BOTH {
+            let w = Words::of(lang);
+            let hud: Vec<What> = hud_items(&s.control, &w).iter().map(|i| i.what).collect();
+            assert!(hud.contains(&What::Word("hud_wasted")) && hud.contains(&What::Word("hud_distance")) && hud.len() == 5, "{lang:?} {}: {hud:?}", s.name);
+            let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            assert!(!p.items.iter().any(|i| is_hud(i.what)), "{lang:?} {}", s.name);
+        }
+        println!("G26 2.2: {} (count {}): the HUD of the G19 2.5 check has its 5 parts with hud_wasted; none drawn", s.name, s.control.real().counts().wasted);
+    }
+}
+
+/// G26 2.3 at one moment, in the words `w`: no two plates overlap; a unit that is down has no
+/// tag; each unit that stands has its tag unless the two plates would overlap, and then neither
+/// is there; everything else, the rings among it, is as with the tags always drawn. Returns
+/// whether the two tags of two standing units are left out (on a screen of a match).
+fn tags_checked(c: &Control, look: &Look, talk: &Talk, w: &Words, what: &str) -> bool {
+    let p = screen(c, look, talk, art(), layout(), w);
+    let all = screen_with_all_tags(c, look, talk, art(), layout(), w);
+    assert!(!tag_plates_overlap(&p), "{what}: plates overlap");
+    let m = frontline_swap::board::View::of(c).m;
+    let result = c.preview().is_none() && m.phase() == Phase::Over;
+    let would_overlap = tag_plates_overlap(&all);
+    for u in Unit::BOTH {
+        let has = p.find(What::TagPlate(u)).is_some() || p.find(What::Tag(u)).is_some();
+        if result {
+            assert!(!has, "{what}: no tag on the result screen");
+        } else if !m.stands(u) {
+            assert!(!has && all.find(What::TagPlate(u)).is_none(), "{what}: {u:?} is down and has a tag");
+        } else {
+            assert_eq!(has, !would_overlap, "{what}: {u:?} stands; plates would overlap: {would_overlap}");
+        }
+    }
+    let rest = |q: &Pictures| q.items.iter().filter(|i| !is_tag(i.what)).cloned().collect::<Vec<_>>();
+    assert_eq!(rest(&p), rest(&all), "{what}: only the tags differ");
+    let rings = |q: &Pictures| q.items.iter().filter(|i| matches!(i.what, What::BlockRing(_) | What::G8(Part::Ring))).cloned().collect::<Vec<_>>();
+    assert_eq!(rings(&p), rings(&all), "{what}: the rings");
+    !result && Unit::BOTH.iter().all(|&u| m.stands(u)) && would_overlap
+}
+
+/// The longest run of ticks in a row that `left_out` marks.
+fn longest_run(left_out: &[bool]) -> usize {
+    left_out.split(|&x| !x).map(<[bool]>::len).max().unwrap_or(0)
+}
+
+/// Both units at rest: each within 0.5 px of its place.
+fn at_rest(c: &Control) -> bool {
+    let rest = frontline_swap::control::Places::at_rest(c.real().front());
+    Unit::BOTH.iter().all(|&u| (c.places().x(u) - rest.x(u)).abs() < 0.5)
+}
+
+#[test]
+fn g26_2_3_the_two_name_tags_never_overlap_and_the_rings_stay() {
+    let rest = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 300, front: Unit::Big, hp: [Unit::Big.full_hp(), Unit::Small.full_hp()], hits: vec![] });
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        // One press from rest: the run until both are at rest again.
+        let one = |second: Option<usize>| {
+            let mut c = Control::with_match(rest.clone(), false);
+            let (mut look, mut talk) = (Look::new(), Talk::new());
+            step_frame(&mut c, &mut look, &mut talk, &[]);
+            assert!(at_rest(&c) && !tags_checked(&c, &look, &talk, &w, "at rest"), "{lang:?}: both tags at rest");
+            assert!(screen(&c, &look, &talk, art(), layout(), &w).find(What::TagPlate(Unit::Big)).is_some());
+            let mut left_out = Vec::new();
+            let mut changing = 0;
+            for t in 0..150 {
+                let press = t == 0 || Some(t) == second;
+                step_frame(&mut c, &mut look, &mut talk, if press { &[Press::Space] } else { &[] });
+                left_out.push(tags_checked(&c, &look, &talk, &w, &format!("{lang:?} press, second {second:?}, tick {t}")));
+                if !at_rest(&c) {
+                    changing = t + 1;
+                }
+            }
+            assert!(at_rest(&c) && !left_out[left_out.len() - 1], "{lang:?}: at rest again with both tags");
+            (longest_run(&left_out), changing)
+        };
+        let (run_one, changing) = one(None);
+        assert!(run_one > 0, "{lang:?}: the plates overlap while the units pass each other");
+        // A second press at each tick of the change of places.
+        let mut run_two = 0;
+        for k in 1..changing {
+            run_two = run_two.max(one(Some(k)).0);
+        }
+        println!(
+            "G26 2.3 {lang:?}: one press from rest: {changing} ticks of the change of places, the longest run without tags {run_one} ticks; a second press at each tick 1 to {}: the longest run without tags {run_two} ticks",
+            changing - 1
+        );
+        // The matches of the autoplayers, with a unit that falls and stands up again.
+        let mut fell_and_stood = 0;
+        for player in frontline_swap::autoplay::ALL {
+            let mut c = Control::new(DEFAULT_SEED);
+            let (mut look, mut talk) = (Look::new(), Talk::new());
+            let mut left = 0;
+            while c.real().phase() != Phase::Over {
+                autoplay_frame(&mut c, player);
+                look.frame(1.0 / 60.0, &c);
+                talk.frame(&look, &c);
+                left += usize::from(tags_checked(&c, &look, &talk, &w, &format!("{lang:?} {} clock {}", player.name(), c.real().clock())));
+            }
+            let log = c.real().log();
+            let fell = log.iter().any(|(_, e)| matches!(e, frontline_swap::Event::Fell { .. }));
+            let stood = log.iter().any(|(_, e)| matches!(e, frontline_swap::Event::StoodUp { .. }));
+            fell_and_stood += usize::from(fell && stood);
+            println!("G26 2.3 {lang:?}: {} match: a unit fell {fell}, stood up {stood}; ticks without tags {left}", player.name());
+        }
+        assert!(fell_and_stood > 0, "{lang:?}: a match in which a unit falls and stands up again");
+        // The whole preview loop.
+        let mut c = Control::new(DEFAULT_SEED);
+        let (mut look, mut talk) = (Look::new(), Talk::new());
+        let mut left_out = Vec::new();
+        while c.preview().is_some_and(|p| p.loops() == 0) {
+            step_frame(&mut c, &mut look, &mut talk, &[]);
+            left_out.push(tags_checked(&c, &look, &talk, &w, &format!("{lang:?} preview")));
+        }
+        println!("G26 2.3 {lang:?}: the preview loop of {} ticks: {} ticks without tags, the longest run {}", left_out.len(), left_out.iter().filter(|&&x| x).count(), longest_run(&left_out));
+    }
+}
+
+#[test]
+fn g26_2_5_the_preview_draws_no_tag_and_a_smaller_sign_inside_its_limits() {
+    use frontline_swap::control::booth::BUTTON;
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let mut c = Control::new(DEFAULT_SEED);
+        let (mut look, mut talk) = (Look::new(), Talk::new());
+        let (mut ticks, mut with_sign, mut band, mut frame) = (0, 0, 0, 0);
+        let mut sign_seen = None;
+        while c.preview().is_some_and(|p| p.loops() == 0) {
+            step_frame(&mut c, &mut look, &mut talk, &[]);
+            ticks += 1;
+            let p = screen(&c, &look, &talk, art(), layout(), &w);
+            assert!(!p.items.iter().any(|i| matches!(i.what, What::Word("tag_preview") | What::WordBox("tag_preview"))), "{lang:?} tick {ticks}: tag_preview");
+            band += usize::from(label(&p, "band_start").is_some() && p.find(What::WordBox("band_start")).is_some());
+            frame += usize::from(p.find(What::WordBox("preview_frame")).is_some());
+            let Some(l) = label(&p, "sign_took") else { continue };
+            with_sign += 1;
+            let Some(Draw::Shape(Shape::Rect { y: band_top, .. })) = p.find(What::WordBox("band_start")) else { panic!() };
+            let shapes: Vec<&Shape> = p.items.iter().filter(|i| i.what == What::WordBox("sign_took")).filter_map(|i| if let Draw::Shape(s) = &i.draw { Some(s) } else { None }).collect();
+            let (Shape::Rect { x, y, w: bw, h, .. }, Shape::Edge { thickness, .. }) = (shapes[0], shapes[1]) else { panic!("{shapes:?}") };
+            let f = l.size / 84.0;
+            assert!((56.0..=64.0).contains(&l.size), "{lang:?}: the sign at {} px", l.size);
+            assert!((x + bw / 2.0 - 480.0).abs() < 1e-9 && (l.x - 480.0).abs() < 1e-9, "{lang:?}: centred on x 480");
+            assert!(*y >= 34.0, "{lang:?}: top {y}");
+            assert!(band_top - (y + h) >= 16.0, "{lang:?}: {} px above the band", band_top - (y + h));
+            assert!(gap((*x, *y, *bw, *h), BUTTON) > 0.0, "{lang:?}: the sign box touches the GAMES button");
+            assert!((bw - (l.width(layout()) + 48.0 * f)).abs() < 1e-9 && (h - 104.0 * f).abs() < 1e-9, "box smaller by {f}");
+            assert!((thickness - 6.0 * f).abs() < 1e-9 && (l.baseline - (y + 80.0 * f)).abs() < 1e-9, "edge and inner space smaller by {f}");
+            // English letters from the step of the ladder, Korean letters from their step of 84.
+            assert_eq!(l.step, if lang == Lang::Korean { 84 } else { 60 }, "{lang:?}: step");
+            assert_eq!(l.colour[..3], SIGN_YELLOW[..3]);
+            sign_seen = Some((l.size, l.step, (*x, *y, *bw, *h), band_top - (y + h), gap((*x, *y, *bw, *h), BUTTON), *thickness, l.baseline));
+        }
+        assert_eq!((band, frame), (ticks, ticks), "{lang:?}: band_start and the frame at every tick");
+        assert!(with_sign > 0, "{lang:?}: the sign shows in the loop");
+        let (size, step, (x, y, bw, h), to_band, to_button, edge, baseline) = sign_seen.unwrap();
+        println!(
+            "G26 2.5 {lang:?}: one preview loop of {ticks} ticks: tag_preview drawn 0 times, band_start and the frame {band} and {frame} times, the sign {with_sign} times; sign {size} px from step {step}, box x {x:.1}..{:.1}, y {y:.1}..{:.1} (left, top, right, bottom), edge {edge:.2}, base line {baseline:.1}; {to_band:.1} px above the band, {to_button:.1} px from the GAMES button",
+            x + bw,
+            y + h
+        );
+    }
+}
+
+#[test]
+fn g26_2_5_the_sign_of_a_match_keeps_its_size_place_and_look() {
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let s = check_scenes(&w, layout()).into_iter().find(|s| s.name == "sign_and_will_fall").unwrap();
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        let l = label(&p, "sign_took").unwrap();
+        let tw = l.width(layout());
+        let shapes: Vec<&Draw> = p.items.iter().filter(|i| i.what == What::WordBox("sign_took")).map(|i| &i.draw).collect();
+        let (x, bw) = (480.0 - (tw + 48.0) / 2.0, tw + 48.0);
+        let Draw::Shape(Shape::Rect { colour: box_colour, .. }) = shapes[0] else { panic!() };
+        assert_eq!(*shapes[0], Draw::Shape(Shape::Rect { x, y: SIGN_TOP, w: bw, h: 104.0, colour: *box_colour }));
+        let Draw::Shape(Shape::Edge { colour: edge_colour, .. }) = shapes[1] else { panic!() };
+        assert_eq!(*shapes[1], Draw::Shape(Shape::Edge { x, y: SIGN_TOP, w: bw, h: 104.0, thickness: 6.0, colour: *edge_colour }));
+        assert_eq!((l.size, l.x, l.baseline, l.centred, l.colour[..3] == SIGN_YELLOW[..3]), (84.0, 480.0, SIGN_TOP + 80.0, true, true));
+        assert_eq!((box_colour[..3] == [0, 0, 0], edge_colour[..3] == SIGN_YELLOW[..3]), (true, true));
+        assert_eq!(sign_box(tw, false), (x, SIGN_TOP, bw, 104.0));
+        println!("G26 2.5 {lang:?}: the sign of a match: {:?} at 84 px, box x {x:.1}..{:.1}, y {SIGN_TOP}..{}, edge 6, base line {}", l.text, x + bw, SIGN_TOP + 104.0, SIGN_TOP + 80.0);
+    }
 }

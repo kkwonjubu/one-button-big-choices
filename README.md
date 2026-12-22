@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28 and 31 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 and 32 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
@@ -85,8 +85,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 |---|---|
 | `web/gold-keeper/gold_keeper.wasm` | `7289b9fbbc965eb521ab1e2b3b9a4a8cfa231753a8d653b8ce75cb8e9cecb16c` |
 | `web_en/gold-keeper/gold_keeper.wasm` | `bf80995943abbc01c3ecb871f44ea7cca42310b7b399487c8eec449ebd49017b` |
-| `web/frontline-swap/frontline_swap.wasm` | `a2146c70f3ee3c07a040d1c3437e240f985087d863e91f0a6c4f7890061c4d19` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `35bd029f98407a7ccffd061f0762d4774a221e7b69ad598742968035ff527a3c` |
+| `web/frontline-swap/frontline_swap.wasm` | `c4e39639caa4e66a4ee8f90d24f80b2f7d2f64a8b260c022b0c98f0ea8890a1c` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `751dd13b184117f3ff29801f3a51486d4ce21fc8ee3352fbf47f850b29f0181d` |
 
 The same toolchain version gives the same bytes.
 
