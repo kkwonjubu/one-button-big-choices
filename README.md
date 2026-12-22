@@ -4,12 +4,28 @@
 
 Two short booth games for a phone or a laptop. Each game is played with one button, a match lasts 45 seconds, and a scoreboard follows both games on a second screen.
 
+| Gold Keeper | Frontline Swap |
+|---|---|
+| ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar beside each; a hunter is close, its hit marked 16](materials/captures/en/frontline-swap_cover.jpg) |
+
 | Game | What the player does | Score | Source |
 |---|---|---|---|
 | Gold Keeper | A scout picks up gold in an enemy camp, faster the longer it stays; one press starts the way home, and the gold counts only if the scout gets back before the hunter arrives. | The gold kept | `games/gold-keeper/` |
 | Frontline Swap | Two units, BIG and SMALL, walk in a line while hits land on the one in front; one press swaps them. | The distance walked with both units standing | `games/frontline-swap/` |
 
 Names and scores stay in the browser's storage; the games send nothing to a server.
+
+### What was made in JetBrains Air
+
+Every commit in this repository was made in a JetBrains Air session.
+
+| What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
+|---|---|---|
+| The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25 and 28 |
+| The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17 |
+| The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
+| The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
 
 ## Run it
 
@@ -26,7 +42,7 @@ To play, press Space, click or tap.
 - The Korean set: `cargo run --release --locked -p booth-serve -- 127.0.0.1:8080 web`.
 - A day at a booth: `BOOTH.md`.
 - Each game in a native window, for development: `cargo run --release --locked -p gold_keeper --bin gold_keeper` and `cargo run --release --locked -p frontline_swap --bin frontline_swap` (add `--features korean` for Korean words).
-- The frames of the preview clip and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`); 108 and 111 frames, 2 to 3 s a run here once built.
+- The preview clip frames and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`).
 
 ## Check it
 
@@ -94,6 +110,8 @@ The same toolchain version gives the same bytes.
 | `web/` | The Korean web set |
 | `web_en/` | The English web set |
 
+The code, tests, pages and session notes were written in JetBrains Air sessions.
+
 Brought in unchanged:
 
 - the design specs in `docs/spec/`, written by the project team as requirements;
@@ -108,15 +126,11 @@ Brought in unchanged:
 
 The English words on the screens come from the tables of the design specs; the English word files were written out from those tables.
 
-Every commit has one part in the session notes (`docs/air-sessions/`), with what changed and which checks ran; `docs/SESSIONS.csv` has one row for each session.
+The rules, the screens and most of the words on them follow an earlier public version of the two games by the same team; the game pictures, sounds and font are the same files.
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language; clips 258 to 395 KB, pictures 47 to 179 KB) are in `materials/captures/`.
-
-![Gold Keeper: the scout in the camp, the hunter coming](materials/captures/en/gold-keeper.jpg)
-
-![Frontline Swap: BIG and SMALL walking, a hit coming](materials/captures/en/frontline-swap.jpg)
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language) are in `materials/captures/`.
 
 The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 
@@ -128,6 +142,6 @@ The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (Eng
 
 The pages are written by `tools/licenses-page` (standard library only): `cargo run --locked -p licenses-page -- write` writes both pages, and `cargo run --locked -p licenses-page -- check` checks that the committed pages equal what it would write and that both copies of the notice file equal the toolchain's.
 
-`materials/licenses/` holds the license texts of the sound packs and the font and `provenance.tsv`, where each material file came from; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere (the engine's `gl.js` and `audio.js` and the notice file of the Rust standard library), with their SHA-256 and source.
+`materials/licenses/` holds the license texts of the sound packs and the font; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere, with their SHA-256 and source.
 
 This game bundle isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
