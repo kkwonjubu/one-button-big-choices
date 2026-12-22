@@ -34,9 +34,9 @@ use std::path::{Path, PathBuf};
 
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, labels, page_scenes, page_screen, result_hidden_items,
-    screen, sign_gaps, smallest, start_band_gaps, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap,
-    Talk,
+    band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, labels, name_line_space, page_scenes, page_screen,
+    result_hidden_items, result_ring_items, ring_ticks, screen, sign_gaps, smallest, start_band_gaps, touching_result_lines, under_games_button,
+    unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{
@@ -322,6 +322,10 @@ fn lowest_alpha(bytes: &[u8]) -> u8 {
 /// The four result cases of G10a check 9 (G19 2.5).
 const RESULT_CASES: [&str; 4] = ["result_crossing", "result_other", "result_nobody", "result_none"];
 
+/// The moment G24 2.2 adds to the G22 2.2 check: the match has just ended, less than 36 ticks
+/// after a blocked big hit.
+const RING_CASE: &str = "over";
+
 /// A screen capture of 960 x 540 (bottom row first, the GL order) with its top row first.
 fn top_down(bytes: &[u8]) -> Vec<u8> {
     let row = SCREEN_W as usize * 4;
@@ -600,6 +604,50 @@ async fn main() {
     if !band_scenes.iter().any(|n| n == "start_band_name_line") {
         g22_failed.push("2.1 the start band with the name WWWWWWWW was not measured".to_string());
     }
+    // G24 2.1: in every scene with the name line, each line of the band keeps 4 px from its box,
+    // the box keeps 6 px from every column and number (both in the G19 2.2 gaps), and the words
+    // lie inside the 1 px edge without touching it; below a limit the program ends with a failure.
+    let mut g24_failed: Vec<String> = Vec::new();
+    let mut name_scenes = Vec::new();
+    for s in &scenes {
+        let Some(space) = name_line_space(&s.pictures, &layout) else { continue };
+        let gaps = start_band_gaps(&s.pictures, &layout);
+        let band: Vec<&Gap> = gaps.iter().filter(|g| g.b == "name line box").collect();
+        let columns: Vec<&Gap> = gaps.iter().filter(|g| g.a == "name line box").collect();
+        let least = |v: &[&Gap]| v.iter().map(|g| g.gap).fold(f64::INFINITY, f64::min);
+        writeln!(
+            summary,
+            "G24 2.1 name line: {}: band line to box at least {:.1} px (at least 4, {} lines); box to a column or its number at least {:.1} px (at least 6, {} boxes); space between the words and the inner side of the edge: left {:.1}, top {:.1}, right {:.1}, bottom {:.1} (above 0)",
+            s.name,
+            least(&band),
+            band.len(),
+            least(&columns),
+            columns.len(),
+            space[0],
+            space[1],
+            space[2],
+            space[3]
+        )
+        .unwrap();
+        if band.len() != 3 || columns.len() != 4 {
+            g24_failed.push(format!("2.1 {}: {} band lines and {} columns and numbers measured", s.name, band.len(), columns.len()));
+        }
+        for g in band.iter().chain(columns.iter()) {
+            if !g.ok() {
+                g24_failed.push(format!("2.1 {} {}", s.name, g.line()));
+                writeln!(summary, "G24 2.1 BELOW THE LIMIT: {} {}", s.name, g.line()).unwrap();
+            }
+        }
+        if space.iter().any(|&d| d <= 0.0) {
+            g24_failed.push(format!("2.1 {}: the words touch the edge of the box: {space:?}", s.name));
+            writeln!(summary, "G24 2.1 WORDS TOUCH THE EDGE: {} {space:?}", s.name).unwrap();
+        }
+        name_scenes.push(s.name.clone());
+    }
+    if !name_scenes.iter().any(|n| n == "start_band_name_line") {
+        g24_failed.push("2.1 the name line with the name WWWWWWWW was not measured".to_string());
+    }
+    writeln!(summary, "G24 2.1 name line, {:?}: {} scenes measured", words.lang, name_scenes.len()).unwrap();
     writeln!(summary, "GAMES button {BUTTON:?}: texts under it in the preview, start band and result scenes: {}", under_button.len()).unwrap();
     for u in &under_button {
         writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {u}").unwrap();
@@ -636,9 +684,9 @@ async fn main() {
         eprintln!("a column, number, name tag, panel or text lies outside 960x540, two result lines touch, two parts overlap, or a text lies under the GAMES button");
         std::process::exit(1);
     }
-    if !g19_failed.is_empty() || !g22_failed.is_empty() {
+    if !g19_failed.is_empty() || !g22_failed.is_empty() || !g24_failed.is_empty() {
         eprint!("{summary}");
-        eprintln!("G19 checks below a limit: {g19_failed:?}; G22 checks failed: {g22_failed:?}");
+        eprintln!("G19 checks below a limit: {g19_failed:?}; G22 checks failed: {g22_failed:?}; G24 checks failed: {g24_failed:?}");
         std::process::exit(1);
     }
 
@@ -653,6 +701,7 @@ async fn main() {
     let mut wall_seen = false;
     let mut result_cases = 0;
     let mut g22_cases = 0;
+    let mut ring_cases = 0;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -754,6 +803,80 @@ async fn main() {
                 }
                 g22_cases += 1;
             }
+            // G24 2.2: the moment added to the G22 2.2 check. The match has just ended, less than
+            // 36 ticks after a blocked big hit: the pixels where the ring would be are the same as
+            // in a picture with the ring left out, and not all the same as in a picture with the
+            // ring drawn under the dark layer.
+            if name == RING_CASE {
+                let ticks = ring_ticks(look);
+                let rings = result_ring_items(c, look, talk, &art.art, &layout, &words);
+                let areas: Vec<(f64, f64, f64, f64)> = rings.iter().filter_map(|i| picture_bounds(&layout, &i.draw)).collect();
+                let at = pictures.items.iter().position(|i| i.what == frontline_swap::board::view::What::WordBox("result_layer"));
+                let mut without = pictures.clone();
+                without.items.retain(|i| !matches!(i.what, frontline_swap::board::view::What::BlockRing(_)));
+                let mut with = pictures.clone();
+                for (k, item) in rings.iter().cloned().enumerate() {
+                    with.items.insert(at.unwrap_or(0) + k, item);
+                }
+                let a = top_down(&img.bytes);
+                draw_pictures(&without, &art, &mut digits);
+                let b = top_down(&get_screen_data().bytes);
+                draw_pictures(&with, &art, &mut digits);
+                let h = top_down(&get_screen_data().bytes);
+                let (n, same_b) = compare_in(&a, &b, &areas);
+                let (_, same_h) = compare_in(&a, &h, &areas);
+                let drawn = pictures.items.iter().filter(|i| matches!(i.what, frontline_swap::board::view::What::BlockRing(_))).count();
+                // The whole G22 2.2 comparison at this moment too, with the ring among the items.
+                let hidden = result_hidden_items(c, look, talk, &art.art, &layout, &words);
+                let all_areas: Vec<(f64, f64, f64, f64)> = hidden.iter().filter_map(|i| picture_bounds(&layout, &i.draw)).collect();
+                let mut all_without = pictures.clone();
+                all_without.items.retain(|i| !hidden_on_result(i.what));
+                let mut all_with = pictures.clone();
+                for (k, item) in hidden.iter().cloned().enumerate() {
+                    all_with.items.insert(at.unwrap_or(0) + k, item);
+                }
+                draw_pictures(&all_without, &art, &mut digits);
+                let all_b = top_down(&get_screen_data().bytes);
+                draw_pictures(&all_with, &art, &mut digits);
+                let all_h = top_down(&get_screen_data().bytes);
+                let (all_n, all_same_b) = compare_in(&a, &all_b, &all_areas);
+                let (_, all_same_h) = compare_in(&a, &all_h, &all_areas);
+                let shown: Vec<String> = pictures.items.iter().filter(|i| hidden_on_result(i.what)).map(|i| format!("{:?}", i.what)).collect();
+                writeln!(
+                    summary,
+                    "G22 2.2 result screen: {file}: {all_n} pixels where the words and numbers of the match, the SWAP button and the ring would be ({} boxes: {}); differ from the picture with them left out: {}; differ from a picture with them under the layer: {}; of them drawn: {}",
+                    all_areas.len(),
+                    hidden.iter().map(|i| format!("{:?}", i.what)).collect::<Vec<_>>().join(","),
+                    all_n - all_same_b,
+                    all_n - all_same_h,
+                    shown.len()
+                )
+                .unwrap();
+                if all_areas.is_empty() || all_same_b != all_n || !shown.is_empty() {
+                    g22_failed.push(format!("2.2 {name}: {} boxes, {} pixels differ, drawn {shown:?}", all_areas.len(), all_n - all_same_b));
+                }
+                g22_cases += 1;
+                writeln!(
+                    summary,
+                    "G24 2.2 result screen: {file}: {} ticks since the blocked big hit; {n} pixels where the ring would be ({} rings); differ from the picture with the ring left out: {}; differ from a picture with the ring under the layer: {}; rings drawn: {drawn}",
+                    ticks.map_or("NO RING, -".to_string(), |t| t.to_string()),
+                    areas.len(),
+                    n - same_b,
+                    n - same_h
+                )
+                .unwrap();
+                let over = c.preview().is_none() && c.real().phase() == Phase::Over;
+                if !over || at.is_none() || ticks.is_none_or(|t| t >= 36) || areas.is_empty() || same_b != n || same_h == n || drawn > 0 {
+                    g24_failed.push(format!(
+                        "2.2 {name}: over {over}, layer {}, ticks {ticks:?}, {} rings, {} pixels differ without, {} with the ring under the layer, drawn {drawn}",
+                        at.is_some(),
+                        areas.len(),
+                        n - same_b,
+                        n - same_h
+                    ));
+                }
+                ring_cases += 1;
+            }
             // The capture comes bottom row first (the GL order); `export_png` turns it over
             // once, so the file is the right way round.
             img.export_png(dir.join(&file).to_str().expect("path"));
@@ -833,13 +956,23 @@ async fn main() {
         if g19_failed.is_empty() { "all within their limits".to_string() } else { format!("BELOW A LIMIT: {g19_failed:?}") }
     )
     .unwrap();
-    if g22_cases != RESULT_CASES.len() {
-        g22_failed.push(format!("2.2 {g22_cases} of {} result screens compared", RESULT_CASES.len()));
+    // The four result cases and the moment of G24 2.2.
+    if g22_cases != RESULT_CASES.len() + 1 {
+        g22_failed.push(format!("2.2 {g22_cases} of {} result screens compared", RESULT_CASES.len() + 1));
     }
     writeln!(
         summary,
         "G22 checks of the picture program (2.1, 2.2): {}",
         if g22_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g22_failed:?}") }
+    )
+    .unwrap();
+    if ring_cases != 1 {
+        g24_failed.push(format!("2.2 the moment {RING_CASE} compared {ring_cases} times"));
+    }
+    writeln!(
+        summary,
+        "G24 checks of the picture program (2.1, 2.2): {}",
+        if g24_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g24_failed:?}") }
     )
     .unwrap();
     // A failure ends with exit code 1 and no summary file.
@@ -850,10 +983,11 @@ async fn main() {
         || !sheets_same
         || !g19_failed.is_empty()
         || !g22_failed.is_empty()
+        || !g24_failed.is_empty()
     {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}",
             scenes.len(),
             digits.misses()
         );

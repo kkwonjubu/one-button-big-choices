@@ -36,10 +36,16 @@ pub const KEY_SIZE: f64 = 34.0;
 pub const NAME_SIZE: f64 = 64.0;
 pub const NAME_BASELINE: f64 = 136.0;
 /// The name line of the start band: its box and its words (G19 2.2, in place of the box
-/// y 222..262 and the base line 250 of G10b section 3). The box is also its tap area.
-pub const NAME_LINE_BOX: (f64, f64, f64, f64) = (180.0, 196.0, 600.0, 36.0);
-pub const NAME_LINE_SIZE: f64 = 30.0;
-pub const NAME_LINE_BASELINE: f64 = 223.0;
+/// y 222..262 and the base line 250 of G10b section 3). The box is also its tap area. G24 2.1:
+/// the box starts 3 px lower (it was y 196..232) and is 34 px high, so that it keeps at least
+/// 4 px from every line of the band and 6 px from every column and number; its left and right
+/// edges stay. The words are drawn at 28 px (they were 30) on the base line 224 (it was 223), so
+/// that they lie inside the box without touching its edge.
+pub const NAME_LINE_BOX: (f64, f64, f64, f64) = (180.0, 199.0, 600.0, 34.0);
+pub const NAME_LINE_SIZE: f64 = 28.0;
+pub const NAME_LINE_BASELINE: f64 = 224.0;
+/// The width of the edge of the name line box, drawn inside the box.
+pub const NAME_LINE_EDGE: f64 = 1.0;
 
 /// A key of the keypad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,7 +285,7 @@ pub fn keypad_layer(k: &Keypad, distance: Option<u64>, w: &Words, layout: &Layou
 pub fn name_line(name: &str, w: &Words, layout: &Layout) -> Layer {
     let mut layer = Layer::default();
     let (x, y, bw, bh) = NAME_LINE_BOX;
-    layer.shape("name_line", Shape::Edge { x, y, w: bw, h: bh, thickness: 1.0, colour: at(WHITE, 0.25) });
+    layer.shape("name_line", Shape::Edge { x, y, w: bw, h: bh, thickness: NAME_LINE_EDGE, colour: at(WHITE, 0.25) });
     let l = Label::centred(layout, "name_line", w.text("name_line", &[("name", Value::Text(name))]), NAME_LINE_SIZE, SCREEN_W / 2.0, NAME_LINE_BASELINE, WHITE);
     let inner: Vec<_> = l.glyph_box(layout).into_iter().collect();
     layer.label(l);

@@ -5,9 +5,9 @@
 
 use glyph_sheet::Layout;
 
-use super::keypad::{keypad_layer, name_line, KeyIn, Physical};
+use super::keypad::{keypad_layer, name_line, KeyIn, Physical, NAME_LINE_EDGE};
 use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
-use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, TAG_SIZE, TAG_TEXT};
+use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, RING_TICKS, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
 use super::{at, block_size, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE};
 use crate::control::booth::{games_button, BUTTON};
@@ -322,8 +322,9 @@ pub fn screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout,
 /// The words and numbers of a match and the SWAP button (G22 2.2): the numbers above the
 /// columns, the name tags, `will_fall`, `unit_down`, the pop-up words, `pop_wasted`, the sign, the
 /// damage numbers of the hits with their plates, and the box, arrows, rings and words of the
-/// button. The result screen does not draw them; the background, the units, the hunters, the
-/// columns and the hit blocks stay under its layer.
+/// button. G24 2.2: also the ring of a blocked big hit, for the ticks of its 36 that fall on the
+/// result screen. The result screen does not draw them; the background, the units, the hunters,
+/// the columns and the hit blocks stay under its layer.
 pub fn hidden_on_result(what: What) -> bool {
     matches!(
         what,
@@ -331,9 +332,22 @@ pub fn hidden_on_result(what: What) -> bool {
             | What::TagPlate(_)
             | What::Tag(_)
             | What::DamagePlate(_)
+            | What::BlockRing(_)
             | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
             | What::WordBox("sign_took")
     )
+}
+
+/// G24 2.2: the rings of blocked big hits that a screen of the match would draw at this moment,
+/// in drawing order. Empty when no ring runs.
+pub fn result_ring_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
+    result_hidden_items(c, look, talk, art, layout, w).into_iter().filter(|i| matches!(i.what, What::BlockRing(_))).collect()
+}
+
+/// G24 2.2: the ticks since the latest blocked big hit, if one is still within the 36 ticks of
+/// its ring.
+pub fn ring_ticks(look: &Look) -> Option<u64> {
+    Unit::BOTH.iter().filter_map(|&u| look.blocked_ago(u)).filter(|&t| t < RING_TICKS).min()
 }
 
 /// The items of `hidden_on_result` as a screen of the match would draw them at this moment, in
@@ -547,16 +561,32 @@ pub fn band_line_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     out
 }
 
-/// G19 2.2, on a start band with the name line: the gap between the name line box and every
-/// column and every number above a column (at least 6 px); the lines of the band keep at least
-/// `BAND_LINE_GAP` from each other (G22 2.1) and do not touch the name line box; the band words
-/// and the name line stay clear of the distance line, the time bar and the time. Empty when the
-/// screen has no name line.
-pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
-    let Some(name_box) = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+/// The drawn box of the name line, if the screen shows it.
+pub fn name_line_box(p: &Pictures) -> Option<Area> {
+    p.items.iter().find_map(|i| match (i.what, &i.draw) {
         (What::WordBox("name_line"), Draw::Shape(Shape::Edge { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
         _ => None,
-    }) else {
+    })
+}
+
+/// G24 2.1: the space between the words of the name line and the inner side of the 1 px edge
+/// of its box, on each of the four sides (left, top, right, bottom), measured on the drawn box
+/// and the glyph box of the words. Above 0 on every side: the words do not touch the edge.
+/// `None` when the screen has no name line.
+pub fn name_line_space(p: &Pictures, layout: &Layout) -> Option<[f64; 4]> {
+    let (x, y, w, h) = name_line_box(p)?;
+    let words = box_of(p, layout, What::Word("name_line"))?;
+    let (ix, iy, iw, ih) = (x + NAME_LINE_EDGE, y + NAME_LINE_EDGE, w - 2.0 * NAME_LINE_EDGE, h - 2.0 * NAME_LINE_EDGE);
+    Some([words.0 - ix, words.1 - iy, (ix + iw) - (words.0 + words.2), (iy + ih) - (words.1 + words.3)])
+}
+
+/// G19 2.2, on a start band with the name line: the gap between the name line box and every
+/// column and every number above a column (at least 6 px); the lines of the band keep at least
+/// `BAND_LINE_GAP` from each other (G22 2.1) and from the name line box (G24 2.1, in place of
+/// "do not touch"); the band words and the name line stay clear of the distance line, the time
+/// bar and the time. Empty when the screen has no name line.
+pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let Some(name_box) = name_line_box(p) else {
         return Vec::new();
     };
     let name = ("name line box".to_string(), name_box);
@@ -570,7 +600,7 @@ pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     out.extend(band_line_gaps(p, layout));
     lines.push(name.clone());
     for a in &lines[..lines.len() - 1] {
-        out.extend(gaps_to(a, std::slice::from_ref(&name), 0.0, true));
+        out.extend(gaps_to(a, std::slice::from_ref(&name), BAND_LINE_GAP, false));
     }
     let mut words: Vec<(String, Area)> = lines[..lines.len() - 1].to_vec();
     words.extend(boxes_of(p, layout, |w, _| (w == What::Word("name_line")).then(|| "name_line".to_string())));

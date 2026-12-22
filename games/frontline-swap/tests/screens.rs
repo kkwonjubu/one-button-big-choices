@@ -5,11 +5,11 @@
 
 use std::sync::OnceLock;
 
-use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX};
+use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX, NAME_LINE_SIZE};
 use frontline_swap::board::screen::{
-    band_line_gaps, check_scenes, hidden_on_result, is_hud, labels, page_scenes, page_screen, result_hidden_items, screen, sign_box,
-    sign_gaps, smallest, start_band_gaps, touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BAND_LINE_GAP,
-    SIGN_TOP, SIGN_YELLOW, START_BAND, START_BASELINES, YELLOW,
+    band_line_gaps, check_scenes, games_scenes, hidden_on_result, is_hud, labels, name_line_space, page_scenes, page_screen, result_hidden_items,
+    result_ring_items, ring_ticks, screen, sign_box, sign_gaps, smallest, start_band_gaps, touching_result_lines, unit_cover_gaps, wasted_gaps,
+    word_scenes, Gap, Talk, BAND_LINE_GAP, SIGN_TOP, SIGN_YELLOW, START_BAND, START_BASELINES, YELLOW,
 };
 use frontline_swap::board::Part;
 use frontline_swap::board::view::{art_dir, load_art, outside_pictures, Art, Draw, Look, Opaque, Pictures, What};
@@ -365,8 +365,8 @@ fn g19_2_2_the_name_line_clears_every_column_and_number_and_the_band_lines() {
         }
         let near: Vec<String> = gaps.iter().filter(|g| g.a == "name line box" && g.least == 6.0).map(|g| format!("{} {:.1}", g.b, g.gap)).collect();
         println!("G19 2.2 {lang:?}: name line box {NAME_LINE_BOX:?} to the columns and numbers: {near:?}");
-        // The band words of G10a keep their sizes; the name line keeps 30 px.
-        for (key, size) in [("start_1", if lang == Lang::Korean { 38.0 } else { 34.0 }), ("start_2", 28.0), ("start_line", 26.0), ("name_line", 30.0)] {
+        // The band words of G10a keep their sizes; the name line is drawn at 28 px (G24 2.1; it was 30).
+        for (key, size) in [("start_1", if lang == Lang::Korean { 38.0 } else { 34.0 }), ("start_2", 28.0), ("start_line", 26.0), ("name_line", 28.0)] {
             assert_eq!(label(&p, key).unwrap().size, size, "{key}");
         }
     }
@@ -521,6 +521,111 @@ fn g22_2_2_the_result_screen_draws_no_word_number_or_button_of_the_match() {
     for want in [What::G8(Part::Hp(Unit::Big)), What::TagPlate(Unit::Big), What::Tag(Unit::Big), What::G8(Part::Button), What::Word("btn_swap")] {
         assert!(p.items.iter().any(|i| i.what == want), "{want:?} in a match");
     }
+}
+
+// ---- G24 (docs/spec/G24_frontline_swap_name_line_ring.md) 2.1 and 2.2 ----
+
+#[test]
+fn g24_2_1_the_name_line_box_keeps_4_px_from_the_band_lines_and_6_px_from_the_columns() {
+    // The box keeps its left and right edges, is at least 34 px high, and is its tap area; the
+    // words are drawn at 26 to 30 px; the lines of the band keep their base lines.
+    let (x, y, w, h) = NAME_LINE_BOX;
+    assert_eq!((x, x + w), (180.0, 780.0), "left and right edges");
+    assert!(h >= 34.0, "at least 34 px high: {h}");
+    assert!((26.0..=30.0).contains(&NAME_LINE_SIZE));
+    assert_eq!(START_BASELINES, [120.0, 154.0, 188.0]);
+    let mid = x + w / 2.0;
+    assert!(on_name_line((mid, y)) && on_name_line((mid, y + h - 0.5)) && !on_name_line((mid, y - 0.5)) && !on_name_line((mid, y + h + 0.5)));
+    let mut scenes: Vec<_> = page_scenes(DEFAULT_SEED).into_iter().filter(|s| s.name == "start_band_name_line").collect();
+    scenes.extend(games_scenes(DEFAULT_SEED).into_iter().filter(|s| s.name == "games_start_band"));
+    assert_eq!(scenes.len(), 2);
+    // The widest name is in the first scene; the booth set shows a start band with the name line too.
+    assert_eq!(scenes[0].page.name(), Some("WWWWWWWW"));
+    for s in &scenes {
+        let name = s.page.name().unwrap();
+        for lang in Lang::BOTH {
+            let (p, _) = page_screen(&s.page, &s.look, &s.talk, art(), layout(), &Words::of(lang));
+            let l = label(&p, "name_line").unwrap();
+            assert!(l.text.contains(name) && l.size == NAME_LINE_SIZE, "{lang:?} {}: {:?} at {}", s.name, l.text, l.size);
+            let gaps = start_band_gaps(&p, layout());
+            let band: Vec<&Gap> = gaps.iter().filter(|g| g.b == "name line box").collect();
+            let columns: Vec<&Gap> = gaps.iter().filter(|g| g.a == "name line box").collect();
+            assert_eq!(band.len(), 3, "{lang:?} {}: the three lines of the band", s.name);
+            assert_eq!(columns.len(), 4, "{lang:?} {}: two columns and two numbers", s.name);
+            for g in &band {
+                assert!(g.least == 4.0 && !g.above && g.ok(), "{lang:?} {}: {}", s.name, g.line());
+            }
+            for g in &columns {
+                assert!(g.least == 6.0 && !g.above && g.ok(), "{lang:?} {}: {}", s.name, g.line());
+            }
+            for g in &gaps {
+                assert!(g.ok(), "{lang:?} {}: {}", s.name, g.line());
+            }
+            let space = name_line_space(&p, layout()).unwrap();
+            assert!(space.iter().all(|&d| d > 0.0), "{lang:?} {}: the words do not touch the edge: {space:?}", s.name);
+            let least = |v: &[&Gap]| v.iter().map(|g| g.gap).fold(f64::INFINITY, f64::min);
+            println!(
+                "G24 2.1 {lang:?} {}: box {NAME_LINE_BOX:?}, name_line {} px on base line {}, glyph box {:?}; band line to box at least {:.1} px; box to a column or its number at least {:.1} px; space inside the edge left {:.1}, top {:.1}, right {:.1}, bottom {:.1}",
+                s.name,
+                l.size,
+                l.baseline,
+                l.glyph_box(layout()).unwrap(),
+                least(&band),
+                least(&columns),
+                space[0],
+                space[1],
+                space[2],
+                space[3]
+            );
+        }
+    }
+}
+
+#[test]
+fn g24_2_2_the_result_screen_draws_no_ring_right_after_a_blocked_big_hit() {
+    // The new moment of the G22 2.2 check: the match has just ended, less than 36 ticks after a
+    // blocked big hit (the picture `13_over`).
+    let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "over").unwrap();
+    assert!(s.control.preview().is_none() && s.control.real().phase() == Phase::Over);
+    let ticks = ring_ticks(&s.look).expect("a ring runs at that moment");
+    assert!(ticks < 36);
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        // A screen of the match would draw the ring at this moment, so the check can see one.
+        let rings = result_ring_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
+        assert!(!rings.is_empty(), "{lang:?}: the match would draw a ring");
+        assert!(rings.iter().all(|i| hidden_on_result(i.what)));
+        // The result screen draws none.
+        assert!(!p.items.iter().any(|i| matches!(i.what, What::BlockRing(_))), "{lang:?}: no ring on the result screen");
+        assert!(!p.items.iter().any(|i| hidden_on_result(i.what)));
+        // The board stays under the layer, and the layer and the lines stay.
+        let layer = p.items.iter().position(|i| i.what == What::WordBox("result_layer")).unwrap();
+        let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
+        assert!(under.contains(&What::G8(Part::Background)));
+        for u in Unit::BOTH {
+            assert!(under.contains(&What::Unit(u)) && under.contains(&What::G8(Part::Column(u))), "{lang:?}: unit and column {u:?}");
+        }
+        assert_eq!(p.items[layer].draw, Draw::Shape(Shape::Rect { x: 0.0, y: 0.0, w: 960.0, h: 540.0, colour: [15, 18, 23, (0.92f64 * 255.0).round() as u8] }));
+        for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts"] {
+            assert!(label(&p, key).is_some(), "{key}");
+        }
+        println!("G24 2.2 {lang:?} over: {ticks} ticks since the blocked big hit; rings a match would draw {:?}; drawn on the result screen 0", rings.iter().map(|i| i.what).collect::<Vec<_>>());
+    }
+    // In a match and in the preview the ring stays: every scene before the result screen where a
+    // ring runs draws it.
+    let mut seen = 0;
+    for s in word_scenes(DEFAULT_SEED) {
+        let over = s.control.preview().is_none() && s.control.real().phase() == Phase::Over;
+        if over || ring_ticks(&s.look).is_none() {
+            continue;
+        }
+        let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &Words::of(Lang::English));
+        assert!(p.items.iter().any(|i| matches!(i.what, What::BlockRing(_))), "{}: the ring shows", s.name);
+        seen += 1;
+    }
+    assert!(seen > 0, "a scene with a ring in a match or the preview");
+    println!("G24 2.2: the ring shows in {seen} scenes of a match or the preview");
 }
 
 #[test]

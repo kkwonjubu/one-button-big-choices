@@ -428,9 +428,10 @@ fn best3_rows_and_name_line_places() {
     }
     // The name line.
     let nl = name_line("ANNA", &w, layout());
-    // The box and base line of G19 2.2 (they were y 222..262 and 250); the tap area is the box.
+    // The box and base line of G19 2.2 (they were y 222..262 and 250), moved by G24 2.1 to
+    // y 199..233, base line 224 and 28 px; the tap area is the box.
     let (bx, by, bw, bh) = NAME_LINE_BOX;
-    assert!(nl.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_line" && l.baseline == NAME_LINE_BASELINE && l.size == 30.0)));
+    assert!(nl.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_line" && l.baseline == NAME_LINE_BASELINE && l.size == 28.0)));
     assert!(on_name_line((bx, by)) && on_name_line((bx + bw - 1.0, by + bh - 1.0)) && !on_name_line((480.0, by + bh + 1.0)) && !on_name_line((bx - 1.0, by + bh / 2.0)));
     assert!(!on_name_line((480.0, by - 1.0)), "above the box is not the name line");
     let k = keypad_layer(&ready_keypad("AB"), Some(12_345), &w, layout());
