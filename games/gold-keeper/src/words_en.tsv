@@ -15,17 +15,17 @@ pop_wasted	wasted press
 lost_wait	back in {secs}s
 res_title	KEPT GOLD
 fix_expired	Biggest loss: {gold} gold still held when time ran out.
-fix_late	Biggest loss: sortie {sortie}, {gold} gold. You pressed BANK {secs}s after the warning.
-fix_never	Biggest loss: sortie {sortie}, {gold} gold. You never banked; the hunter came {secs}s after the warning.
+fix_late	Biggest loss: trip {sortie}, {gold} gold. Hunter {secs}s away; leaving needs over 0.5s.
+fix_never	Biggest loss: trip {sortie}, {gold} gold. You never banked; the hunter came {secs}s after the warning.
 fix_wasted	{count} presses outside the camp. One press banks.
 fix_zero	No gold kept. Gold piles up while you stay in the camp.
-fix_best	No loss. Best sortie: {sortie}, {gold} gold kept.
-best_first	First try with this seed.
+fix_best	No loss. Best trip: {sortie}, {gold} gold kept.
+best_first	First score on this board.
 best_new	New best! {diff} above the old best ({best}).
 best_same	Same as the best ({best}).
 best_below	{diff} to the best ({best}).
-res_counts	sorties {sorties}  kept {kept}  lost {lost}  wasted presses {wasted}   seed {seed}
-res_again	SPACE or tap: same seed ({seed}) again
+res_counts	trips {sorties}  kept {kept}  lost {lost}  presses outside the camp {wasted}
+res_again	SPACE or tap: same match again
 name_title	YOUR NAME
 name_sub	for the BEST 3 board
 name_empty	TYPE YOUR NAME (up to 8 letters), then OK

@@ -58,9 +58,10 @@ fn check1_english_is_ascii_and_korean_is_the_spec_file() {
 fn check1_english_words_follow_the_table_of_section_2() {
     let en = Words::parse(ENGLISH).unwrap();
     assert_eq!(en.raw("pop_lost"), "LOST  -{gold}");
+    // G29 2.2: trips, presses outside the camp, and no seed.
     assert_eq!(
         en.raw("res_counts"),
-        "sorties {sorties}  kept {kept}  lost {lost}  wasted presses {wasted}   seed {seed}"
+        "trips {sorties}  kept {kept}  lost {lost}  presses outside the camp {wasted}"
     );
     assert_eq!(en.text("lost_wait", &[("secs", Value::Tenths(17))]), "back in 1.7s");
     assert_eq!(en.text("pop_kept", &[("gold", Value::Whole(140))]), "+140 KEPT");

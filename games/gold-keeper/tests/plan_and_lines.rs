@@ -110,7 +110,9 @@ fn fix_line_cases() {
         fix_line(&m),
         FixLine::ReachedAfterLateRecall {
             gold: 63,
-            ticks_after_warning: 129
+            ticks_after_warning: 129,
+            // G29 2.1: the press came 24 ticks before the arrival.
+            to_arrival: 24
         }
     );
     // Mash: presses at every clock 6, 12, ..., 2694 (449 match presses). Its cycle of 138

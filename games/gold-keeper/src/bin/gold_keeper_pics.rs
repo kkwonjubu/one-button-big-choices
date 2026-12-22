@@ -5,6 +5,7 @@
 //! repository), and closes by itself.
 //!
 //! `cargo run --release -p gold_keeper --bin gold_keeper_pics [--features korean] -- <out-folder> [<left> <top>] [<earlier-folder>]`
+//! `cargo run --release -p gold_keeper --bin gold_keeper_pics [--features korean] -- <out-folder> <left> <top> <earlier-folder> <earlier-word-file>`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
 //! top left corner of the main screen with y downwards (negative numbers are allowed). On
@@ -14,6 +15,15 @@
 //! The optional folder at the end holds earlier pictures: every picture written is compared
 //! with the one of the same name there, and the program ends with exit code 1 when one is
 //! above the limits (`compare_lines`).
+//!
+//! With the word file of the build that made the earlier pictures after the folder (the second
+//! form), the comparison is exact instead (G29 check 8): every pixel that differs in any channel
+//! is counted, inside the boxes of the six result lines of G29 2.2 (the box of the earlier words
+//! and the box of the words of this build) or outside them. The program ends with exit code 1
+//! when one pixel differs outside them (`line_compare_lines`). An earlier line gets the numbers
+//! that the build of the earlier pictures gave it (`earlier_line`); the summary gives each of
+//! the six lines earlier and now, and the program ends with exit code 1 when a placeholder is
+//! left unfilled in one of them (`unfilled`).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -22,10 +32,12 @@ use gold_keeper::font::{Align, FontMetrics};
 use gold_keeper::render::{
     distinct_colours, draw_frame, draw_games_button, lowest_alpha, set_opaque, set_virtual_screen, texture_probe, Art, Text,
 };
-use gold_keeper::rules::Phase;
+use gold_keeper::rules::{Match, Phase};
 use gold_keeper::screens::{
-    fit_values, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_BOX, RESULT_MAX_WIDTH, WHITE,
+    best_text, fit_values, fix_text, frame, key_sizes, picture_scenes, result_items, TextItem, RESULT_BOX, RESULT_MAX_WIDTH,
+    WHITE,
 };
+use gold_keeper::{fix_line, tenths, FixLine};
 use gold_keeper::web::booth::{games_button, BUTTON};
 use gold_keeper::view::{SCREEN_H, SCREEN_W};
 use gold_keeper::words::{Value, Words, ENGLISH, KEYS, KOREAN};
@@ -231,14 +243,210 @@ const PIXEL_LIMIT: u8 = 4;
 const PIXELS_ABOVE_LIMIT: usize = 200;
 
 /// The folder of earlier pictures: the last argument when there is one after the output
-/// folder (and after the window place, when that is given).
-fn earlier_folder() -> Option<PathBuf> {
+/// folder (and after the window place, when that is given); with the window place, it may be
+/// followed by the word file of the build that made them.
+fn earlier_folder() -> (Option<PathBuf>, Option<PathBuf>) {
     let args: Vec<String> = std::env::args().collect();
     match args.len() {
-        3 => Some(PathBuf::from(&args[2])),
-        5 => Some(PathBuf::from(&args[4])),
-        _ => None,
+        3 => (Some(PathBuf::from(&args[2])), None),
+        5 => (Some(PathBuf::from(&args[4])), None),
+        6 => (Some(PathBuf::from(&args[4])), Some(PathBuf::from(&args[5]))),
+        _ => (None, None),
     }
+}
+
+/// The six result lines of G29 2.2, the only lines whose words changed.
+const CHANGED_KEYS: [&str; 6] = ["fix_late", "fix_never", "fix_best", "best_first", "res_counts", "res_again"];
+
+/// One of the six lines in the result scene of `m`, in the earlier words with the numbers the
+/// build of the earlier pictures (part 33) gave it: `fix_late` the seconds after the warning,
+/// `res_counts` and `res_again` the seed as well; the other three the numbers of this build.
+fn earlier_line(key: &str, m: &Match, best_before: Option<u32>, words: &Words) -> String {
+    let c = m.counts();
+    let seed = Value::Whole(m.seed() as i64);
+    match key {
+        "fix_late" => match fix_line(m) {
+            FixLine::ReachedAfterLateRecall { gold, ticks_after_warning, .. } => {
+                let sortie = i64::from(m.worst_loss().map_or(0, |w| w.sortie));
+                words.text(
+                    "fix_late",
+                    &[("sortie", Value::Whole(sortie)), ("gold", Value::Whole(gold.into())), ("secs", Value::Tenths(tenths(ticks_after_warning)))],
+                )
+            }
+            other => panic!("fix_late drawn for {other:?}"),
+        },
+        "res_counts" => words.text(
+            "res_counts",
+            &[
+                ("sorties", Value::Whole(c.sorties.into())),
+                ("kept", Value::Whole(c.kept.into())),
+                ("lost", Value::Whole(c.reached.into())),
+                ("wasted", Value::Whole(c.wasted.into())),
+                ("seed", seed),
+            ],
+        ),
+        "res_again" => words.text("res_again", &[("seed", seed)]),
+        "fix_never" | "fix_best" => fix_text(m, words).1,
+        "best_first" => best_text(m.score(), best_before, words).1,
+        other => panic!("{other} is not one of the six lines"),
+    }
+}
+
+/// The size of a result line before the shrink to fit (`result_lines`).
+fn result_size(key: &str) -> f64 {
+    match key {
+        "res_counts" => 18.0,
+        "res_again" => 20.0,
+        _ => 22.0,
+    }
+}
+
+/// The six lines of one result scene: for each, the key, the earlier text, the text now, and
+/// the box of each as drawn (the earlier one laid out as `result_items` lays out a line: shrunk
+/// to fit, centred at x 640 on the same base line).
+type SixLines = Vec<(&'static str, String, String, PixelBox, PixelBox)>;
+
+fn six_lines(now: &[TextItem], m: &Match, best_before: Option<u32>, earlier: &Words, fm: &FontMetrics) -> SixLines {
+    let mut out = Vec::new();
+    for t in now.iter().filter(|t| CHANGED_KEYS.contains(&t.key)) {
+        let text = earlier_line(t.key, m, best_before, earlier);
+        let before = result_items(vec![(t.key, text.clone(), result_size(t.key), WHITE, t.baseline)], fm);
+        out.push((t.key, text, t.text.clone(), pixel_box(before[0].bounds(fm)), pixel_box(t.bounds(fm))));
+    }
+    out
+}
+
+/// The lines of `lines` with a brace left in the earlier text or in the text now (a
+/// placeholder left unfilled).
+fn unfilled(file: &str, lines: &SixLines) -> Vec<String> {
+    let brace = |s: &str| s.contains('{') || s.contains('}');
+    let mut out = Vec::new();
+    for (key, before, now, _, _) in lines {
+        if brace(before) {
+            out.push(format!("{file} {key} earlier: {before}"));
+        }
+        if brace(now) {
+            out.push(format!("{file} {key} now: {now}"));
+        }
+    }
+    out
+}
+
+/// A box in whole pixels, grown outwards to the pixels it touches: left, top, right, bottom
+/// (right and bottom not included).
+type PixelBox = (i64, i64, i64, i64);
+
+fn pixel_box(b: (f64, f64, f64, f64)) -> PixelBox {
+    (b.0.floor() as i64, b.1.floor() as i64, (b.0 + b.2).ceil() as i64, (b.1 + b.3).ceil() as i64)
+}
+
+/// The changed pixels of one picture: those inside one of the boxes, those per key, and
+/// those outside every box with the first of them (x, y; rows from the top).
+#[derive(Debug, PartialEq)]
+struct ChangedPixels {
+    inside: usize,
+    per_key: Vec<(&'static str, usize)>,
+    outside: usize,
+    first_outside: Option<(i64, i64)>,
+}
+
+/// Count the pixels of two RGBA pictures of `width` pixels a row that differ in any channel,
+/// inside and outside the boxes of the keys.
+fn changed_pixels(now: &[u8], before: &[u8], width: u32, boxes: &[(&'static str, PixelBox)]) -> ChangedPixels {
+    let inside_box = |b: &PixelBox, x: i64, y: i64| x >= b.0 && x < b.2 && y >= b.1 && y < b.3;
+    let mut keys: Vec<&'static str> = Vec::new();
+    for (k, _) in boxes {
+        if !keys.contains(k) {
+            keys.push(k);
+        }
+    }
+    let mut c = ChangedPixels {
+        inside: 0,
+        per_key: keys.iter().map(|k| (*k, 0)).collect(),
+        outside: 0,
+        first_outside: None,
+    };
+    for (i, (a, b)) in now.chunks_exact(4).zip(before.chunks_exact(4)).enumerate() {
+        if a == b {
+            continue;
+        }
+        let (x, y) = ((i % width as usize) as i64, (i / width as usize) as i64);
+        let mut hit = false;
+        for (key, n) in c.per_key.iter_mut() {
+            if boxes.iter().any(|(k, b)| k == key && inside_box(b, x, y)) {
+                *n += 1;
+                hit = true;
+            }
+        }
+        if hit {
+            c.inside += 1;
+        } else {
+            c.outside += 1;
+            c.first_outside.get_or_insert((x, y));
+        }
+    }
+    c
+}
+
+/// The exact comparison of G29 check 8: every picture written against the one of the same name
+/// in `earlier`, both read from disk, with the boxes of the six changed lines in that scene
+/// (with the earlier words and with the words of this build). One summary line per picture.
+/// Returns the count of pictures with a changed pixel outside the boxes (a missing picture or
+/// another size counts).
+fn line_compare_lines(
+    dir: &std::path::Path,
+    earlier: &std::path::Path,
+    files: &[(String, Vec<(&'static str, PixelBox)>)],
+    summary: &mut String,
+) -> usize {
+    let mut bad = 0;
+    let mut changed = 0;
+    for (file, boxes) in files {
+        let read = |d: &std::path::Path| {
+            std::fs::read(d.join(file))
+                .ok()
+                .and_then(|b| Image::from_file_with_format(&b, None).ok())
+        };
+        let (Some(now), Some(before)) = (read(dir), read(earlier)) else {
+            bad += 1;
+            writeln!(summary, "lines {file}: NOT READ (now or earlier)").unwrap();
+            continue;
+        };
+        if (now.width, now.height) != (before.width, before.height) {
+            bad += 1;
+            writeln!(summary, "lines {file}: OTHER SIZE").unwrap();
+            continue;
+        }
+        let c = changed_pixels(&now.bytes, &before.bytes, u32::from(now.width), boxes);
+        if c.inside + c.outside == 0 {
+            writeln!(summary, "lines {file}: no pixel changed").unwrap();
+            continue;
+        }
+        changed += 1;
+        if c.outside > 0 {
+            bad += 1;
+        }
+        let lines: Vec<String> = c.per_key.iter().filter(|(_, n)| *n > 0).map(|(k, n)| format!("{k} {n}")).collect();
+        writeln!(
+            summary,
+            "lines {file}: {} changed pixels inside the boxes of the six lines ({}); {} outside{}",
+            c.inside,
+            lines.join(", "),
+            c.outside,
+            match c.first_outside {
+                Some((x, y)) => format!(", the first at x {x} y {y} (OUTSIDE)"),
+                None => String::new(),
+            }
+        )
+        .unwrap();
+    }
+    writeln!(
+        summary,
+        "exact compare with the earlier pictures: {} pictures, {changed} changed, {bad} with a changed pixel outside the boxes of the six lines",
+        files.len()
+    )
+    .unwrap();
+    bad
 }
 
 /// Compare every picture written with the one of the same name in `earlier`, both read from
@@ -457,6 +665,12 @@ async fn main() {
     .unwrap();
 
     let words = Words::active();
+    // The words of the build that made the earlier pictures, for the exact comparison.
+    let (earlier, earlier_words_file) = earlier_folder();
+    let earlier_words = earlier_words_file.map(|p| {
+        let file = std::fs::read_to_string(&p).expect("the earlier word file");
+        Words::parse(&file).expect("the earlier word file parses")
+    });
     let art = Art::load();
     let mut scenes = picture_scenes(&art.stage);
     // G11 check 7: the preview, the start box and a result screen again, with the GAMES button.
@@ -527,6 +741,12 @@ async fn main() {
     direction_check(&dir, &mut summary).await;
     // Every PNG written, for the comparison with earlier pictures.
     let mut written: Vec<String> = DIRECTION_FILES.iter().map(|f| f.to_string()).collect();
+    // With each of them, the boxes of the six changed lines in its scene (none in the direction
+    // pictures).
+    let mut line_boxes: Vec<(String, Vec<(&'static str, PixelBox)>)> =
+        DIRECTION_FILES.iter().map(|f| (f.to_string(), Vec::new())).collect();
+    // Lines of the six with a placeholder left unfilled, earlier or now.
+    let mut unfilled_lines: Vec<String> = Vec::new();
 
     // The art and the scenes are ready; from here on only screen captures make textures
     // (one each).
@@ -563,6 +783,22 @@ async fn main() {
             let file = format!("{:02}_{name}.png", next + 1);
             img.export_png(dir.join(&file).to_str().expect("path"));
             written.push(file.clone());
+            if let Some(old) = &earlier_words {
+                // The six lines of a result scene, as drawn before and now, with their boxes.
+                let lines = if g.real().phase() == Phase::Over {
+                    six_lines(&f.texts, g.real(), g.best_before(), old, &fm)
+                } else {
+                    Vec::new()
+                };
+                let mut boxes = Vec::new();
+                for (key, before, now, b_before, b_now) in &lines {
+                    boxes.push((*key, *b_before));
+                    boxes.push((*key, *b_now));
+                    writeln!(summary, "six lines {file} {key}: earlier \"{before}\"; now \"{now}\"").unwrap();
+                }
+                unfilled_lines.extend(unfilled(&file, &lines));
+                line_boxes.push((file.clone(), boxes));
+            }
             let words_line: Vec<&str> = f.texts.iter().map(|t| t.key).collect();
             writeln!(
                 summary,
@@ -599,15 +835,26 @@ async fn main() {
     .unwrap();
     glyph_sheet_lines(&text, "after all scenes", &mut summary);
     writeln!(summary, "{}", place::frame_line("at the end", asked)).unwrap();
-    let above = match earlier_folder() {
+    let above = match earlier {
+        Some(earlier) if earlier_words.is_some() => line_compare_lines(&dir, &earlier, &line_boxes, &mut summary),
         Some(earlier) => compare_lines(&dir, &earlier, &written, &mut summary),
         None => {
             writeln!(summary, "compare with earlier pictures: not asked").unwrap();
             0
         }
     };
+    if earlier_words.is_some() {
+        writeln!(summary, "six lines with a placeholder left unfilled, earlier or now: {}", unfilled_lines.len()).unwrap();
+        for u in &unfilled_lines {
+            writeln!(summary, "UNFILLED: {u}").unwrap();
+        }
+    }
     std::fs::write(dir.join("summary.txt"), &summary).expect("summary");
     print!("{summary}");
+    if !unfilled_lines.is_empty() {
+        eprintln!("{} of the six lines with a placeholder left unfilled", unfilled_lines.len());
+        std::process::exit(1);
+    }
     if above > 0 {
         eprintln!("{above} pictures above the limits of the comparison");
         std::process::exit(1);
@@ -615,5 +862,93 @@ async fn main() {
     if !covered.is_empty() {
         eprintln!("{} texts under the GAMES button", covered.len());
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G29 check 8 can fail: of two 10 x 8 pictures that differ in one pixel inside a line box
+    /// and one pixel outside it, the first counts inside and the second outside.
+    #[test]
+    fn exact_compare_counts_a_pixel_outside_the_boxes() {
+        let (w, h) = (10u32, 8u32);
+        let before = vec![0u8; (w * h * 4) as usize];
+        let set = |img: &mut Vec<u8>, x: u32, y: u32| img[((y * w + x) * 4) as usize] = 255;
+        // The box of a line drawn from x 2.3 to 5.5 and y 1.5 to 3.2: pixels 2..6 and 1..4.
+        let boxes = [("fix_late", pixel_box((2.3, 1.5, 3.2, 1.7)))];
+        assert_eq!(boxes[0].1, (2, 1, 6, 4));
+        assert_eq!(
+            changed_pixels(&before, &before, w, &boxes),
+            ChangedPixels { inside: 0, per_key: vec![("fix_late", 0)], outside: 0, first_outside: None }
+        );
+        let mut now = before.clone();
+        set(&mut now, 5, 3);
+        assert_eq!(
+            changed_pixels(&now, &before, w, &boxes),
+            ChangedPixels { inside: 1, per_key: vec![("fix_late", 1)], outside: 0, first_outside: None }
+        );
+        set(&mut now, 6, 3);
+        let c = changed_pixels(&now, &before, w, &boxes);
+        assert_eq!(
+            c,
+            ChangedPixels { inside: 1, per_key: vec![("fix_late", 1)], outside: 1, first_outside: Some((6, 3)) }
+        );
+        // Only the alpha differs: still a changed pixel.
+        let mut alpha = before.clone();
+        alpha[((7 * w + 9) * 4 + 3) as usize] = 1;
+        assert_eq!(changed_pixels(&alpha, &before, w, &boxes).first_outside, Some((9, 7)));
+        println!("check8 demo: a pixel at (5, 3) in the box counts inside, one at (6, 3) next to it counts outside: {c:?}");
+    }
+
+    /// Three earlier English lines (part 33), as the word file of that build had them.
+    const EARLIER_EN: &str = "key\ttext\n\
+        fix_late\tBiggest loss: sortie {sortie}, {gold} gold. You pressed BANK {secs}s after the warning.\n\
+        res_counts\tsorties {sorties}  kept {kept}  lost {lost}  wasted presses {wasted}   seed {seed}\n\
+        res_again\tSPACE or tap: same seed ({seed}) again\n";
+
+    /// The earlier lines get the numbers of the earlier build: on the match of
+    /// 15_result_late, the seconds after the warning and the seed.
+    #[test]
+    fn earlier_lines_get_the_numbers_of_the_earlier_build() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../materials/gold-keeper/art");
+        let stage = gold_keeper::view::Stage::new(gold_keeper::sheet::Rig::load(&dir).unwrap());
+        let scenes = picture_scenes(&stage);
+        let (_, g) = scenes.iter().find(|(n, _)| n == "result_late").expect("the scene result_late");
+        let m = g.real();
+        let w = Words::parse(EARLIER_EN).unwrap();
+        let lines: Vec<String> =
+            ["fix_late", "res_counts", "res_again"].iter().map(|k| earlier_line(k, m, g.best_before(), &w)).collect();
+        assert_eq!(
+            lines,
+            [
+                "Biggest loss: sortie 1, 63 gold. You pressed BANK 2.2s after the warning.",
+                "sorties 6  kept 4  lost 1  wasted presses 0   seed 1207",
+                "SPACE or tap: same seed (1207) again",
+            ]
+        );
+        println!("earlier lines of 15_result_late: {lines:?}");
+    }
+
+    /// A placeholder left unfilled in an earlier line or in a line now is found, so the
+    /// program ends with exit code 1.
+    #[test]
+    fn a_placeholder_left_unfilled_makes_the_check_fail() {
+        let w = Words::parse(EARLIER_EN).unwrap();
+        let b = (0, 0, 1, 1);
+        let filled = w.text("res_again", &[("seed", Value::Whole(1207))]);
+        let left = w.text("res_again", &[]);
+        assert_eq!(left, "SPACE or tap: same seed ({seed}) again");
+        let good: SixLines = vec![("res_again", filled.clone(), "SPACE or tap: same match again".into(), b, b)];
+        assert!(unfilled("15_result_late.png", &good).is_empty());
+        let bad_before: SixLines = vec![("res_again", left.clone(), "SPACE or tap: same match again".into(), b, b)];
+        assert_eq!(
+            unfilled("15_result_late.png", &bad_before),
+            ["15_result_late.png res_again earlier: SPACE or tap: same seed ({seed}) again"]
+        );
+        let bad_now: SixLines = vec![("fix_late", "a".into(), "Hunter {secs}s away".into(), b, b)];
+        assert_eq!(unfilled("15_result_late.png", &bad_now).len(), 1);
+        println!("unfilled demo: {:?}", unfilled("15_result_late.png", &bad_before));
     }
 }

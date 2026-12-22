@@ -583,9 +583,10 @@ pub fn fix_text(m: &Match, words: &Words) -> (&'static str, String) {
     let sortie = i64::from(m.worst_loss().map_or(0, |w| w.sortie));
     match fix_line(m) {
         FixLine::ExpiredAtEnd { gold } => ("fix_expired", words.text("fix_expired", &[("gold", Value::Whole(gold.into()))])),
-        FixLine::ReachedAfterLateRecall { gold, ticks_after_warning } => (
+        // G29 2.1: the time from the press to the hunter's arrival.
+        FixLine::ReachedAfterLateRecall { gold, to_arrival, .. } => (
             "fix_late",
-            words.text("fix_late", &[("sortie", Value::Whole(sortie)), ("gold", Value::Whole(gold.into())), ("secs", Value::Tenths(tenths(ticks_after_warning)))]),
+            words.text("fix_late", &[("sortie", Value::Whole(sortie)), ("gold", Value::Whole(gold.into())), ("secs", Value::Tenths(tenths(to_arrival.into())))]),
         ),
         FixLine::ReachedNoRecall { gold, ticks_after_warning } => (
             "fix_never",
@@ -628,10 +629,10 @@ pub fn result_lines(m: &Match, best_before: Option<u32>, words: &Words) -> Vec<R
             ("kept", Value::Whole(c.kept.into())),
             ("lost", Value::Whole(c.reached.into())),
             ("wasted", Value::Whole(c.wasted.into())),
-            ("seed", Value::Whole(m.seed() as i64)),
         ],
     );
-    let again = words.text("res_again", &[("seed", Value::Whole(m.seed() as i64))]);
+    // G29 2.2: neither line takes the seed any more.
+    let again = words.text("res_again", &[]);
     vec![
         ("res_title", words.text("res_title", &[]), 26.0, LIGHT_GREY, RES_TITLE_BASELINE),
         ("score", m.score().to_string(), 144.0, GOLD, 262.0),

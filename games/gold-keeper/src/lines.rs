@@ -8,8 +8,10 @@ pub enum FixLine {
     /// The worst loss was gold that expired at the end of the match.
     ExpiredAtEnd { gold: u32 },
     /// The worst loss was reached after a recall pressed this many ticks after the warning
-    /// (negative: before it). The screen shows it in seconds with one decimal.
-    ReachedAfterLateRecall { gold: u32, ticks_after_warning: i64 },
+    /// (negative: before it), `to_arrival` ticks before the hunter's arrival (1 to 30). The
+    /// screen shows `to_arrival` in seconds with one decimal (G29 2.1); the reference file
+    /// still writes the ticks after the warning.
+    ReachedAfterLateRecall { gold: u32, ticks_after_warning: i64, to_arrival: u32 },
     /// The worst loss was reached with no recall; the hunter came this many ticks after the
     /// warning.
     ReachedNoRecall { gold: u32, ticks_after_warning: u32 },
@@ -30,6 +32,7 @@ impl FixLine {
             FixLine::ReachedAfterLateRecall {
                 gold,
                 ticks_after_warning,
+                ..
             } => ("late", i64::from(gold), ticks_after_warning.div_euclid(6)),
             FixLine::ReachedNoRecall {
                 gold,
@@ -48,9 +51,17 @@ pub fn fix_line(m: &Match) -> FixLine {
         return match (w.kind, w.timing) {
             (LossKind::Expired, _) => FixLine::ExpiredAtEnd { gold: w.gold },
             (LossKind::Reached, LossTiming::Press { after_warning }) => {
+                // The recall of the same sortie as the worst loss (G29 2.1).
+                let to_arrival = m
+                    .recalls()
+                    .iter()
+                    .rev()
+                    .find(|r| r.sortie == w.sortie)
+                    .map_or(0, |r| r.to_arrival);
                 FixLine::ReachedAfterLateRecall {
                     gold: w.gold,
                     ticks_after_warning: after_warning,
+                    to_arrival,
                 }
             }
             (LossKind::Reached, LossTiming::Hunter { after_warning }) => FixLine::ReachedNoRecall {

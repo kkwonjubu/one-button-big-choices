@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32 and 33 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33 and 34 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
@@ -84,8 +84,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 
 | File | SHA-256 |
 |---|---|
-| `web/gold-keeper/gold_keeper.wasm` | `7289b9fbbc965eb521ab1e2b3b9a4a8cfa231753a8d653b8ce75cb8e9cecb16c` |
-| `web_en/gold-keeper/gold_keeper.wasm` | `bf80995943abbc01c3ecb871f44ea7cca42310b7b399487c8eec449ebd49017b` |
+| `web/gold-keeper/gold_keeper.wasm` | `c28e94521446abb1c49f4b4585be7f90a05878e912f9a447e559ba3083683857` |
+| `web_en/gold-keeper/gold_keeper.wasm` | `f484be5d10d9cb331fe01974598a4f77f19840f3aa249d5c030328b88877343b` |
 | `web/frontline-swap/frontline_swap.wasm` | `5a1305634343948da72b2d111c818ff84f769e579594c3899cd549f94e49fde0` |
 | `web_en/frontline-swap/frontline_swap.wasm` | `839bc4a0bd0429e8f0fe7f196edd1f6ec181095eff68062ed2d31464e0202d31` |
 

@@ -15,17 +15,17 @@ pop_wasted	헛누름
 lost_wait	{secs}초 뒤 도착
 res_title	지킨 금
 fix_expired	가장 큰 잃음: 시간 끝에 든 금 {gold}.
-fix_late	가장 큰 잃음: 출격 {sortie}, 금 {gold}. 경고 {secs}초 뒤에 누름.
-fix_never	가장 큰 잃음: 출격 {sortie}, 금 {gold}. 안 맡김 — 추적자가 경고 {secs}초 뒤에 옴.
+fix_late	가장 큰 잃음: 도전 {sortie}, 금 {gold}. 추적자가 닿기 {secs}초 전에 누름. 0.5초보다 더 남아야 지킴.
+fix_never	가장 큰 잃음: 도전 {sortie}, 금 {gold}. 안 맡김 — 추적자가 경고 {secs}초 뒤에 옴.
 fix_wasted	적진 밖 누름 {count}번. 한 번 누르면 맡김.
 fix_zero	지킨 금 없음. 적진에 머물러야 금이 쌓임.
-fix_best	잃음 없음. 최고 출격: {sortie}, 금 {gold} 지킴.
-best_first	이 씨앗으로 첫 판.
+fix_best	잃음 없음. 최고 도전: {sortie}, 금 {gold} 지킴.
+best_first	이 기록판의 첫 기록.
 best_new	최고 기록! 전보다 {diff} 더 ({best}).
 best_same	최고와 같음 ({best}).
 best_below	최고까지 {diff} ({best}).
-res_counts	출격 {sorties}  지킴 {kept}  잃음 {lost}  헛누름 {wasted}   씨앗 {seed}
-res_again	스페이스·터치: 같은 씨앗({seed}) 다시
+res_counts	도전 {sorties}  지킴 {kept}  잃음 {lost}  적진 밖 누름 {wasted}
+res_again	스페이스·터치: 같은 판 다시
 name_title	이름
 name_sub	베스트 3 기록판에 남김
 name_empty	이름(영문·숫자 8자까지) 넣고 확인
