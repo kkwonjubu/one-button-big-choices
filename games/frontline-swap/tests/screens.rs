@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use frontline_swap::board::keypad::{on_name_line, NAME_LINE_BOX, NAME_LINE_SIZE};
 use frontline_swap::board::screen::{
     band_line_gaps, check_scenes, games_scenes, gap, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
-    result_hidden_items, result_ring_items, ring_ticks, screen, screen_with_all_tags, sign_box, sign_gaps, smallest, start_band_gaps,
+    result_hidden_items, result_ring_items, ring_moment, ring_ticks, screen, screen_with_all_tags, sign_box, sign_gaps, smallest, start_band_gaps,
     tag_plates_overlap, touching_result_lines, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BAND_LINE_GAP, SIGN_TOP, SIGN_YELLOW,
     START_BAND, START_BASELINES,
 };
@@ -216,7 +216,7 @@ fn check8_res_again_shows_exactly_when_a_press_counts() {
     let mut press = c.clone();
     assert_eq!(press.frame(0.0, &[Press::Space]).replays, 1, "1.5 s: a press counts");
     let again = label(&screen(&c, &look, &talk, art(), layout(), &w), "res_again").unwrap().text.clone();
-    assert_eq!(again, format!("press to go again - same seed {DEFAULT_SEED}"));
+    assert_eq!(again, "press to go again - same match");
     println!("check 8: res_again is not drawn at 1.4 s (a press is ignored) and is drawn at 1.5 s (a press counts): {again:?}");
 }
 
@@ -595,8 +595,9 @@ fn g24_2_1_the_name_line_box_keeps_4_px_from_the_band_lines_and_6_px_from_the_co
 #[test]
 fn g24_2_2_the_result_screen_draws_no_ring_right_after_a_blocked_big_hit() {
     // The new moment of the G22 2.2 check: the match has just ended, less than 36 ticks after a
-    // blocked big hit (the picture `13_over`).
-    let s = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "over").unwrap();
+    // blocked big hit. G27 2.3: from the smallest seed whose match with Planner has it.
+    let (ring_seed, s) = ring_moment().expect("a seed of 1..=1000 has the moment");
+    println!("G27 2.3: the moment of G24 2.2 comes from seed {ring_seed}");
     assert!(s.control.preview().is_none() && s.control.real().phase() == Phase::Over);
     let ticks = ring_ticks(&s.look).expect("a ring runs at that moment");
     assert!(ticks < 36);
@@ -936,4 +937,87 @@ fn g26_2_5_the_sign_of_a_match_keeps_its_size_place_and_look() {
         assert_eq!(sign_box(tw, false), (x, SIGN_TOP, bw, 104.0));
         println!("G26 2.5 {lang:?}: the sign of a match: {:?} at 84 px, box x {x:.1}..{:.1}, y {SIGN_TOP}..{}, edge 6, base line {}", l.text, x + bw, SIGN_TOP + 104.0, SIGN_TOP + 80.0);
     }
+}
+
+// ---- G27 (docs/spec/G27_frontline_swap_down_time_and_seed.md) 2.3 ----
+
+#[test]
+fn g27_2_3_the_seconds_over_a_unit_that_is_down_start_at_4() {
+    // BIG falls at clock 100; the words over its column count the seconds left, the next whole
+    // number up: 4 from L = 240 to 181, 3 at 180, 1 at L = 1.
+    let mut m = Match::by_hand(HandSetUp { seed: 1, clock: 90, front: Unit::Big, hp: [10, 800], hits: vec![Hit { clock: 100, size: HitSize::Big }] });
+    while m.clock() <= 100 {
+        m.step();
+    }
+    let (look, talk) = (Look::new(), Talk::new());
+    let mut seen = Vec::new();
+    for (l, secs) in [(240, 4), (181, 4), (180, 3), (61, 2), (60, 1), (1, 1)] {
+        while m.down_time(Unit::Big) > l {
+            m.step();
+        }
+        assert_eq!(m.down_time(Unit::Big), l);
+        let c = Control::with_match(m.clone(), false);
+        for lang in Lang::BOTH {
+            let w = Words::of(lang);
+            let p = screen(&c, &look, &talk, art(), layout(), &w);
+            let down = label(&p, "unit_down").expect("the words over a unit that is down");
+            assert_eq!(down.text, w.text("unit_down", &[("secs", frontline_swap::board::words::Value::Whole(secs))]), "{lang:?} L = {l}");
+            // Their place and size stay those of G10a.
+            assert_eq!(down.size, 22.0);
+        }
+        seen.push(format!("L={l}:{secs}"));
+    }
+    println!("G27 2.3: the seconds over BIG while it is down: {}", seen.join(" "));
+}
+
+#[test]
+fn g27_2_3_the_unit_down_pictures_come_from_earlyfall_when_the_planner_never_falls() {
+    use frontline_swap::board::view::view_scenes;
+    assert!(frontline_swap::play(DEFAULT_SEED, Autoplayer::Planner).falls().is_empty(), "Planner never falls on the default seed");
+    // The match a scene shows, played again by EarlyFall alone up to the same clock.
+    let early_fall_to = |m: &Match| {
+        let mut alone = Match::new(DEFAULT_SEED);
+        alone.press();
+        while alone.clock() < m.clock() {
+            if Autoplayer::EarlyFall.presses(&alone) {
+                alone.press();
+            }
+            alone.step();
+        }
+        format!("{:?}", alone.log()) == format!("{:?}", m.log())
+    };
+    // G9 check 8: a unit down at L = 100.
+    let s = view_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "unit_down_l_100").expect("the scene");
+    let m = s.control.real();
+    assert!(Unit::BOTH.iter().any(|&u| m.down_time(u) == 100));
+    assert!(early_fall_to(m), "the scene is the match of EarlyFall");
+    // G8 check 10: the step after the first fall.
+    let (_, c) = frontline_swap::board::picture_scenes(DEFAULT_SEED).into_iter().find(|(n, _)| *n == "unit_down").expect("the scene");
+    assert!(!c.real().both_stand() && c.real().falls().len() == 1);
+    assert!(early_fall_to(c.real()), "the scene is the match of EarlyFall");
+    println!(
+        "G27 2.3: the default seed {DEFAULT_SEED}: Planner never falls; unit_down_l_100 at clock {} and unit_down at clock {} come from EarlyFall",
+        m.clock(),
+        c.real().clock()
+    );
+}
+
+#[test]
+fn g27_2_3_the_default_match_ends_without_a_ring_and_the_preview_has_no_fall() {
+    // No hit lands in the last 36 steps of the default match, so its end shows no ring.
+    let hits = frontline_swap::hits_for_seed(DEFAULT_SEED);
+    let last = hits.last().unwrap().clock;
+    assert!(last < frontline_swap::MATCH_STEPS - 36, "the last hit lands at {last}");
+    let over = word_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "over").unwrap();
+    assert_eq!(over.control.real().phase(), Phase::Over);
+    assert_eq!(over.control.real().seed(), DEFAULT_SEED);
+    assert_eq!(ring_ticks(&over.look), None, "13_over shows no ring");
+    // The preview has no fall in it: over three whole loops nobody falls.
+    let mut c = Control::new(DEFAULT_SEED);
+    for _ in 0..3 * 111 {
+        c.frame(1.0 / 60.0, &[]);
+        let p = c.preview().expect("the preview runs");
+        assert!(p.rules().falls().is_empty() && p.rules().both_stand());
+    }
+    println!("G27 2.3: the last hit of seed {DEFAULT_SEED} lands at clock {last}; the end of the match shows no ring; no fall in three loops of the preview");
 }

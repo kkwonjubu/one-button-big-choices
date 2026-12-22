@@ -313,7 +313,7 @@ fn check5_the_four_cases_give_the_right_lines() {
             "Fall to fix, at 15.0 s: BIG took 38 with 1 HP; nobody could take it.",
             "Next time: swap earlier so the hurt one can heal behind.",
         ),
-        (FixLine::NoFall, "No fall. Both walked the whole way.", "Next time: same seed, fewer swaps."),
+        (FixLine::NoFall, "No fall. Both walked the whole way.", "Next time: same match, fewer swaps."),
     ];
     for (fix, fall_line, next_line) in &cases {
         let (a, b) = fix_texts(fix, &en);
@@ -343,4 +343,49 @@ fn check5_the_four_cases_give_the_right_lines() {
     assert_eq!(frontline_swap::board::words::up(1200), 120);
     assert_eq!(result_baselines(Lang::English), [52.0, 165.0, 336.0, 364.0, 394.0, 462.0]);
     assert_eq!(result_baselines(Lang::Korean), [52.0, 165.0, 350.0, 378.0, 406.0, 462.0]);
+}
+
+// ---- G27 (docs/spec/G27_frontline_swap_down_time_and_seed.md) 2.7 and check 10 ----
+
+#[test]
+fn g27_check10_no_word_of_either_file_says_seed() {
+    // The Korean word for seed, as escapes (this file stays ASCII).
+    const KOREAN_SEED: &str = "\u{C528}\u{C557}";
+    let mut words = 0;
+    for lang in [Lang::English, Lang::Korean] {
+        let w = Words::of(lang);
+        for key in w.keys() {
+            // The words only: the names between braces are taken out, the keys are not looked at.
+            let raw = w.raw(key);
+            let blanks: Vec<(String, Value)> = placeholders(raw).into_iter().map(|n| (n, Value::Text(""))).collect();
+            let values: Vec<(&str, Value)> = blanks.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+            let text = frontline_swap::board::words::fill(raw, &values);
+            assert!(!text.to_lowercase().contains("seed"), "{lang:?} {key}: {text:?}");
+            assert!(!text.contains(KOREAN_SEED), "{lang:?} {key}");
+            words += 1;
+        }
+    }
+    // The three keys of 2.7, in English, and no placeholder left in them.
+    let en = Words::of(Lang::English);
+    assert_eq!(en.raw("next_none"), "Next time: same match, fewer swaps.");
+    assert_eq!(en.raw("res_again"), "press to go again - same match");
+    assert_eq!(en.raw("board_seed"), "same match");
+    let ko = Words::of(Lang::Korean);
+    for key in ["next_none", "res_again", "board_seed"] {
+        assert!(placeholders(en.raw(key)).is_empty() && placeholders(ko.raw(key)).is_empty(), "{key}");
+    }
+    // Their widths at the sizes of G10a (the centred two within the fit width of check 4).
+    for (key, size) in [("next_none", 24.0), ("res_again", 28.0), ("board_seed", 16.0)] {
+        for w in [&en, &ko] {
+            let t = w.raw(key);
+            let width = width_at(layout(), word_step(key, size, t), t, size);
+            if key != "board_seed" {
+                assert!(width <= FIT_WIDTH, "{:?} {key}: {width}", w.lang);
+            }
+            println!("G27 2.7 {:?} {key} at {size} px: width {width:.1} px{}", w.lang, if w.lang == Lang::English { format!(" {t:?}") } else { String::new() });
+        }
+    }
+    // The checker sees the word when it is there.
+    assert!("same seed {seed}".to_lowercase().contains("seed"));
+    println!("G27 check 10: {words} lines of the two word files, none with the word seed in either language");
 }

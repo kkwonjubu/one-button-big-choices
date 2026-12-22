@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 and 32 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32 and 33 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
@@ -53,7 +53,8 @@ Run these at the top of the repository:
 | All tests of the workspace, English words | `cargo test --locked --workspace` | All pass; 2 are ignored, the two reference file writers below |
 | All tests of the workspace, Korean words | `cargo test --locked --workspace --features gold_keeper/korean,frontline_swap/korean` | The same |
 | Gold Keeper reference file | `cargo test --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file` | Writes `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` again, byte-same: SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437` |
-| Frontline Swap reference file | `cargo test --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file` | Writes `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` again, byte-same: SHA-256 `3dca7d14b357711853ee34d351a9011260e057197183109203dd57d7c5281e94` |
+| Frontline Swap reference file | `cargo test --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file` | Writes `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` again, byte-same: SHA-256 `faf7b47099330089a05046917595c90244aa261d90d955561f895c8ba6e3ea10` |
+| The default seed of Frontline Swap | `cargo test --locked -p frontline_swap --test rules seed_rule -- --nocapture` | The rule gives 2287. This match was picked from 10,000: in it a scripted player that does nothing after the start walks 38.1% as far as one that plans its swaps. Over seeds 1 to 500 it is 68.6% |
 | The licenses pages | `cargo run --locked -p licenses-page -- check` | Both pages equal what the writer gives, and both notice files equal the toolchain's |
 | The whole repository | `cargo run --release --locked -p repo-check -- --words FILE` | `16 checks: 16 ok, 0 FAIL, 0 SKIPPED` |
 | The booth soak, 10 minutes | `cargo test --release --locked -p booth-serve --test soak` | The last line starts with `soak: pass` |
@@ -62,7 +63,7 @@ The reference file tests in the workspace runs compare each file with what the r
 
 The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED. Its line for `docs/third-party.tsv` also says SKIPPED where the crate sources or the toolchain files are not on the machine.
 
-The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2026; tests keep both fixed.
+The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2287; tests keep both fixed.
 
 ## Build the web files
 
@@ -85,8 +86,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 |---|---|
 | `web/gold-keeper/gold_keeper.wasm` | `7289b9fbbc965eb521ab1e2b3b9a4a8cfa231753a8d653b8ce75cb8e9cecb16c` |
 | `web_en/gold-keeper/gold_keeper.wasm` | `bf80995943abbc01c3ecb871f44ea7cca42310b7b399487c8eec449ebd49017b` |
-| `web/frontline-swap/frontline_swap.wasm` | `c4e39639caa4e66a4ee8f90d24f80b2f7d2f64a8b260c022b0c98f0ea8890a1c` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `751dd13b184117f3ff29801f3a51486d4ce21fc8ee3352fbf47f850b29f0181d` |
+| `web/frontline-swap/frontline_swap.wasm` | `5a1305634343948da72b2d111c818ff84f769e579594c3899cd549f94e49fde0` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `839bc4a0bd0429e8f0fe7f196edd1f6ec181095eff68062ed2d31464e0202d31` |
 
 The same toolchain version gives the same bytes.
 

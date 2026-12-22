@@ -234,8 +234,9 @@ pub fn result_baselines(lang: Lang) -> [f64; 6] {
     }
 }
 
-/// The lines of the result screen, top to bottom; `res_again` only once a press counts.
-pub fn result_lines(m: &Match, seed: u64, again: bool, w: &Words, layout: &Layout) -> Vec<Label> {
+/// The lines of the result screen, top to bottom; `res_again` only once a press counts. No line
+/// names the seed (G27 2.7).
+pub fn result_lines(m: &Match, again: bool, w: &Words, layout: &Layout) -> Vec<Label> {
     let [title, distance, fall_y, next_y, counts_y, again_y] = result_baselines(w.lang);
     let (fall, next) = fix_texts(&fix_line(m), w);
     let k = m.counts();
@@ -261,7 +262,7 @@ pub fn result_lines(m: &Match, seed: u64, again: bool, w: &Words, layout: &Layou
         ),
     ];
     if again {
-        lines.push(c("res_again", w.text("res_again", &[("seed", Value::Whole(seed as i64))]), 28.0, again_y, YELLOW));
+        lines.push(c("res_again", w.text("res_again", &[]), 28.0, again_y, YELLOW));
     }
     lines
 }
@@ -342,7 +343,7 @@ fn screen_of(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, 
     if c.preview().is_none() && View::of(c).m.phase() == Phase::Over {
         ink.p.items.retain(|i| !is_hud(i.what) && !hidden_on_result(i.what));
         ink.shape("result_layer",Shape::Rect { x: 0.0, y: 0.0, w: SCREEN_W, h: SCREEN_H, colour: at(RESULT_LAYER, 0.92) });
-        for l in result_lines(View::of(c).m, c.seed(), c.replay_ready(), w, layout) {
+        for l in result_lines(View::of(c).m, c.replay_ready(), w, layout) {
             ink.label(l);
         }
     }
@@ -930,6 +931,21 @@ pub fn word_scenes(seed: u64) -> Vec<super::view::ViewScene> {
         all.push(s.unwrap_or_else(|| panic!("seeds {seed}..: no result case {}", CASES[k])));
     }
     all
+}
+
+/// The seeds in which the moment of G24 2.2 is looked for (G27 2.3).
+pub const RING_MOMENT_SEEDS: std::ops::RangeInclusive<u64> = 1..=1000;
+/// The name of the scene of that moment.
+pub const RING_MOMENT_NAME: &str = "over_ring_moment";
+
+/// G27 2.3: the moment that G24 2.2 asks for, a match that has just ended less than 36 ticks
+/// after a blocked big hit, from the smallest seed of `RING_MOMENT_SEEDS` whose match with
+/// Planner has it: the seed and the scene at the end of that match. None when no seed has it.
+pub fn ring_moment() -> Option<(u64, super::view::ViewScene)> {
+    RING_MOMENT_SEEDS.into_iter().find_map(|seed| {
+        let (c, look, talk) = play_watched(seed, crate::Autoplayer::Planner, |_, _, _| {});
+        ring_ticks(&look).map(|_| (seed, super::view::ViewScene { name: RING_MOMENT_NAME.to_string(), control: c, look, talk }))
+    })
 }
 
 /// The keys of the result lines and of the start band, as parts of the overlap check.

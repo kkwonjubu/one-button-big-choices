@@ -135,7 +135,7 @@ fn check2_units_half_way_through_a_crossing_are_drawn_at_the_given_places() {
 }
 
 #[test]
-fn check2_row1_down_clip_at_l_180_157_156_155_31_30_29_1() {
+fn check2_row1_down_clip_at_l_240_217_216_215_31_30_29_1() {
     let mut m = Match::by_hand(HandSetUp {
         seed: 1,
         clock: 100,
@@ -144,10 +144,10 @@ fn check2_row1_down_clip_at_l_180_157_156_155_31_30_29_1() {
         hits: vec![Hit { clock: 100, size: HitSize::Big }],
     });
     m.step();
-    assert_eq!(m.down_time(Unit::Big), 180);
+    assert_eq!(m.down_time(Unit::Big), 240);
     // Struck long ago, blocked long ago: the down row still comes first.
     let look = Look::given(1000, [Some(1000), None], [Some(1000), None]);
-    let want = [(180, 0), (157, 23), (156, 24), (155, 24), (31, 24), (30, 24), (29, 25), (1, 53)];
+    let want = [(240, 0), (217, 23), (216, 24), (215, 24), (31, 24), (30, 24), (29, 25), (1, 53)];
     let mut got = Vec::new();
     for (l, frame) in want {
         while m.down_time(Unit::Big) > l {

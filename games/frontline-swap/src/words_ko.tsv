@@ -28,9 +28,9 @@ fall_none	쓰러짐 없음. 둘 다 끝까지 걸음.
 next_crossing	다음엔: 공격이 오기 전에 교대를 끝내.
 next_other	다음엔: 그 {dmg}짜리 공격 전에 {other}를 앞에.
 next_nobody	다음엔: 일찍 바꿔서 다친 쪽이 뒤에서 낫게.
-next_none	다음엔: 같은 씨앗, 교대 줄이기.
+next_none	다음엔: 같은 판, 교대 줄이기.
 res_counts	교대 {swaps}   헛누름 {wasted}   큰 공격 막음 {blocked}
-res_again	누르면 다시 — 같은 씨앗 {seed}
+res_again	누르면 다시 — 같은 판
 res_enter_name	누르면 이름 넣기
 name_title	이름
 name_sub	베스트 3 기록판에 남김
@@ -41,7 +41,7 @@ key_del	지움
 key_ok	확인
 name_line	이름: {name}   (누르면 바꿈)
 board_title	베스트 3
-board_seed	씨앗 {seed}
+board_seed	같은 판
 board_mine	이번 판: {rank}위   {name}   {m} m
 rotate	폰을 가로로 돌려
 btn_games	고르기

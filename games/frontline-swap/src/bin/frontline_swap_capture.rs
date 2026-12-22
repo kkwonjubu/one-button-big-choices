@@ -647,11 +647,12 @@ mod tests {
         let rows: Vec<&str> = list.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(rows[0], "file\tgame\tlanguage\tstep\tseed");
         assert_eq!(rows.len(), 1 + 111 + 1);
-        assert_eq!(rows[1], "frame_001.png\tfrontline-swap\ten\t20\t2026");
-        assert_eq!(rows[111], "frame_111.png\tfrontline-swap\ten\t240\t2026");
-        assert_eq!(rows[112], format!("cover.png\tfrontline-swap\ten\t{step}\t2026"));
+        // G27 2.2: the seed in the list is the default seed, now 2287.
+        assert_eq!(rows[1], "frame_001.png\tfrontline-swap\ten\t20\t2287");
+        assert_eq!(rows[111], "frame_111.png\tfrontline-swap\ten\t240\t2287");
+        assert_eq!(rows[112], format!("cover.png\tfrontline-swap\ten\t{step}\t2287"));
         assert!(list.contains("the step after the last frame is step 242"));
-        assert!(list_file("ko", &c, 7, true).contains("cover.png\tfrontline-swap\tko\t7\t2026\n"));
+        assert!(list_file("ko", &c, 7, true).contains("cover.png\tfrontline-swap\tko\t7\t2287\n"));
         assert!(list.is_ascii());
     }
 

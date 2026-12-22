@@ -28,9 +28,9 @@ fall_none	No fall. Both walked the whole way.
 next_crossing	Next time: finish the swap before the hit arrives.
 next_other	Next time: put {other} in front before that {dmg}.
 next_nobody	Next time: swap earlier so the hurt one can heal behind.
-next_none	Next time: same seed, fewer swaps.
+next_none	Next time: same match, fewer swaps.
 res_counts	swaps {swaps}   presses that did nothing {wasted}   big hits blocked {blocked}
-res_again	press to go again - same seed {seed}
+res_again	press to go again - same match
 res_enter_name	press to enter your name
 name_title	YOUR NAME
 name_sub	for the BEST 3 board
@@ -41,7 +41,7 @@ key_del	DEL
 key_ok	OK
 name_line	NAME: {name}   (tap to change)
 board_title	BEST 3
-board_seed	seed {seed}
+board_seed	same match
 board_mine	YOUR RUN: #{rank}   {name}   {m} m
 rotate	Rotate your phone
 btn_games	GAMES

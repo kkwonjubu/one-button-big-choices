@@ -573,7 +573,8 @@ pub fn autoplay_frame(c: &mut Control, player: crate::Autoplayer) -> crate::cont
 
 /// The scenes of the picture check (G8 check 10), each the control as it is then: Ready after
 /// one match, the preview at clocks 35, 71 and 100, Walking at clocks 60 and 1500 of `seed`
-/// with the Planner, the step after the first fall (a unit down) and Over.
+/// with the Planner, the step after the first fall (a unit down; from the match of EarlyFall
+/// when the Planner does not fall, G27 2.3) and Over.
 pub fn picture_scenes(seed: u64) -> Vec<(&'static str, Control)> {
     use crate::control::Press;
     use crate::Autoplayer::Planner;
@@ -604,6 +605,17 @@ pub fn picture_scenes(seed: u64) -> Vec<(&'static str, Control)> {
         }
     }
     let over = ("over", c.clone());
+    // G27 2.3: when no unit falls in the match of the Planner, the step after the first fall
+    // comes from the match of EarlyFall on the same seed.
+    if down.is_none() {
+        let mut e = Control::new(seed);
+        while down.is_none() && e.real().phase() != Phase::Over {
+            autoplay_frame(&mut e, crate::Autoplayer::EarlyFall);
+            if !e.real().both_stand() {
+                down = Some(("unit_down", e.clone()));
+            }
+        }
+    }
 
     // Ready after one match: 1.5 s in Over, then a press.
     c.frame(1.5, &[]);

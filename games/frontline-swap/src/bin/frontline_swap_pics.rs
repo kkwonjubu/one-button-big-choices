@@ -44,9 +44,9 @@ use std::path::{Path, PathBuf};
 use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
     band_line_gaps, check_scenes, games_scenes, hidden_on_result, hud_items, is_hud, is_tag, labels, name_line_space, page_scenes, page_screen,
-    result_hidden_items, result_ring_items, ring_ticks, screen, screen_with_all_tags, sign_gaps, sign_of, smallest, start_band_gaps,
-    tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk, BLACK as BOX_BLACK,
-    SIGN_YELLOW, WASTED_ORANGE, YELLOW as WORD_YELLOW,
+    result_hidden_items, result_ring_items, ring_moment, ring_ticks, screen, screen_with_all_tags, sign_gaps, sign_of, smallest,
+    start_band_gaps, tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps, word_scenes, Gap, Talk,
+    BLACK as BOX_BLACK, RING_MOMENT_NAME, RING_MOMENT_SEEDS, SIGN_YELLOW, WASTED_ORANGE, YELLOW as WORD_YELLOW,
 };
 use frontline_swap::control::booth::{BUTTON, WORD_SIZE};
 use frontline_swap::board::view::{
@@ -333,8 +333,9 @@ fn lowest_alpha(bytes: &[u8]) -> u8 {
 const RESULT_CASES: [&str; 4] = ["result_crossing", "result_other", "result_nobody", "result_none"];
 
 /// The moment G24 2.2 adds to the G22 2.2 check: the match has just ended, less than 36 ticks
-/// after a blocked big hit.
-const RING_CASE: &str = "over";
+/// after a blocked big hit. G27 2.3: a picture with its own name, from the smallest seed whose
+/// match with Planner has it (`ring_moment`); `13_over` stays the end of the default match.
+const RING_CASE: &str = RING_MOMENT_NAME;
 
 /// A screen capture of 960 x 540 (bottom row first, the GL order) with its top row first.
 fn top_down(bytes: &[u8]) -> Vec<u8> {
@@ -804,6 +805,26 @@ async fn main() {
     for s in check_scenes(&words, &layout) {
         let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
         scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
+    }
+    // G27 2.3: the moment of G24 2.2 from another seed, after every earlier scene, so the names
+    // of the earlier pictures stay.
+    match ring_moment() {
+        Some((seed, s)) => {
+            writeln!(
+                summary,
+                "G27 2.3: the moment of G24 2.2 (a match with Planner that has just ended less than 36 ticks after a blocked big hit): the smallest seed of {}..={} that has it is {seed}; {} ticks since the blocked big hit; distance {} mm",
+                RING_MOMENT_SEEDS.start(),
+                RING_MOMENT_SEEDS.end(),
+                ring_ticks(&s.look).map_or("-".to_string(), |t| t.to_string()),
+                s.control.real().distance()
+            )
+            .unwrap();
+            let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
+            scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
+        }
+        None => {
+            writeln!(summary, "G27 2.3: no seed of {}..={} has the moment of G24 2.2", RING_MOMENT_SEEDS.start(), RING_MOMENT_SEEDS.end()).unwrap();
+        }
     }
     // G19 2.2, 2.3, 2.4 and 2.8 in every scene where they apply; below a limit the program ends
     // with a failure that names the scene.

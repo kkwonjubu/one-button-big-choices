@@ -3,8 +3,8 @@
 
 use frontline_swap::autoplay::{Autoplayer, ALL};
 use frontline_swap::{
-    best_line, choose_default_seed, fix_line, hits_for_seed, play, BestLine, Event, Fall, FixLine,
-    Hit, HitSize, Match, Phase, Unit, DEFAULT_SEED, MATCH_STEPS,
+    best_line, fix_line, hits_for_seed, play, BestLine, Event, Fall, FixLine, Hit, HitSize, Match, Phase, Unit,
+    DEFAULT_SEED, DOWN_STEPS, MATCH_STEPS,
 };
 
 fn hit(clock: u32, size: HitSize) -> Hit {
@@ -40,7 +40,8 @@ fn result(m: &Match) -> (u64, Vec<Fall>, frontline_swap::Counts, Vec<Hit>) {
 
 #[test]
 fn check1_same_seed_same_hits_and_result() {
-    for seed in [2026, 1, 42, 99999] {
+    // G27 2.2: the new default seed too, beside the four seeds of G7.
+    for seed in [2026, 1, 42, 99999, DEFAULT_SEED] {
         assert_eq!(hits_for_seed(seed), hits_for_seed(seed), "seed {seed}");
         for p in ALL {
             let (a, b) = (play(seed, p), play(seed, p));
@@ -176,7 +177,8 @@ fn check6_no_distance_while_a_unit_is_down() {
                 gained.push(m.distance() - d);
             }
             for f in m.falls() {
-                for c in f.clock..(f.clock + 180).min(MATCH_STEPS) {
+                // G27 2.1: the steps f to f + 239.
+                for c in f.clock..(f.clock + 240).min(MATCH_STEPS) {
                     assert_eq!(gained[c as usize], 0, "seed {seed} {} fall at {} clock {c}", p.name(), f.clock);
                 }
                 falls_seen += 1;
@@ -184,7 +186,8 @@ fn check6_no_distance_while_a_unit_is_down() {
         }
     }
     assert!(falls_seen > 0);
-    println!("check 6: {falls_seen} falls, no distance in the 180 steps of each");
+    assert_eq!(DOWN_STEPS, 240);
+    println!("check 6: {falls_seen} falls, no distance in the 240 steps of each");
 }
 
 #[test]
@@ -274,8 +277,8 @@ fn check6_both_fall_to_one_hit_in_a_crossing() {
         hit(45, HitSize::Big),
         hit(46, HitSize::Big),
         hit(48, HitSize::Medium),
-        hit(48 + 179, HitSize::Small),
-        hit(48 + 180, HitSize::Small),
+        hit(48 + 239, HitSize::Small),
+        hit(48 + 240, HitSize::Small),
     ];
     let mut m = Match::with_hits(0, hits);
     m.press();
@@ -295,10 +298,10 @@ fn check6_both_fall_to_one_hit_in_a_crossing() {
     // Presses while both are down are wasted.
     m.press();
     assert_eq!((m.front(), m.counts().wasted, m.counts().swaps), (Unit::Big, 1, 3));
-    run_to(&mut m, 48 + 181);
-    assert!(landed_at(&m, 48 + 179).is_empty(), "a hit at f + 179 lands on nobody");
-    assert_eq!(landed_at(&m, 48 + 180), vec![(Unit::Big, false)], "at f + 180 it strikes the front unit");
-    assert_eq!(at(&m, 48 + 180)[..2], [Event::StoodUp { unit: Unit::Big }, Event::StoodUp { unit: Unit::Small }]);
+    run_to(&mut m, 48 + 241);
+    assert!(landed_at(&m, 48 + 239).is_empty(), "a hit at f + 239 lands on nobody");
+    assert_eq!(landed_at(&m, 48 + 240), vec![(Unit::Big, false)], "at f + 240 it strikes the front unit");
+    assert_eq!(at(&m, 48 + 240)[..2], [Event::StoodUp { unit: Unit::Big }, Event::StoodUp { unit: Unit::Small }]);
     assert_eq!(m.hp(Unit::Big), 480 - 60);
 }
 
@@ -420,15 +423,115 @@ fn check10_a_fall_does_not_end_the_match() {
 }
 
 #[test]
-fn check11_the_default_seed() {
+fn check11_the_inequality_on_the_default_seed() {
+    // G27 2.2: the seed now comes from the rule (the test `seed_rule_gives_the_default_seed`);
+    // the inequality of G7 check 11 stays as a test of its own.
     let d = |p| play(DEFAULT_SEED, p).distance();
+    let (idle, mash, planner) = (d(Autoplayer::Idle), d(Autoplayer::Mash), d(Autoplayer::Planner));
+    println!("check 11: default seed {DEFAULT_SEED}: Idle {idle} mm, Mash {mash} mm, Planner {planner} mm");
+    assert!(10 * mash < idle && idle < planner, "10 x Mash < Idle < Planner");
+}
+
+/// One decimal of a share in per cent, from whole numbers (rounded half up).
+fn per_cent_tenths(part: u64, whole: u64) -> String {
+    let tenths = (part * 2000 + whole) / (2 * whole);
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+#[test]
+fn seed_rule_gives_the_default_seed() {
+    use frontline_swap::{play_with_longest_stop, seed_rule, SEED_RULE_MEAN_SEEDS};
+    let started = std::time::Instant::now();
+    let rule = seed_rule();
+    let took = started.elapsed();
     println!(
-        "check 11: default seed {DEFAULT_SEED}: Idle {} mm, Mash {} mm, Planner {} mm",
-        d(Autoplayer::Idle),
-        d(Autoplayer::Mash),
-        d(Autoplayer::Planner)
+        "seed rule (G27 2.2): seeds left after point 1: {}, point 2: {} (smallest longest stop {:?} steps), point 3: {} (first big hit later than clock {}), point 4: {}; the seed: {:?}",
+        rule.left[0], rule.left[1], rule.longest_stop, rule.left[2], rule.earlier_first_big, rule.left[3], rule.seed
     );
-    assert_eq!(choose_default_seed(), Some(DEFAULT_SEED));
+    let seed = rule.seed.expect("the rule gives a seed");
+    let mut line = format!("seed {seed}:");
+    for p in ALL {
+        let (m, stop) = play_with_longest_stop(seed, p);
+        line += &format!(" {} {} mm (falls {}, longest stop {stop})", p.name(), m.distance(), m.falls().len());
+    }
+    println!("{line}");
+    let (idle, planner) = (play(seed, Autoplayer::Idle).distance(), play(seed, Autoplayer::Planner).distance());
+    let idle_total: u64 = SEED_RULE_MEAN_SEEDS.map(|s| play(s, Autoplayer::Idle).distance()).sum();
+    assert!(idle_total > 0 && rule.planner_total > 0);
+    println!(
+        "the two percentages of G27 2.5: A = {}% (Idle / Planner on seed {seed}); B = {}% (totals over seeds 1 to 500: Idle {idle_total} mm, Planner {} mm)",
+        per_cent_tenths(idle, planner),
+        per_cent_tenths(idle_total, rule.planner_total),
+        rule.planner_total
+    );
+    println!("the rule took {:.1} s", took.as_secs_f64());
+    assert_eq!(rule.seed, Some(DEFAULT_SEED), "the rule gives the default seed");
+}
+
+#[test]
+fn g27_2_1_a_fall_costs_240_steps_and_the_unit_stands_up_at_f_plus_240() {
+    use frontline_swap::HandSetUp;
+    // BIG in front with 1 HP left falls to a big hit at f = 100; SMALL takes the front at f + 1.
+    let mut m = Match::by_hand(HandSetUp {
+        seed: 1,
+        clock: 90,
+        front: Unit::Big,
+        hp: [10, Unit::Small.full_hp()],
+        hits: vec![hit(100, HitSize::Big)],
+    });
+    run_to(&mut m, 100);
+    let walked = m.distance();
+    m.step();
+    let f = m.falls()[0];
+    assert_eq!((f.clock, f.unit, f.crossing), (100, Unit::Big, false));
+    assert_eq!(m.down_time(Unit::Big), 240);
+    // No distance in the steps f to f + 239.
+    run_to(&mut m, 100 + 240);
+    assert_eq!(m.distance(), walked, "no distance in the 240 steps");
+    assert!(!m.stands(Unit::Big) && m.down_time(Unit::Big) == 1);
+    assert!(at(&m, 100 + 239).is_empty());
+    // In the step at f + 240 it stands up first, with the HP of G7 section 2, and the line walks.
+    m.step();
+    assert_eq!(at(&m, 100 + 240), vec![Event::StoodUp { unit: Unit::Big }]);
+    assert!(m.both_stand());
+    assert_eq!(m.distance(), walked + 60, "walking in the step at f + 240");
+    assert_eq!(m.front(), Unit::Small, "the one that took the front stays in front");
+    assert_eq!(m.hp(Unit::Big), 480 + 2, "stands up with 480 and heals behind in the same step");
+    println!("G27 2.1: a fall at clock 100 is down for the steps 100 to 339; it stands up, heals and walks in the step at 340");
+}
+
+#[test]
+fn seed_rule_parts_on_small_cases() {
+    use frontline_swap::{first_big_hit, play_with_longest_stop};
+    // The longest stop of a match without hits: the 18 steps of the start crossing.
+    let mut m = Match::with_hits(0, vec![]);
+    m.press();
+    let mut run = 0;
+    while m.phase() != Phase::Over {
+        let d = m.distance();
+        m.step();
+        run = if m.distance() == d { run + 1 } else { 0 };
+        if m.clock() == 18 {
+            assert_eq!(run, 18);
+        }
+    }
+    // On a real match the longest stop is at least the 240 steps of a fall that ends inside it.
+    for seed in [1, 42, DEFAULT_SEED] {
+        for p in ALL {
+            let (m, stop) = play_with_longest_stop(seed, p);
+            assert_eq!(m.distance(), play(seed, p).distance(), "seed {seed} {}", p.name());
+            assert!(stop >= 18, "seed {seed} {}: the start crossing", p.name());
+            if m.falls().iter().any(|f| f.clock + DOWN_STEPS <= MATCH_STEPS) {
+                assert!(stop >= DOWN_STEPS, "seed {seed} {}: {stop}", p.name());
+            }
+        }
+    }
+    // The first big hit lies in 480..=600 or earlier.
+    for seed in [1, 2026, DEFAULT_SEED] {
+        let first = first_big_hit(seed).unwrap();
+        assert!(first <= 600, "seed {seed}: {first}");
+        assert_eq!(Some(first), hits_for_seed(seed).iter().find(|h| h.size == HitSize::Big).map(|h| h.clock));
+    }
 }
 
 #[test]

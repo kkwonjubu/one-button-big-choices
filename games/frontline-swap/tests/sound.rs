@@ -70,6 +70,20 @@ fn check7_a_fall_latches_then_clicks_21_ticks_later() {
 }
 
 #[test]
+fn g27_2_3_the_click_of_standing_up_comes_240_steps_after_the_fall() {
+    // A fall at 305: no sound in the steps 306 to 544, the click in the step at 545.
+    let mut m = walking([300, 800], Hit { clock: 305, size: HitSize::Big });
+    step_until(&mut m, 305);
+    assert_eq!(m.down_time(Unit::Big), 240);
+    let quiet = step_until(&mut m, 305 + 239);
+    assert!(quiet.is_empty(), "{quiet:?}");
+    assert!(!m.stands(Unit::Big));
+    assert_eq!(of(&mut m, Match::step), vec![(Sound::Click, 0.4, 0)]);
+    assert!(m.stands(Unit::Big));
+    println!("G27 2.3: a fall at clock 305; the click of standing up in the step at 545, 4.0 s later");
+}
+
+#[test]
 fn check7_a_unit_that_stands_up_clicks() {
     let mut m = walking([300, 800], Hit { clock: 305, size: HitSize::Big });
     step_until(&mut m, 305);

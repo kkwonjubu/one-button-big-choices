@@ -497,8 +497,8 @@ impl Look {
     }
 }
 
-/// The fall clip's frame with L steps left down (4.1): 180 - L while below 24, then 24 (lying)
-/// until L = 30, then 54 - L (standing up).
+/// The fall clip's frame with L steps left down (4.1, with the 240 steps of G27 2.3): 240 - L
+/// while below 24, then 24 (lying) until L = 30, then 54 - L (standing up).
 pub fn fall_frame(left: u32) -> u64 {
     let gone = u64::from(DOWN_STEPS.saturating_sub(left));
     if gone < 24 {
@@ -1174,7 +1174,8 @@ fn tick(c: &mut Control, look: &mut Look, talk: &mut Talk, presses: &[Press]) {
 
 /// The scenes of G9 check 8, each after frames of 1/60 s: Ready after one match; the preview
 /// at clocks 35, 71 and 100; Walking at clocks 60 and 1500 with the Planner; half way through a
-/// crossing; 12 ticks after a blocked big hit; a unit down at L = 100; the three hit sizes in
+/// crossing; 12 ticks after a blocked big hit; a unit down at L = 100 (from the match of
+/// EarlyFall on the same seed when the Planner does not fall, G27 2.3); the three hit sizes in
 /// view (one picture, or one for each size when they never are in view together); Over.
 pub fn view_scenes(seed: u64) -> Vec<ViewScene> {
     let scene = |name: &str, c: &Control, look: &Look, talk: &Talk| {
@@ -1235,6 +1236,21 @@ pub fn view_scenes(seed: u64) -> Vec<ViewScene> {
         }
     }
     let over = scene("over", &c, &look, &talk);
+    // G27 2.3: when no unit falls in the match of the Planner, the unit down at L = 100 comes
+    // from the match of EarlyFall on the same seed.
+    if down.is_none() {
+        let mut e = Control::new(seed);
+        let (mut e_look, mut e_talk) = (Look::new(), Talk::new());
+        while down.is_none() && e.real().phase() != Phase::Over {
+            autoplay_frame(&mut e, Autoplayer::EarlyFall);
+            e_look.frame(1.0 / 60.0, &e);
+            e_talk.frame(&e_look, &e);
+            let m = e.real();
+            if m.phase() == Phase::Walking && Unit::BOTH.iter().any(|&u| m.down_time(u) == 100) {
+                down = Some(scene("unit_down_l_100", &e, &e_look, &e_talk));
+            }
+        }
+    }
 
     // Ready after one match: 1.5 s in Over, then a press.
     c.frame(1.5, &[]);

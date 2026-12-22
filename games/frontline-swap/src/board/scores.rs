@@ -324,7 +324,8 @@ pub fn best3(board: &Board, mine: Option<&Row>, seed: u64, ticks: u64, w: &Words
     layer.text_part(
         layout,
         "board_seed",
-        Label::left("board_seed", w.text("board_seed", &[("seed", Value::Whole(seed as i64))]), 16.0, 380.0, TITLE_BASELINE, GREY),
+        // G27 2.7: the box says "same match", not the seed; the rank is still the one of `seed`.
+        Label::left("board_seed", w.text("board_seed", &[]), 16.0, 380.0, TITLE_BASELINE, GREY),
     );
     let rank = board.rank(seed);
     let mine_place = mine.and_then(|m| board.place(m));

@@ -3,7 +3,7 @@
 //!
 //! Two units walk in a line, BIG and SMALL. Each hit lands on the unit in front; the unit
 //! behind heals. One button swaps the two, which starts a crossing of 18 steps in which nobody
-//! walks and a landing hit strikes both. A unit with no HP left is down for 180 steps. A match
+//! walks and a landing hit strikes both. A unit with no HP left is down for 240 steps. A match
 //! is 2700 steps; the score is the distance walked with both units standing.
 //!
 //! All numbers are whole numbers: HP in tenths, distance in millimetres.
@@ -24,8 +24,8 @@ pub const HEAL: i32 = 2;
 pub const WALK_MM: u64 = 60;
 /// Steps of a crossing (a swap).
 pub const CROSSING_STEPS: u32 = 18;
-/// Steps a fallen unit is down.
-pub const DOWN_STEPS: u32 = 180;
+/// Steps a fallen unit is down (G27 2.1: 4.0 s, in place of the 180 steps of G7).
+pub const DOWN_STEPS: u32 = 240;
 /// Steps a hit is in view before it lands.
 pub const VIEW_STEPS: u32 = 96;
 /// The clock of the first hit (medium).
@@ -38,8 +38,9 @@ pub const SURE_BIG_TO: u32 = 600;
 /// The clock of the extra big hit when the cursor jumps past `SURE_BIG_TO`.
 pub const EXTRA_BIG_CLOCK: u32 = 540;
 
-/// The default seed of this game (G7 check 11; a test keeps it fixed).
-pub const DEFAULT_SEED: u64 = 2026;
+/// The default seed of this game (G27 2.2, in place of G7 check 11): what `seed_rule` gives
+/// with the rules of this file. A test compares the two.
+pub const DEFAULT_SEED: u64 = 2287;
 
 /// One of the two units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -637,14 +638,105 @@ pub fn best_line(distance: u64, best_before: Option<u64>) -> BestLine {
     }
 }
 
-/// The default seed rule of check 11: 2026 if 10 x Mash < Idle < Planner holds on it
-/// (distances), else the smallest seed in 2027..=3026 where it holds.
-pub fn choose_default_seed() -> Option<u64> {
-    let holds = |seed: u64| {
+/// The seeds the rule of G27 2.2 looks at.
+pub const SEED_RULE_SEEDS: std::ops::RangeInclusive<u64> = 1..=10_000;
+/// The seeds over which the mean of Planner is taken (point 1), and the totals of G27 2.5.
+pub const SEED_RULE_MEAN_SEEDS: std::ops::RangeInclusive<u64> = 1..=500;
+/// Point 3 compares the first big hit with the one of this seed (the default seed before G27).
+pub const SEED_RULE_EARLIER_SEED: u64 = 2026;
+
+/// The clock at which the first big hit of a seed lands.
+pub fn first_big_hit(seed: u64) -> Option<u32> {
+    hits_for_seed(seed).iter().find(|h| h.size == HitSize::Big).map(|h| h.clock)
+}
+
+/// A whole match of `seed` with an autoplayer, and its longest stop: the largest number of
+/// steps in a row in which the distance does not grow.
+pub fn play_with_longest_stop(seed: u64, player: Autoplayer) -> (Match, u32) {
+    let mut m = Match::new(seed);
+    m.press();
+    let (mut run, mut longest) = (0u32, 0u32);
+    while m.phase() != Phase::Over {
+        if player.presses(&m) {
+            m.press();
+        }
+        let before = m.distance();
+        m.step();
+        if m.distance() == before {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    (m, longest)
+}
+
+/// What the rule of G27 2.2 gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeedRule {
+    /// The number of seeds left after points 1, 2, 3 and 4.
+    pub left: [usize; 4],
+    /// The seed it gives (none when a point leaves no seed).
+    pub seed: Option<u64>,
+    /// The total distance of Planner over `SEED_RULE_MEAN_SEEDS` (point 1).
+    pub planner_total: u64,
+    /// The smallest longest stop (point 2).
+    pub longest_stop: Option<u32>,
+    /// The first big hit of `SEED_RULE_EARLIER_SEED` (point 3).
+    pub earlier_first_big: u32,
+}
+
+/// The rule of G27 2.2 that picks the default seed. Every comparison is in whole numbers.
+/// 1. The seeds of `SEED_RULE_SEEDS` on which Idle walks at most half as far as Planner, and
+///    Planner at least as far as its own mean over `SEED_RULE_MEAN_SEEDS`.
+/// 2. Of those, the ones with the smallest longest stop, the larger of the stops of Planner
+///    and of EarlyFall.
+/// 3. Of those, the ones whose first big hit lands later than that of `SEED_RULE_EARLIER_SEED`.
+/// 4. Of those, the one with the lowest distance of Idle divided by that of Planner; on a tie
+///    the smaller seed.
+pub fn seed_rule() -> SeedRule {
+    let mean_seeds = SEED_RULE_MEAN_SEEDS.count() as u64;
+    let planner_total: u64 = SEED_RULE_MEAN_SEEDS.map(|s| play(s, Autoplayer::Planner).distance()).sum();
+    // 1. (seed, Idle, Planner, longest stop of Planner)
+    let mut kept: Vec<(u64, u64, u64, u32)> = Vec::new();
+    for seed in SEED_RULE_SEEDS {
         let idle = play(seed, Autoplayer::Idle).distance();
-        let mash = play(seed, Autoplayer::Mash).distance();
-        let planner = play(seed, Autoplayer::Planner).distance();
-        10 * mash < idle && idle < planner
-    };
-    std::iter::once(2026).chain(2027..=3026).find(|&s| holds(s))
+        let (planner, planner_stop) = play_with_longest_stop(seed, Autoplayer::Planner);
+        let planner = planner.distance();
+        if 2 * idle <= planner && planner * mean_seeds >= planner_total {
+            kept.push((seed, idle, planner, planner_stop));
+        }
+    }
+    let after_1 = kept.len();
+    // 2.
+    let stops: Vec<u32> =
+        kept.iter().map(|&(seed, _, _, planner_stop)| planner_stop.max(play_with_longest_stop(seed, Autoplayer::EarlyFall).1)).collect();
+    let longest_stop = stops.iter().copied().min();
+    let mut kept: Vec<(u64, u64, u64)> = kept
+        .iter()
+        .zip(&stops)
+        .filter(|(_, stop)| Some(**stop) == longest_stop)
+        .map(|(&(seed, idle, planner, _), _)| (seed, idle, planner))
+        .collect();
+    let after_2 = kept.len();
+    // 3.
+    let earlier_first_big = first_big_hit(SEED_RULE_EARLIER_SEED).expect("every match has a big hit");
+    kept.retain(|&(seed, _, _)| first_big_hit(seed).expect("every match has a big hit") > earlier_first_big);
+    let after_3 = kept.len();
+    // 4. idle_a / planner_a < idle_b / planner_b, compared by multiplying; the seeds rise, so
+    // the first of equal ones is the smaller seed.
+    let mut best: Option<(u64, u64, u64)> = None;
+    for &(seed, idle, planner) in &kept {
+        if best.is_none_or(|(_, bi, bp)| u128::from(idle) * u128::from(bp) < u128::from(bi) * u128::from(planner)) {
+            best = Some((seed, idle, planner));
+        }
+    }
+    SeedRule {
+        left: [after_1, after_2, after_3, usize::from(best.is_some())],
+        seed: best.map(|b| b.0),
+        planner_total,
+        longest_stop,
+        earlier_first_big,
+    }
 }

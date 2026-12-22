@@ -439,3 +439,54 @@ fn best3_rows_and_name_line_places() {
     assert!(k.items.iter().any(|i| matches!(&i.draw, Draw::Label(l) if l.key == "name_next" && l.baseline == 488.0 && l.size == 24.0)));
     println!("best3: title 290/194, seed 380/194, rows at 224/252/280 with names at 334 and distances right-aligned to 670, the gold band 278..682 at 14%, 45% after 0.5 s, board_mine centred at 480 on base line 310, all inside y 172..314; name line box {bx}..{} x {by}..{}, base line {NAME_LINE_BASELINE}", bx + bw, by + bh);
 }
+
+// ---- G27 (docs/spec/G27_frontline_swap_down_time_and_seed.md) check 9 ----
+
+#[test]
+fn g27_check9_the_data_behind_the_result_screen_holds_seed_2287() {
+    use frontline_swap::board::screen::Talk;
+    use frontline_swap::board::view::Look;
+    use frontline_swap::board::words::Lang;
+    use frontline_swap::board::Shape;
+    // One match without a press after the start, played to its end, then the result screen.
+    let mut s = Script::new(MapStore::new());
+    while s.page.control().real().phase() != Phase::Over {
+        let presses = if s.page.control().real().phase() == Phase::Ready { vec![Press::Pointer] } else { Vec::new() };
+        s.frame(1.0 / 60.0, PageInput { presses, ..PageInput::default() });
+    }
+    s.idle(16);
+    let c = s.page.control();
+    assert_eq!(c.real().counts().swaps, 1, "only the start press");
+    assert!(!c.real().falls().is_empty(), "a unit falls in that match");
+    // The match and the row saved for it hold seed 2287.
+    assert_eq!((c.seed(), c.real().seed()), (2287, 2287));
+    let mine = s.page.mine().expect("the row saved for this match");
+    assert_eq!(mine.seed, 2287);
+    let stored = s.stored();
+    assert_eq!(stored.len(), 1);
+    assert_eq!((stored[0].seed, stored[0].mm), (2287, c.real().distance()));
+    assert_eq!(s.page.board().rank(2287).len(), 1);
+    // The result screen shows no seed, in either word set.
+    let mut shown = 0;
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let (p, _) = page_screen(&s.page, &Look::new(), &Talk::new(), art(), layout(), &w);
+        let mut texts: Vec<String> = labels(&p).iter().map(|l| l.text.clone()).collect();
+        texts.extend(p.items.iter().filter_map(|i| match &i.draw {
+            Draw::Shape(Shape::Text { text, .. }) => Some(text.clone()),
+            _ => None,
+        }));
+        assert!(texts.iter().any(|t| t == &w.text("board_seed", &[])), "{lang:?}: the BEST 3 box says the same match");
+        for t in &texts {
+            assert!(!t.contains("2287") && !t.to_lowercase().contains("seed") && !t.contains("\u{C528}\u{C557}"), "{lang:?}: {t:?}");
+        }
+        shown += texts.len();
+    }
+    println!(
+        "G27 check 9: Idle after the start press: {} mm; match seed {}, saved row seed {}, stored row {:?}; {shown} texts on the two result screens, none with the seed",
+        c.real().distance(),
+        c.real().seed(),
+        mine.seed,
+        stored[0].line()
+    );
+}

@@ -1,15 +1,15 @@
-seed=2026 player=Idle mm=105900 swaps=1 wasted=0 falls=6 blocked=6 fix=other:SMALL:380:1110
-seed=2026 player=Mash mm=1200 swaps=235 wasted=216 falls=13 blocked=1 fix=other:SMALL:380:1293
-seed=2026 player=SlowMash mm=2820 swaps=94 wasted=87 falls=13 blocked=1 fix=other:SMALL:380:1293
-seed=2026 player=Planner mm=123180 swaps=12 wasted=0 falls=3 blocked=10 fix=other:BIG:380:2066
-seed=2026 player=EarlyFall mm=114360 swaps=11 wasted=0 falls=4 blocked=8 fix=other:SMALL:380:522
-seed=4242 player=Idle mm=117900 swaps=1 wasted=0 falls=4 blocked=4 fix=other:SMALL:160:1485
-seed=4242 player=Mash mm=1200 swaps=230 wasted=221 falls=11 blocked=0 fix=crossing:SMALL:60:1031
-seed=4242 player=SlowMash mm=2100 swaps=93 wasted=88 falls=11 blocked=0 fix=crossing:SMALL:60:1031
+seed=2287 player=Idle mm=56340 swaps=1 wasted=0 falls=8 blocked=5 fix=other:BIG:60:624
+seed=2287 player=Mash mm=1020 swaps=146 wasted=305 falls=12 blocked=0 fix=crossing:SMALL:60:2573
+seed=2287 player=SlowMash mm=2280 swaps=49 wasted=132 falls=11 blocked=1 fix=crossing:SMALL:160:2142
+seed=2287 player=Planner mm=147960 swaps=13 wasted=0 falls=0 blocked=8 fix=none:-:0:0
+seed=2287 player=EarlyFall mm=134640 swaps=12 wasted=0 falls=1 blocked=7 fix=other:SMALL:380:535
+seed=4242 player=Idle mm=107100 swaps=1 wasted=0 falls=4 blocked=4 fix=other:SMALL:160:1485
+seed=4242 player=Mash mm=540 swaps=177 wasted=274 falls=10 blocked=2 fix=crossing:SMALL:60:1805
+seed=4242 player=SlowMash mm=1440 swaps=71 wasted=110 falls=10 blocked=2 fix=crossing:SMALL:60:1805
 seed=4242 player=Planner mm=144240 swaps=13 wasted=0 falls=1 blocked=7 fix=nobody:BIG:160:2638
-seed=4242 player=EarlyFall mm=137160 swaps=13 wasted=0 falls=1 blocked=6 fix=other:SMALL:380:548
-seeds=1..500 player=Idle mm=53386920 min=66060 max=129660 swaps=500 wasted=0 falls=2809 blocked=2713 bigtaken=2616:1661
-seeds=1..500 player=Mash mm=566100 min=420 max=1980 swaps=100563 wasted=124937 falls=6144 blocked=299 bigtaken=938:605
-seeds=1..500 player=SlowMash mm=1260840 min=540 max=4740 swaps=40970 wasted=49530 falls=6055 blocked=306 bigtaken=972:624
-seeds=1..500 player=Planner mm=66433920 min=82560 max=150120 swaps=6312 wasted=0 falls=1112 blocked=3319 bigtaken=2336:1891
-seeds=1..500 player=EarlyFall mm=62347680 min=80880 max=141480 swaps=5548 wasted=0 falls=1536 blocked=2960 bigtaken=1964:2253
+seed=4242 player=EarlyFall mm=133560 swaps=13 wasted=0 falls=1 blocked=6 fix=other:SMALL:380:548
+seeds=1..500 player=Idle mm=44863620 min=46800 max=122460 swaps=500 wasted=0 falls=2990 blocked=2487 bigtaken=2529:1626
+seeds=1..500 player=Mash mm=433740 min=60 max=1620 swaps=86620 wasted=138880 falls=5360 blocked=280 bigtaken=963:584
+seeds=1..500 player=SlowMash mm=961200 min=60 max=4020 swaps=35074 wasted=55426 falls=5317 blocked=319 bigtaken=1001:623
+seeds=1..500 player=Planner mm=65397180 min=74940 max=150120 swaps=6177 wasted=0 falls=1105 blocked=3279 bigtaken=2295:1855
+seeds=1..500 player=EarlyFall mm=59451540 min=58440 max=137880 swaps=5369 wasted=0 falls=1558 blocked=2873 bigtaken=1927:2216
