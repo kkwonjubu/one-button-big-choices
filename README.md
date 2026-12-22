@@ -6,7 +6,7 @@ Two short booth games for a phone or a laptop. Each game is played with one butt
 
 | Gold Keeper | Frontline Swap |
 |---|---|
-| ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar beside each; a hunter is close, its hit marked 16](materials/captures/en/frontline-swap_cover.jpg) |
+| ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar beside each; a hunter is close, its hit marked 38](materials/captures/en/frontline-swap_cover.jpg) |
 
 | Game | What the player does | Score | Source |
 |---|---|---|---|

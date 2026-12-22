@@ -10,9 +10,10 @@ use std::path::PathBuf;
 /// The two languages, each a folder under `materials/captures/`, with its web set.
 const LANGUAGES: [(&str, &str); 2] = [("ko", "web"), ("en", "web_en")];
 
-/// The two games, with the number of frames of their clips: Gold Keeper one loop of 216 steps,
-/// Frontline Swap two loops of 111 steps, every second step one frame (section 1; the list files
-/// of part 22).
+/// The two games, with the number of frames of their clips: Gold Keeper a part of a match, the
+/// match clocks 288 up to 504 of the match of the cover, every second clock one frame
+/// (docs/spec/G32_gold_keeper_clip_from_a_match.md), and Frontline Swap two loops of 111 steps,
+/// every second step one frame (section 1; the list files of part 22).
 const GAMES: [(&str, u32); 2] = [("gold-keeper", 108), ("frontline-swap", 111)];
 
 /// Section 1: the size of a clip and of a picture, and the sizes in bytes at most (1 KB is taken
@@ -380,12 +381,13 @@ fn check4_the_provenance_rows_of_the_captures() {
         };
         assert_eq!(r[1], "screen capture", "{}", r[0]);
         assert_eq!(r[2], game, "{}", r[0]);
-        // The commit the captures of each game were made at: G18a for Gold Keeper, G19 for
-        // Frontline Swap (made again in part 26, G20).
-        let commit = if game == "gold-keeper" { "606d535" } else { "72fbe59" };
+        // The commit each file was made at, file by file (G32 section 3): the two Gold Keeper
+        // covers at G18a; the other ten files were made again at the commit of G32 (part 36) and
+        // brought in with part 37.
+        let commit = if name == "gold-keeper_cover.jpg" { "606d535" } else { "75bed64" };
         let clause = r[3].strip_prefix(&format!("screen capture of this repository's build at commit {commit}; encoded by the team with ")).unwrap_or_else(|| panic!("{}: the text of the spec with the short id, then the encoding", r[0]));
         assert!(clause.ends_with(setting) && !clause.contains(';') && !clause.contains('\t'), "{}: one encoding clause ending in {setting:?}", r[0]);
         assert_eq!(r[4], "shows AI tool output; not under the MIT License", "{}", r[0]);
     }
-    println!("check4: 12 rows of kind screen capture in provenance.tsv, each with its game, its commit (606d535 for Gold Keeper, 72fbe59 for Frontline Swap) and its encoding");
+    println!("check4: 12 rows of kind screen capture in provenance.tsv, each with its game, its commit (606d535 for the two Gold Keeper covers, 75bed64 for the other ten) and its encoding");
 }
