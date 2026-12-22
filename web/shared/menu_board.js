@@ -59,6 +59,36 @@
     }
   }
 
+  // ---- The shared name and the "next player" signal (G11 section 1).
+
+  // The stored name as the games clean it: every character that is not an ASCII letter or digit
+  // goes, then small letters become capitals, then the first 8 stay. Null when nothing is left,
+  // when there is no name, or when storage cannot be read. Nothing is written back.
+  function storedName() {
+    var got = get(NAME_KEY);
+    if (!got.ok || got.value === null) {
+      return null;
+    }
+    var name = got.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
+    return name === "" ? null : name;
+  }
+
+  // Removes the shared name and writes the time now to the "next player" key, always a value that
+  // differs from the one before, so a game window open elsewhere goes to the menu. The scores
+  // stay. True when the storage then holds no name and the new time.
+  function clearPlayer() {
+    var old = get(RESET_KEY);
+    var stamp = Date.now();
+    if (old.ok && old.value === String(stamp)) {
+      stamp += 1;
+    }
+    remove(NAME_KEY);
+    set(RESET_KEY, String(stamp));
+    var name = get(NAME_KEY);
+    var reset = get(RESET_KEY);
+    return name.ok && name.value === null && reset.ok && reset.value === String(stamp);
+  }
+
   // ---- Rows, read as the games read them.
 
   // A whole number: digits only and within 64 bits; given back without leading zeros.
@@ -258,9 +288,30 @@
 
   function menu() {
     var cards = Array.prototype.slice.call(document.querySelectorAll(".card"));
+    var lineText = document.querySelector(".line .text");
+    var nextButton = document.querySelector(".line .next");
     var picked = -1;
     var leaving = false;
     var idle = 0;
+
+    // The line under the heading shows what the storage holds: the name with the menu_next
+    // button, or the menu_top words when there is no name.
+    function showLine() {
+      var name = storedName();
+      lineText.textContent = name === null ? word("menu_top") : fill("menu_name", "name", name);
+      nextButton.hidden = name === null;
+    }
+
+    // The menu_next button or the key N: what next_player of the staff page does, and only
+    // while a name is stored. It picks no card, opens no game and starts the 20 s again. The
+    // line is then drawn from the storage again.
+    function nextPlayer() {
+      if (storedName() !== null) {
+        clearPlayer();
+      }
+      showLine();
+      input();
+    }
 
     function scoreLine(game, kind, row) {
       var line = document.querySelector(".score[data-game=\"" + game.id + "\"][data-kind=\"" + kind + "\"]");
@@ -289,6 +340,7 @@
       clearTimeout(idle);
       idle = setTimeout(function () {
         remove(NAME_KEY);
+        showLine();
       }, IDLE_MS);
     }
 
@@ -314,6 +366,24 @@
       });
     });
 
+    // The button never keeps the focus, so Space and Enter stay with the cards; a click that a
+    // key makes on a button has no pointer behind it (detail 0) and does nothing. A tap or click
+    // on the button goes no further.
+    nextButton.addEventListener("mousedown", function (e) {
+      e.preventDefault();
+    });
+    nextButton.addEventListener("focus", function () {
+      nextButton.blur();
+    });
+    nextButton.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.detail === 0) {
+        return;
+      }
+      nextPlayer();
+    });
+
     document.addEventListener("pointerdown", input, true);
     document.addEventListener("keydown", function (e) {
       input();
@@ -326,6 +396,11 @@
       } else if (e.key === "ArrowRight" || e.key === "2") {
         e.preventDefault();
         pick(1);
+      } else if (e.code === "KeyN" || e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        if (!e.repeat) {
+          nextPlayer();
+        }
       } else if (e.key === " " || e.key === "Spacebar" || e.key === "Enter") {
         e.preventDefault();
         if (!e.repeat) {
@@ -346,6 +421,9 @@
       if (e.key === null || e.key === GAMES[0].key || e.key === GAMES[1].key) {
         scores();
       }
+      if (e.key === null || e.key === NAME_KEY) {
+        showLine();
+      }
     });
     // Also when the page comes back from the browser's history.
     window.addEventListener("pageshow", function () {
@@ -353,10 +431,12 @@
       swallowClick = false;
       pick(-1);
       scores();
+      showLine();
       input();
     });
 
     scores();
+    showLine();
     input();
   }
 
@@ -607,16 +687,7 @@
     // Clears the shared name and gives the "next player" signal to the game windows.
     function nextPlayer() {
       disarm();
-      var old = get(RESET_KEY);
-      var stamp = Date.now();
-      if (old.ok && old.value === String(stamp)) {
-        stamp += 1;
-      }
-      remove(NAME_KEY);
-      set(RESET_KEY, String(stamp));
-      var name = get(NAME_KEY);
-      var reset = get(RESET_KEY);
-      say(name.ok && name.value === null && reset.ok && reset.value === String(stamp) ? word("next_done") : word("store_fail"));
+      say(clearPlayer() ? word("next_done") : word("store_fail"));
     }
 
     function openStaff() {

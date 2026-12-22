@@ -1,6 +1,8 @@
 key	text
-menu_title	Pick a game
+menu_title	One Button, Big Choices
 menu_top	Pick one and press
+menu_name	Name: {name}
+menu_next	NEXT PLAYER
 name_gk	Gold Keeper
 when_gk	Press to bank before the hunter reaches you
 name_fs	Frontline Swap
@@ -10,7 +12,7 @@ best	All-time best
 none	none yet
 rotate	Rotate your phone
 licenses	Licenses
-board_title	Scoreboard
+board_title	One Button, Big Choices: Scoreboard
 board_none	No matches today yet
 board_best	BEST 3 (all days)
 staff	Admin

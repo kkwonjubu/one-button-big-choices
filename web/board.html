@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="robots" content="noindex">
-<title>기록판</title>
+<title>단추 하나, 큰 선택: 기록판</title>
 <link rel="icon" href="data:,">
 <style>
 html, body {
@@ -29,6 +29,26 @@ html, body {
 #board {
   position: fixed;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The name of the set: one line above the two halves, smaller than the names of the games
+   (G28 2.2). */
+.set {
+  flex: none;
+  margin: 0;
+  padding: 1.4vw 3.4vw 0;
+  text-align: center;
+  font-size: 2.2vw;
+  font-weight: bold;
+  line-height: 1.2;
+  color: #96a0b4;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.halves {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
 }
 .half {
@@ -222,6 +242,8 @@ html, body {
 </head>
 <body>
 <div id="board">
+<p class="set" data-w="board_title"></p>
+<div class="halves">
 <section class="half" data-game="gold-keeper">
 <h1 data-w="name_gk"></h1>
 <div class="today"><span class="label" data-w="today"></span><div class="first"></div></div>
@@ -236,6 +258,7 @@ html, body {
 <h2 data-w="board_best"></h2>
 <div class="best"></div>
 </section>
+</div>
 </div>
 <div id="staff" hidden>
 <div class="bar">
@@ -261,7 +284,7 @@ html, body {
 "name_gk": "금 지키기",
 "name_fs": "앞줄 교대",
 "today": "오늘의 1등",
-"board_title": "기록판",
+"board_title": "단추 하나, 큰 선택: 기록판",
 "board_none": "오늘 기록 없음",
 "board_best": "BEST 3 (모든 날)",
 "staff": "관리자",

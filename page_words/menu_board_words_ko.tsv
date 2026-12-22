@@ -1,6 +1,8 @@
 key	text
-menu_title	게임 고르기
+menu_title	단추 하나, 큰 선택
 menu_top	하나를 골라 누르세요
+menu_name	이름: {name}
+menu_next	다음 사람
 name_gk	금 지키기
 when_gk	추적자가 오기 전에 눌러서 금을 맡겨요
 name_fs	앞줄 교대
@@ -10,7 +12,7 @@ best	최고 기록
 none	아직 없음
 rotate	폰을 가로로 돌려
 licenses	라이선스
-board_title	기록판
+board_title	단추 하나, 큰 선택: 기록판
 board_none	오늘 기록 없음
 board_best	BEST 3 (모든 날)
 staff	관리자

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="robots" content="noindex">
-<title>게임 고르기</title>
+<title>단추 하나, 큰 선택</title>
 <link rel="icon" href="data:,">
 <style>
 html, body {
@@ -31,15 +31,60 @@ html, body {
   flex-direction: column;
   padding: min(2.4vh, 1.6vw) min(3vw, 40px) min(1.6vh, 12px);
 }
-/* The title keeps 100 px free at each side and reaches at least 6 px below the license link
-   (G20 2.2), so the link in the top right corner covers nothing. */
+/* The heading, the name of the set on one line, keeps 100 px free at each side and reaches at
+   least 6 px below the license link (G20 2.2), so the link in the top right corner covers
+   nothing. It stays smaller than the names of the games (G28 2.2). */
 h1 {
   flex: none;
   min-height: calc(min(1.6vh, 12px) + 26px - min(2.4vh, 1.6vw));
-  margin: 0 100px min(2vh, 1.4vw);
+  margin: 0 100px;
   text-align: center;
   font-size: clamp(16px, min(5vh, 3vw), 46px);
   font-weight: bold;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* The line under the heading (G28 2.3): menu_top, or the name with the NEXT PLAYER button. It is
+   as high as the button in both cases, so nothing else moves when it changes; 6 px below the
+   heading and the space of the old heading margin above the cards. */
+.line {
+  flex: none;
+  box-sizing: border-box;
+  height: clamp(36px, 6.4vh, 52px);
+  margin: 6px 100px min(2vh, 1.4vw);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: clamp(13px, min(3vh, 1.9vw), 26px);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.line .text {
+  flex: none;
+  color: #c8ccd8;
+}
+.line .next {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 120px;
+  height: 100%;
+  margin: 0;
+  padding: 0 18px;
+  border: 2px solid #ffc83c;
+  border-radius: 10px;
+  background: #2a2412;
+  color: #ffc83c;
+  font: inherit;
+  font-weight: bold;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+}
+.line .next[hidden] {
+  display: none;
 }
 .cards {
   flex: 1 1 auto;
@@ -190,7 +235,8 @@ h1 {
 </head>
 <body>
 <div id="menu">
-<h1 data-w="menu_top"></h1>
+<h1 data-w="menu_title"></h1>
+<div class="line"><span class="text" data-w="menu_top"></span><button type="button" class="next" data-w="menu_next" tabindex="-1" hidden></button></div>
 <div class="cards">
 <a class="card" href="gold-keeper/index.html" tabindex="-1">
 <div class="pic"><div class="panel"><svg viewBox="0 0 160 90" aria-hidden="true"><polygon points="65,19 95,19 110,45 95,71 65,71 50,45" fill="#ffc83c"/></svg><video src="demo/gold-keeper.mp4" poster="demo/gold-keeper.jpg" autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video></div></div>
@@ -222,8 +268,10 @@ h1 {
 "frontline-swap": 2287
 },
 "words": {
-"menu_title": "게임 고르기",
+"menu_title": "단추 하나, 큰 선택",
 "menu_top": "하나를 골라 누르세요",
+"menu_name": "이름: {name}",
+"menu_next": "다음 사람",
 "name_gk": "금 지키기",
 "when_gk": "추적자가 오기 전에 눌러서 금을 맡겨요",
 "name_fs": "앞줄 교대",

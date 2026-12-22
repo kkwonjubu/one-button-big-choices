@@ -46,6 +46,8 @@ the scores for each address, port included, so on a new port the scoreboard woul
 - Players pick a game on the menu page: tap a card, or Left or 1, Right or 2, then Space or Enter.
 - The GAMES button (or Esc) goes back to the menu. After a match, 20 s without input also goes
   back to the menu and forgets the player's name.
+- When somebody is waiting, the next player presses NEXT PLAYER on the menu page (or the key N):
+  it clears the name at once. The scores stay.
 - Staff page: on the menu or the scoreboard, hold the top left corner for 3 s, or press
   Ctrl + Alt + A. Address: http://127.0.0.1:8080/board.html#admin
   - Download TSV saves all scores as a file.
