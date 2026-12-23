@@ -420,7 +420,9 @@ pub fn sizes(key: &str, lang: Lang) -> &'static [f64] {
         "btn_swap" if korean => &[38.0],
         "btn_swap" => &[30.0],
         "btn_hint" => &[16.0],
-        "will_fall" => &[20.0],
+        // G37 F3, in place of the 20 px of G10a section 5.
+        "will_fall" if korean => &[40.0],
+        "will_fall" => &[38.0],
         "unit_down" => &[22.0],
         "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" => &[34.0],
         // 84 in a match, 63 in the preview (G26 2.5).

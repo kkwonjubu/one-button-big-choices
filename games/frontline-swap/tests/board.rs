@@ -68,7 +68,7 @@ fn check8_hit_heights_and_damage_numbers() {
         assert_eq!((w, hh, y + hh), (26.0, h, 440.0));
         match b.find(Part::Damage(i)).unwrap() {
             Shape::Text { text, size, x: tx, baseline, centred, colour } => {
-                assert_eq!((text.as_str(), *size, *tx, *baseline, *centred, *colour), (n, 22.0, x + 1.0, y - 6.0, false, [255; 4]));
+                assert_eq!((text.as_str(), *size, *tx, *baseline, *centred, *colour), (n, 30.0, x + 1.0, y - 6.0, false, [255; 4]));
             }
             s => panic!("{s:?}"),
         }
@@ -152,7 +152,7 @@ fn check8_hp_numbers() {
     match board_of(&m).find(Part::Hp(Unit::Big)).unwrap() {
         Shape::Text { size, x, baseline, centred, .. } => {
             // Centred on its column, 6 px above its top (BIG behind, at x 300).
-            assert_eq!((*size, *centred, *baseline), (18.0, true, 440.0 - 180.0 - 6.0));
+            assert_eq!((*size, *centred, *baseline), (30.0, true, 440.0 - 180.0 - 6.0));
             assert_eq!(*x, 300.0 - 33.0 - 10.0 - 15.0);
         }
         s => panic!("{s:?}"),

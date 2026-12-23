@@ -47,7 +47,14 @@
 //! of the old lines (`G35_OLD_BOXES`) and of the new ones; a pixel put next to such a box is
 //! found by it once in every run.
 //!
-//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>] [--earlier <folder>] [--g35-before <folder>]`
+//! And those of docs/spec/G37_frontline_swap_next_hit_words.md: after every earlier scene the new
+//! pictures of check 7 (`g37_scenes`, not compared). With `--g37-before <folder>` (check 6) each
+//! earlier picture is compared with the PNG file of the same name in that folder in every
+//! channel: it may differ only in the old and the new boxes of the health numbers, the numbers of
+//! the hits and `will_fall`, with their plates (`g37_boxes`); a pixel put next to such a box is
+//! found by it once in every run.
+//!
+//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>] [--earlier <folder>] [--g35-before <folder>] [--g37-before <folder>]`
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] --rings [--loop]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
@@ -977,28 +984,171 @@ fn g35_changes(now: &[u8], old: &[u8], boxes: &[Area], words: &[(String, Area)])
     Ok(c)
 }
 
+/// G37 check 6 (k): the sizes before G37 of the three things that it changes, for their old
+/// boxes: the health numbers at 18 px and the numbers of the hits at 22 px with their pens 1 px
+/// right of the left edges of their blocks (G8 5.2 and 5.3, with the plate of G9 section 5), and
+/// `will_fall` at 20 px with its pen 10 px left of the left edge of the column of the unit in
+/// front and its base line 26 px above the top of that column, moving with the column (G10a
+/// section 5, as the code before G37 drew it).
+const G37_OLD_HP: f64 = 18.0;
+const G37_OLD_DAMAGE: f64 = 22.0;
+const G37_OLD_FALL: f64 = 20.0;
+
+/// G37 check 6 (k): `now` (rows from the top, of the screen) against the earlier picture `old` as
+/// read from its file, by `g35_changes`, after the width and the height of `old` were found to be
+/// those of the screen, 960 x 540 (the correction (0b) of the middle stop: the number of bytes
+/// alone would let a picture of 540 x 960 pass).
+fn g37_changes(now: &[u8], old: &Image, boxes: &[Area], words: &[(String, Area)]) -> Result<G35Changes, String> {
+    if (f64::from(old.width), f64::from(old.height)) != (SCREEN_W, SCREEN_H) {
+        return Err(format!("the earlier picture is {} x {}, not {SCREEN_W} x {SCREEN_H}", old.width, old.height));
+    }
+    g35_changes(now, &old.bytes, boxes, words)
+}
+
+/// G37 check 6 (k): the glyph sheets that measure the old `will_fall` of the words of this build:
+/// its letters at the step that 20 px is drawn from, which the plan of the game no longer holds.
+fn g37_old_letters(words: &Words) -> glyph_sheet::Layout {
+    let text = words.text("will_fall", &[]);
+    let step = word_step("will_fall", G37_OLD_FALL, &text);
+    let mut chars: Vec<char> = text.chars().collect();
+    chars.sort_unstable();
+    chars.dedup();
+    glyph_sheet::build(frontline_swap::board::FONT_BYTES, &[(step, chars)]).unwrap_or_else(|e| panic!("the sheets of the old will_fall: {e}")).layout
+}
+
+/// G37 check 6 (k): the boxes of the three things in the pictures of a scene, with their plates,
+/// as the code before G37 drew them (old) and as they are drawn now (new), each by its name. Only
+/// a thing whose text, size or place differs between the old and the new drawing gives boxes (a
+/// number of a hit with its plate); the numbers that G37 leaves as they were (in the preview, on
+/// the start band, of a unit that is down) give none, so their pixels must stay the same (the
+/// correction (0c) of the middle stop). An error names a thing whose box cannot be measured or
+/// that lacks a letter.
+fn g37_boxes(s: &Scene, layout: &glyph_sheet::Layout, old_letters: &glyph_sheet::Layout, words: &Words) -> Result<(Vec<(String, Area)>, Vec<(String, Area)>), String> {
+    let p = &s.pictures;
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    let text_box = |l: &glyph_sheet::Layout, shape: &Shape, what: &str| -> Result<Area, String> {
+        let (_, _, missing) = frontline_swap::board::text_quads(l, shape).ok_or(format!("{what}: not a text"))?;
+        if !missing.is_empty() {
+            return Err(format!("{what}: the letters {missing:?} are not on the sheets"));
+        }
+        frontline_swap::board::bounds(l, shape).ok_or(format!("{what}: no box"))
+    };
+    let grown_plate = |b: Area| (b.0 - 3.0, b.1 - 2.0, b.2 + 6.0, b.3 + 4.0);
+    for item in &p.items {
+        match (item.what, &item.draw) {
+            (What::G8(BoardPart::Hp(u)), Draw::Shape(shape @ Shape::Text { .. })) => {
+                let mut was = shape.clone();
+                if let Shape::Text { size, .. } = &mut was {
+                    *size = G37_OLD_HP;
+                }
+                if was == *shape {
+                    continue;
+                }
+                old.push((format!("old health number {}", u.name()), text_box(layout, &was, "old health number")?));
+                new.push((format!("health number {}", u.name()), text_box(layout, shape, "health number")?));
+            }
+            (What::G8(BoardPart::Damage(i)), Draw::Shape(shape @ Shape::Text { .. })) => {
+                let Some(Draw::Shape(Shape::Rect { x: left, .. })) = p.find(What::G8(BoardPart::Hit(i))) else {
+                    return Err(format!("number of hit {i} without its block"));
+                };
+                let mut was = shape.clone();
+                if let Shape::Text { size, x, .. } = &mut was {
+                    *size = G37_OLD_DAMAGE;
+                    *x = left + 1.0;
+                }
+                if was == *shape {
+                    continue;
+                }
+                let (b_old, b_new) = (text_box(layout, &was, "old number of a hit")?, text_box(layout, shape, "number of a hit")?);
+                let plate = p.find(What::DamagePlate(i));
+                old.push((format!("old number of hit {i}{}", if plate.is_some() { " with its plate" } else { "" }), if plate.is_some() { grown_plate(b_old) } else { b_old }));
+                new.push((format!("number of hit {i}"), b_new));
+                if let Some(Draw::Shape(Shape::Rect { x, y, w, h, .. })) = plate {
+                    new.push((format!("plate of hit {i}"), (*x, *y, *w, *h)));
+                }
+            }
+            (What::WordBox("will_fall"), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => {
+                new.push(("plate of will_fall".to_string(), (*x, *y, *w, *h)));
+                let v = View::of(&s.control);
+                let front = v.m.front();
+                let column_left = v.places.x(front) - frontline_swap::board::block_size(front).0 / 2.0 - 40.0;
+                let top = frontline_swap::board::GROUND_Y - frontline_swap::board::px(front.full_hp());
+                let was = Label::left("will_fall", words.text("will_fall", &[]), G37_OLD_FALL, column_left - 10.0, top - 26.0, frontline_swap::board::RED);
+                let (_, missing) = was.quads(old_letters);
+                if !missing.is_empty() {
+                    return Err(format!("old will_fall: the letters {missing:?} are not on the measuring sheets"));
+                }
+                old.push(("old will_fall".to_string(), was.glyph_box(old_letters).ok_or("old will_fall: no box")?));
+            }
+            (What::Word("will_fall"), Draw::Label(l)) => new.push(("will_fall".to_string(), l.glyph_box(layout).ok_or("will_fall: no box")?)),
+            _ => {}
+        }
+    }
+    Ok((old, new))
+}
+
+/// G37 check 7: the new pictures, after every earlier scene and not compared with earlier ones:
+/// the default match played by Planner at match clock 505 and 1432; the default match in which
+/// nobody presses after the start (Idle) at 880 and 899; the match of seed 2 with Idle at 885;
+/// and the hardest case of check 2 with the sign and `will_fall` (BIG in front with 38 and SMALL
+/// behind at full health at match clock 600, a big hit 30 steps away, the sign 12 ticks after a
+/// big hit that BIG blocked).
+fn g37_scenes() -> Vec<ViewScene> {
+    use frontline_swap::{Autoplayer, HandSetUp, Hit, Match};
+    let mut out = Vec::new();
+    let plays: [(u64, Autoplayer, &[u32]); 3] = [(DEFAULT_SEED, Autoplayer::Planner, &[505, 1432]), (DEFAULT_SEED, Autoplayer::Idle, &[880, 899]), (2, Autoplayer::Idle, &[885])];
+    for (seed, player, clocks) in plays {
+        let mut c = Control::new(seed);
+        let (mut look, mut talk) = (Look::new(), Talk::new());
+        let mut left = clocks.to_vec();
+        while !left.is_empty() && c.real().phase() != Phase::Over {
+            frontline_swap::board::autoplay_frame(&mut c, player);
+            look.frame(1.0 / 60.0, &c);
+            talk.frame(&look, &c);
+            let clock = c.real().clock();
+            if c.preview().is_none() && c.real().phase() == Phase::Walking && left.first() == Some(&clock) {
+                left.remove(0);
+                let seed_part = if seed == DEFAULT_SEED { String::new() } else { format!("seed_{seed}_") };
+                out.push(ViewScene { name: format!("g37_{seed_part}{}_clock_{clock}", player.name().to_lowercase()), control: c.clone(), look: look.clone(), talk: talk.clone() });
+            }
+        }
+        assert!(left.is_empty(), "seed {seed} {}: the match reaches clocks {left:?} in Walking", player.name());
+    }
+    let m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: Unit::Big, hp: [380, Unit::Small.full_hp()], hits: vec![Hit { clock: 630, size: HitSize::Big }] });
+    out.push(ViewScene {
+        name: "g37_sign_and_will_fall_at_38".to_string(),
+        control: Control::with_match(m, false),
+        look: Look::given(1000, [Some(988), None], [Some(988), None]),
+        talk: Talk::given(1000, &[], false),
+    });
+    out
+}
+
 /// The options of the program after the output folder: `--before <folder>` (G26 check 3),
-/// `--earlier <folder>` (G34 check 2), `--g35-before <folder>` (G35 check 6), `--rings` and
-/// `--loop` (G34 2.1). What is left are the two numbers of the window place.
+/// `--earlier <folder>` (G34 check 2), `--g35-before <folder>` (G35 check 6), `--g37-before
+/// <folder>` (G37 check 6), `--rings` and `--loop` (G34 2.1). What is left are the two numbers of
+/// the window place.
 struct Options {
     before: Option<PathBuf>,
     earlier: Option<PathBuf>,
     g35_before: Option<PathBuf>,
+    g37_before: Option<PathBuf>,
     rings: bool,
     loop_pngs: bool,
     place_args: Vec<String>,
 }
 
 fn options(args: &[String]) -> Options {
-    let mut o = Options { before: None, earlier: None, g35_before: None, rings: false, loop_pngs: false, place_args: Vec::new() };
+    let mut o = Options { before: None, earlier: None, g35_before: None, g37_before: None, rings: false, loop_pngs: false, place_args: Vec::new() };
     let mut k = 0;
     while k < args.len() {
         match args[k].as_str() {
-            name @ ("--before" | "--earlier" | "--g35-before") => {
+            name @ ("--before" | "--earlier" | "--g35-before" | "--g37-before") => {
                 let folder = PathBuf::from(args.get(k + 1).filter(|d| !d.is_empty()).unwrap_or_else(|| panic!("give the folder after {name}")));
                 match name {
                     "--before" => o.before = Some(folder),
                     "--earlier" => o.earlier = Some(folder),
+                    "--g37-before" => o.g37_before = Some(folder),
                     _ => o.g35_before = Some(folder),
                 }
                 k += 2;
@@ -1376,6 +1526,34 @@ async fn main() {
         scenes.push(Scene { name: format!("result_longest_{case}"), control: rank_12.page.control().clone(), look: rank_12.look.clone(), talk: rank_12.talk.clone(), pictures, parts, page });
     }
     writeln!(summary, "G35 (j) new pictures: {} scenes from number {}: {}", scenes.len() - first_g35, first_g35 + 1, scenes[first_g35..].iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
+    // G37 check 7: the new pictures, after every earlier scene, so the names of the earlier
+    // pictures stay; not compared with earlier ones.
+    let first_g37 = scenes.len();
+    for s in g37_scenes() {
+        let pictures = screen(&s.control, &s.look, &s.talk, &art.art, &layout, &words);
+        scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
+    }
+    writeln!(summary, "G37 check 7 new pictures: {} scenes from number {}: {}", scenes.len() - first_g37, first_g37 + 1, scenes[first_g37..].iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
+    for s in &scenes[first_g37..] {
+        let m = s.control.real();
+        let shows = |key: &str| labels(&s.pictures).iter().any(|l| l.key == key);
+        writeln!(
+            summary,
+            "G37 check 7 {}: clock {}, {} in front, hp {}:{}, hits in view {}, will_fall {}, sign {}, unit_down {}",
+            s.name,
+            m.clock(),
+            m.front().name(),
+            m.hp(Unit::Big),
+            m.hp(Unit::Small),
+            m.hits_in_view().iter().map(|h| format!("{:?} in {} steps", h.size, h.clock - m.clock())).collect::<Vec<_>>().join(", "),
+            if shows("will_fall") { "shows" } else { "does not show" },
+            if shows("sign_took") { "shows" } else { "does not show" },
+            if shows("unit_down") { "shows" } else { "does not show" }
+        )
+        .unwrap();
+    }
+    // G37 check 6 (k): the sheets that measure the old will_fall.
+    let g37_old = g37_old_letters(&words);
     // G19 2.2, 2.3, 2.4 and 2.8 in every scene where they apply; below a limit the program ends
     // with a failure that names the scene.
     let checks: [(&str, fn(&Pictures, &frontline_swap::board::view::Art, &Opaque, &glyph_sheet::Layout) -> Vec<Gap>); 4] = [
@@ -1607,6 +1785,11 @@ async fn main() {
     let mut g35_same: Vec<String> = Vec::new();
     let mut g35_changed: Vec<String> = Vec::new();
     let mut g35_planted = false;
+    // G37 check 6 (k).
+    let mut g37_failed: Vec<String> = Vec::new();
+    let mut g37_same: Vec<String> = Vec::new();
+    let mut g37_changed: Vec<String> = Vec::new();
+    let mut g37_planted = false;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -2110,6 +2293,100 @@ async fn main() {
                     }
                 }
             }
+            // G37 check 6 (k): the picture against the one of the same name in the folder of the
+            // pictures made before G37. Every pixel that differs in any channel lies in an old or
+            // a new box of the three things of G37 with their plates (`g37_boxes`), each widened
+            // by `G35_EDGE` (1 px) for the smooth edges of their letters; the comparison is that of
+            // G35 (`g35_changes`: both pictures of the full size, read to their end, every pixel
+            // compared). A pixel outside them is a failure, also one in the box of a word that
+            // does not change; those are counted with their largest difference.
+            if let (Some(folder), true) = (&opts.g37_before, next < first_g37) {
+                let now = top_down(&img.bytes);
+                let old = std::fs::read(folder.join(&file)).ok().and_then(|b| Image::from_file_with_format(&b, Some(ImageFormat::Png)).ok());
+                let measured = g37_boxes(scene, &layout, &g37_old, &words);
+                let word_boxes: Vec<(String, Area)> = pictures
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.draw, Draw::Label(_) | Draw::Shape(Shape::Text { .. })))
+                    .filter_map(|i| picture_bounds(&layout, &i.draw).map(|b| (format!("{:?} at x {:.1}, y {:.1}, {:.1} x {:.1}", i.what, b.0, b.1, b.2, b.3), b)))
+                    .collect();
+                match (old, measured) {
+                    (None, _) => g37_failed.push(format!("check 6: {file} not found or not read in the earlier folder")),
+                    (_, Err(why)) => {
+                        writeln!(summary, "G37 check 6: {file}: FAILED: {why}").unwrap();
+                        g37_failed.push(format!("check 6 {file}: {why}"));
+                    }
+                    (Some(old), Ok((old_boxes, new_boxes))) => {
+                        let boxes: Vec<Area> = old_boxes.iter().chain(new_boxes.iter()).map(|(_, b)| *b).collect();
+                        match g37_changes(&now, &old, &boxes, &word_boxes) {
+                            Err(why) => {
+                                writeln!(summary, "G37 check 6: {file}: FAILED: {why}").unwrap();
+                                g37_failed.push(format!("check 6 {file}: {why}"));
+                            }
+                            Ok(c) if c.changed == 0 => g37_same.push(file.clone()),
+                            Ok(c) => {
+                                let list = |v: &[(String, Area)]| v.iter().map(|(n, b)| format!("{n} x {:.1}, y {:.1}, {:.1} x {:.1}", b.0, b.1, b.2, b.3)).collect::<Vec<_>>().join("; ");
+                                writeln!(
+                                    summary,
+                                    "G37 check 6: {file}: {} pixels changed, {} outside the boxes{}; old boxes: {}; new boxes: {}",
+                                    c.changed,
+                                    c.outside,
+                                    c.first.map_or(String::new(), |(x, y, b, a)| format!(
+                                        " (the first at x {x}, y {y}: before {b:?}, now {a:?}; the largest difference of a channel outside {}; {} of them in the box of a word or number: {})",
+                                        c.most,
+                                        c.in_words,
+                                        c.words.join("; ")
+                                    )),
+                                    list(&old_boxes),
+                                    list(&new_boxes)
+                                )
+                                .unwrap();
+                                if c.outside > 0 {
+                                    g37_failed.push(format!("check 6 {file}: {} pixels outside the boxes (the largest difference {}, {} in the box of a word or number), the first {:?}", c.outside, c.most, c.in_words, c.first));
+                                }
+                                g37_changed.push(file.clone());
+                                // Once: the check can fail. A copy with one more changed pixel put
+                                // just left of a new box, outside it, gives one more pixel outside.
+                                if !g37_planted {
+                                    if let Some((n, b)) = new_boxes.first() {
+                                        let (x0, y0, _, y1) = pixels_of(*b, G35_EDGE);
+                                        let (x, y) = (x0.saturating_sub(1), (y0 + y1) / 2);
+                                        let inside_any = boxes.iter().any(|&o| {
+                                            let (a0, b0, a1, b1) = pixels_of(o, G35_EDGE);
+                                            x >= a0 && x < a1 && y >= b0 && y < b1
+                                        });
+                                        if x0 > 0 && !inside_any {
+                                            let mut planted = now.clone();
+                                            let i = (y * SCREEN_W as usize + x) * 4;
+                                            for k in 0..3 {
+                                                planted[i + k] = 255 - old.bytes[i + k];
+                                            }
+                                            let with_it = g37_changes(&planted, &old, &boxes, &word_boxes).map_or(0, |p| p.outside);
+                                            let found = with_it == c.outside + 1;
+                                            writeln!(
+                                                summary,
+                                                "G37 check 6, the check can fail: {file}: one changed pixel put at x {x}, y {y}, next to the box of {n} (x {:.1}, y {:.1}, {:.1} x {:.1}, widened by {G35_EDGE} px), outside every box: {} outside before, {} with it ({}); not written",
+                                                b.0,
+                                                b.1,
+                                                b.2,
+                                                b.3,
+                                                c.outside,
+                                                with_it,
+                                                if found { "found" } else { "NOT FOUND" }
+                                            )
+                                            .unwrap();
+                                            if !found {
+                                                g37_failed.push(format!("check 6: the pixel put next to a box in {file} was not found"));
+                                            }
+                                            g37_planted = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // G34 check 2 (j), once: a pixel put into the middle of BIG is found by the same
             // comparison (on a copy; nothing of it is written).
             if !unit_checked && c.preview().is_none() && c.real().phase() != Phase::Over && !pictures.items.iter().any(|i| matches!(i.what, What::WordBox("result_layer" | "name_layer"))) {
@@ -2300,6 +2577,26 @@ async fn main() {
         )
         .unwrap();
     }
+    if let Some(folder) = &opts.g37_before {
+        if !g37_planted {
+            g37_failed.push("check 6: the pixel next to a box was not tried".to_string());
+        }
+        writeln!(
+            summary,
+            "G37 check 6 against the earlier folder {:?}: {} of {} earlier pictures changed: {}; {} the same in every pixel: {}",
+            folder.file_name().unwrap_or_default(),
+            g37_changed.len(),
+            first_g37,
+            g37_changed.join(" "),
+            g37_same.len(),
+            g37_same.join(" ")
+        )
+        .unwrap();
+        if g37_changed.len() + g37_same.len() != first_g37 {
+            g37_failed.push(format!("check 6: {} of {first_g37} earlier pictures compared", g37_changed.len() + g37_same.len()));
+        }
+        writeln!(summary, "G37 checks of the picture program (check 6 against the earlier folder): {}", if g37_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g37_failed:?}") }).unwrap();
+    }
     writeln!(
         summary,
         "G35 checks of the picture program (2.2{}; letters asked for that were not made while loading: {}): {}",
@@ -2413,10 +2710,11 @@ async fn main() {
         || !g26_failed.is_empty()
         || !g34_failed.is_empty()
         || !g35_failed.is_empty()
+        || !g37_failed.is_empty()
     {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}, G34 checks failed {g34_failed:?}, G35 checks failed {g35_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}, G34 checks failed {g34_failed:?}, G35 checks failed {g35_failed:?}, G37 checks failed {g37_failed:?}",
             scenes.len(),
             digits.misses()
         );
@@ -2531,5 +2829,95 @@ mod tests {
         let c = g35_changes(&now, &old, &[b], &[("far".to_string(), (90.0, 205.0, 5.0, 10.0)), ("near".to_string(), (97.0, 205.0, 2.0, 10.0))]).unwrap();
         assert_eq!((c.outside, c.in_words, c.words), (1, 1, vec!["near".to_string()]));
         assert!(g35_changes(&now[4..], &old, &[b], &[]).is_err());
+    }
+
+    /// G37 check 7: the new scenes are made without a window, in this order, at the moments the
+    /// spec names, in a match; and G37 check 6 (k) can measure the old and the new boxes of the
+    /// three things in each of them, in both word sets, with the old `will_fall` exactly where the
+    /// new one shows.
+    #[test]
+    fn g37_new_scenes_and_their_old_and_new_boxes() {
+        let art = load_art(&art_dir()).art;
+        let layout = frontline_swap::board::words::word_glyph_sheets().layout;
+        let made = g37_scenes();
+        let names: Vec<&str> = made.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["g37_planner_clock_505", "g37_planner_clock_1432", "g37_idle_clock_880", "g37_idle_clock_899", "g37_seed_2_idle_clock_885", "g37_sign_and_will_fall_at_38"]
+        );
+        let clocks: Vec<u32> = made.iter().map(|s| s.control.real().clock()).collect();
+        assert_eq!(clocks, [505, 1432, 880, 899, 885, 600]);
+        for lang in [Lang::English, Lang::Korean] {
+            let words = Words::of(lang);
+            let old_letters = g37_old_letters(&words);
+            for s in &made {
+                let m = s.control.real();
+                assert!(s.control.preview().is_none() && m.phase() == Phase::Walking, "{}: in a match", s.name);
+                let pictures = screen(&s.control, &s.look, &s.talk, &art, &layout, &words);
+                let shows = |key: &str| labels(&pictures).iter().any(|l| l.key == key);
+                let scene = Scene { name: s.name.clone(), control: s.control.clone(), look: s.look.clone(), talk: s.talk.clone(), pictures: pictures.clone(), parts: Vec::new(), page: String::new() };
+                let (old, new) = g37_boxes(&scene, &layout, &old_letters, &words).unwrap_or_else(|why| panic!("{lang:?} {}: {why}", s.name));
+                let count = |v: &[(String, Area)], start: &str| v.iter().filter(|(n, _)| n.starts_with(start)).count();
+                assert_eq!((count(&old, "old health number"), count(&new, "health number")), (2, 2), "{lang:?} {}", s.name);
+                assert_eq!(count(&old, "old number of hit"), count(&new, "number of hit"), "{lang:?} {}", s.name);
+                assert_eq!(count(&new, "number of hit"), m.hits_in_view().len(), "{lang:?} {}", s.name);
+                assert_eq!((count(&old, "old will_fall"), count(&new, "will_fall"), count(&new, "plate of will_fall")), if shows("will_fall") { (1, 1, 1) } else { (0, 0, 0) }, "{lang:?} {}", s.name);
+            }
+            // The moments the spec names: SMALL in front with the big hunter close, BIG in front
+            // with will_fall, and the sign with will_fall.
+            let at = |name: &str| made.iter().find(|s| s.name == name).expect("made");
+            for name in ["g37_idle_clock_880", "g37_idle_clock_899"] {
+                assert_eq!(at(name).control.real().front(), Unit::Small, "{name}");
+            }
+            for name in ["g37_seed_2_idle_clock_885", "g37_sign_and_will_fall_at_38"] {
+                let s = at(name);
+                let pictures = screen(&s.control, &s.look, &s.talk, &art, &layout, &words);
+                assert_eq!(s.control.real().front(), Unit::Big, "{name}");
+                assert!(labels(&pictures).iter().any(|l| l.key == "will_fall"), "{lang:?} {name}: will_fall shows");
+            }
+            let s = at("g37_sign_and_will_fall_at_38");
+            assert!(labels(&screen(&s.control, &s.look, &s.talk, &art, &layout, &words)).iter().any(|l| l.key == "sign_took"), "{lang:?}: the sign shows");
+        }
+    }
+
+    /// G37 check 6, correction (0b) of the middle stop: an earlier picture with the number of bytes
+    /// of the screen but other sides (540 x 960) is refused before anything is compared; one of
+    /// 960 x 540 is compared.
+    #[test]
+    fn g37_comparison_refuses_an_earlier_picture_of_other_sides() {
+        let now = blank();
+        let turned = Image { bytes: blank(), width: SCREEN_H as u16, height: SCREEN_W as u16 };
+        assert_eq!(turned.bytes.len(), now.len());
+        let refused = g37_changes(&now, &turned, &[], &[]).map(|c| c.changed);
+        assert_eq!(refused, Err("the earlier picture is 540 x 960, not 960 x 540".to_string()));
+        let right = Image { bytes: blank(), width: SCREEN_W as u16, height: SCREEN_H as u16 };
+        assert_eq!(g37_changes(&now, &right, &[], &[]).map(|c| (c.changed, c.outside)), Ok((0, 0)));
+    }
+
+    /// G37 check 6, correction (0c) of the middle stop: in a scene of the preview the health
+    /// numbers and the numbers of the hits are drawn as before G37, so `g37_boxes` gives no box for
+    /// them. From that scene only the box of the health number of BIG is taken; two blank pictures
+    /// are compared, one of them with one pixel changed by 2 levels inside that box, and that
+    /// pixel is found outside the boxes.
+    #[test]
+    fn g37_comparison_finds_a_changed_pixel_in_a_number_of_the_preview() {
+        let art = load_art(&art_dir()).art;
+        let layout = frontline_swap::board::words::word_glyph_sheets().layout;
+        let words = Words::of(Lang::English);
+        let s = frontline_swap::board::view::preview_loop().into_iter().next().expect("a step of the preview");
+        assert!(s.control.preview().is_some(), "a step of the preview");
+        let pictures = screen(&s.control, &s.look, &s.talk, &art, &layout, &words);
+        let scene = Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures: pictures.clone(), parts: Vec::new(), page: String::new() };
+        let (old_boxes, new_boxes) = g37_boxes(&scene, &layout, &g37_old_letters(&words), &words).expect("measured");
+        assert_eq!((old_boxes.len(), new_boxes.len()), (0, 0), "the preview gives no box: {old_boxes:?} {new_boxes:?}");
+        let Some(Draw::Shape(hp)) = pictures.find(What::G8(BoardPart::Hp(Unit::Big))) else { panic!("the health number of BIG in the preview") };
+        let b = frontline_swap::board::bounds(&layout, hp).expect("its box");
+        let (x0, y0, x1, y1) = pixels_of(b, 0.0);
+        let (x, y) = ((x0 + x1) / 2, (y0 + y1) / 2);
+        let old = Image { bytes: blank(), width: SCREEN_W as u16, height: SCREEN_H as u16 };
+        let mut now = blank();
+        now[(y * SCREEN_W as usize + x) * 4] = 2;
+        let c = g37_changes(&now, &old, &[], &[("health number BIG".to_string(), b)]).expect("compared");
+        assert_eq!((c.changed, c.outside, c.most, c.in_words, c.first.map(|f| (f.0, f.1))), (1, 1, 2, 1, Some((x, y))));
     }
 }

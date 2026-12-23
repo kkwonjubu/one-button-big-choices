@@ -14,7 +14,7 @@ use super::{
     WHITE,
 };
 use crate::control::booth::{games_button, BUTTON};
-use crate::control::{Control, KeypadFrom, Page, PageInput, Places, Press};
+use crate::control::{Control, KeypadFrom, Page, PageInput, Places, Press, FRONT_X};
 use crate::{fix_line, Event, Fall, FixLine, HitSize, Match, Phase, Unit, DOWN_STEPS};
 
 pub const YELLOW: Rgba = [255, 217, 51, 255];
@@ -570,7 +570,7 @@ fn screen_of(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, 
 }
 
 /// The words and numbers of a match and the SWAP button (G22 2.2): the numbers above the
-/// columns, the name tags, `will_fall`, `unit_down`, the pop-up words, `pop_wasted`, the sign, the
+/// columns, the name tags, `will_fall` (with its plate, G37 F3), `unit_down`, the pop-up words, `pop_wasted`, the sign, the
 /// damage numbers of the hits with their plates, and the box, arrows, rings and words of the
 /// button. G24 2.2: also the ring of a blocked big hit, for the ticks of its 36 that fall on the
 /// result screen. G34 2.2, in place of "still drawn under the layer" of G22 2.2 for them: also
@@ -586,7 +586,7 @@ pub fn hidden_on_result(what: What) -> bool {
                 | What::DamagePlate(_)
                 | What::BlockRing(_)
                 | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
-                | What::WordBox("sign_took")
+                | What::WordBox("sign_took" | "will_fall")
         )
 }
 
@@ -690,13 +690,14 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
     ink.centred("btn_swap", w.text("btn_swap", &[]), if korean { 38.0 } else { 30.0 }, 798.0, 492.0, WHITE);
     ink.centred("btn_hint", w.text("btn_hint", &[]), 16.0, 836.0, 518.0, PALE_BLUE);
 
-    // WILL FALL over the front column, while G8 marks that the next hit fells the front unit.
+    // `will_fall` on its plate beside the health number of the unit in front (G37 F3), at the
+    // same steps as before: while G8 marks that the next hit fells the front unit.
     let front = m.front();
     if let (Some(hit), true, false) = (m.hits_in_view().first(), m.stands(front), m.phase() == Phase::Over) {
         if mark_kind(m.hp(front), hit.size.damage()) == MarkKind::Falls {
-            let column_left = v.places.x(front) - block_size(front).0 / 2.0 - 40.0;
-            let top = GROUND_Y - px(front.full_hp());
-            ink.left("will_fall", w.text("will_fall", &[]), 20.0, column_left - 10.0, top - 26.0, RED);
+            let ((x, y, pw, ph), words) = will_fall_items(front, w, layout);
+            ink.shape("will_fall", Shape::Rect { x, y, w: pw, h: ph, colour: WILL_FALL_PLATE });
+            ink.label(words);
         }
     }
     // DOWN over the column of a unit that is down: seconds left, the next whole number up.
@@ -760,6 +761,35 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
         ink.centred("sign_took", text, size, x + bw / 2.0, y + baseline, at(SIGN_YELLOW, a));
     }
     ink.p
+}
+
+/// G37 F3, in place of the colour, size and place of the row `will_fall` of G10a section 5: white
+/// letters at 38 px (Korean 40 px, from the Korean letters of 40 px) on a red plate that one
+/// cannot see through, 40 px high, with 6 px free to the left and to the right of the letters.
+pub const WILL_FALL_SIZE: f64 = 38.0;
+pub const WILL_FALL_SIZE_KOREAN: f64 = 40.0;
+pub const WILL_FALL_PLATE: Rgba = [205, 28, 28, 255];
+pub const WILL_FALL_PLATE_H: f64 = 40.0;
+pub const WILL_FALL_SIDE: f64 = 6.0;
+/// The lower edge of the plate lies this many px above the top of the column of the unit in
+/// front, on one line with its health number (G8 5.2: its base line 6 px above that top).
+pub const WILL_FALL_ABOVE: f64 = 6.0;
+
+/// G37 F3: the plate (x, y, w, h) and the words of `will_fall` with `front` in front. The left
+/// edge of the plate is 40 px right of the left edge of the column of that unit when it stands at
+/// the front place, that is at the left edge of its block there; the plate stays there while the
+/// units change places and does not move with the columns. The letters stand 6 px from the left
+/// and right edges of the plate and in the middle of its height, both by the box of the letters
+/// as the glyph sheets give it.
+pub fn will_fall_items(front: Unit, w: &Words, layout: &Layout) -> (Area, Label) {
+    let size = if w.lang == Lang::Korean { WILL_FALL_SIZE_KOREAN } else { WILL_FALL_SIZE };
+    let text = w.text("will_fall", &[]);
+    let x = FRONT_X - block_size(front).0 / 2.0;
+    let y = GROUND_Y - px(front.full_hp()) - WILL_FALL_ABOVE - WILL_FALL_PLATE_H;
+    // The box of the letters with the pen at x 0 on base line 0.
+    let (gx, gy, gw, gh) = Label::left("will_fall", text.clone(), size, 0.0, 0.0, WHITE).glyph_box(layout).unwrap_or((0.0, -size, 0.0, size));
+    let words = Label::left("will_fall", text, size, x + WILL_FALL_SIDE - gx, y + (WILL_FALL_PLATE_H - gh) / 2.0 - gy, WHITE);
+    ((x, y, gw + 2.0 * WILL_FALL_SIDE, WILL_FALL_PLATE_H), words)
 }
 
 /// The size of `unit_down` (G10a).
@@ -956,8 +986,9 @@ pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
 }
 
 /// G19 2.3, in a match with the sign and `will_fall`: the space from the bottom of the sign box
-/// down to the top of `will_fall` (at least 8 px), and the sign box clear of the distance
-/// line, the time bar and the time. Empty when the screen has not both.
+/// down to the top of the letters of `will_fall` (at least 8 px), and the sign box clear of the
+/// distance line, the time bar and the time. Empty when the screen has not both. The 8 px of
+/// G37 2.3 to the top of the plate of `will_fall` are measured by the test of G37 check 1.
 pub fn sign_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     let (Some(sign), Some(fall)) = (box_of(p, layout, What::WordBox("sign_took")), box_of(p, layout, What::Word("will_fall"))) else {
         return Vec::new();
@@ -974,8 +1005,8 @@ pub fn sign_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
 }
 
 /// G19 2.4, with `pop_wasted` shown: its gap to every name tag, HUD word or number, column
-/// number, `will_fall`, `unit_down`, pop-up word and the sign box (at least 6 px). Empty when
-/// it does not show.
+/// number, `will_fall` (with its plate, G37 F3), `unit_down`, pop-up word and the sign box (at
+/// least 6 px). Empty when it does not show.
 pub fn wasted_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     let Some(wasted) = box_of(p, layout, What::Word("pop_wasted")) else {
         return Vec::new();
@@ -984,6 +1015,7 @@ pub fn wasted_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
         What::TagPlate(u) => Some(format!("name tag {}", u.name())),
         What::G8(Part::Hp(u)) => Some(format!("number above the column {}", u.name())),
         What::Word(k @ ("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back")) => Some(k.to_string()),
+        What::WordBox("will_fall") => Some("plate of will_fall".to_string()),
         What::WordBox("sign_took") => Some("sign box".to_string()),
         w if is_hud(w) => Some(format!("{w:?}")),
         _ => None,

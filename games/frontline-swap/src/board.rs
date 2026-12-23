@@ -30,8 +30,27 @@ pub const FONT_BYTES: &[u8] = include_bytes!("../../../materials/font/c9_ko_subs
 /// The size ladder of G5 section 3: a size between steps is drawn from the nearest step and
 /// scaled (the lower one when it lies exactly between two).
 pub const LADDER: [u16; 14] = [10, 12, 15, 19, 24, 30, 38, 48, 60, 75, 94, 118, 148, 185];
-/// The text sizes of this board: HP 18, damage and time 22, distance 30, time at the end 34.
+/// The text sizes of this board: the health numbers 18 and, in a match, 30 (G37 F1); the
+/// numbers of the hits 22 and, in a match, 30 (G37 F2); the time 22, the distance 30 and the
+/// time at the end 34.
 pub const TEXT_SIZES: [f64; 4] = [18.0, 22.0, 30.0, 34.0];
+/// G8 5.2: the health number above a column in the preview, on the start band and of a unit
+/// that is down.
+pub const HP_SIZE: f64 = 18.0;
+/// G37 F1, in place of the 18 of G8 5.2 there: the health number of a unit that stands in a
+/// match (phase Walking), the same for both units, also while they change places.
+pub const HP_MATCH_SIZE: f64 = 30.0;
+/// G8 5.3: the number of a hit in the preview and on the start band.
+pub const DAMAGE_SIZE: f64 = 22.0;
+/// G37 F2, in place of the 22 of G8 5.3 there: the number of every hit in view in a match.
+pub const DAMAGE_MATCH_SIZE: f64 = 30.0;
+/// G37 F2 with G19 2.6: in a match the pen of the number of a hit stands 1 px right of the left
+/// edge of its block (G8 5.3), but never farther right than this many px left of the right edge
+/// of the screen. It is the room that the widest number of a hit, 38, takes at 30 px from its
+/// pen to the right edge of its plate (33.1 px of letters and the 3 px of G9 section 5, as the
+/// glyph sheets of the game measure them), to the next whole px; the test of G37 check 3 holds
+/// it against the glyph sheets.
+pub const DAMAGE_ROOM: f64 = 37.0;
 /// Every character the board draws.
 pub const TEXT_CHARS: &str = "0123456789.:";
 
@@ -362,6 +381,9 @@ pub fn column_box(m: &Match, places: Places, unit: Unit) -> (f64, f64, f64, f64)
 pub fn board(v: View) -> Board {
     let m = v.m;
     let preview = v.preview_steps.is_some();
+    // G37: a match is the phase Walking of the real match; the preview and the start band
+    // (Ready) keep the sizes of G8.
+    let in_match = !preview && m.phase() == Phase::Walking;
     let mut b = Board::default();
 
     // 5.0 Background, ground and the dashes that move 40 px per metre walked.
@@ -425,9 +447,10 @@ pub fn board(v: View) -> Board {
             );
         }
         b.push(Part::ColumnEdge(unit), Shape::Edge { x: cx, y: GROUND_Y - full, w: 30.0, h: full, thickness: 2.0, colour: WHITE });
+        let size = if in_match && stands { HP_MATCH_SIZE } else { HP_SIZE };
         b.push(
             Part::Hp(unit),
-            Shape::Text { text: hp_text(hp), size: 18.0, x: cx + 15.0, baseline: GROUND_Y - full - 6.0, centred: true, colour: LIGHT_GREY },
+            Shape::Text { text: hp_text(hp), size, x: cx + 15.0, baseline: GROUND_Y - full - 6.0, centred: true, colour: LIGHT_GREY },
         );
     }
 
@@ -436,12 +459,13 @@ pub fn board(v: View) -> Board {
         let left = hit_left(m.front(), hit.clock - m.clock());
         let h = px(hit.size.damage());
         b.push(Part::Hit(i), Shape::Rect { x: left, y: GROUND_Y - h, w: 26.0, h, colour: hit_colour(hit.size) });
+        let (size, x) = if in_match { (DAMAGE_MATCH_SIZE, (left + 1.0).min(SCREEN_W - DAMAGE_ROOM)) } else { (DAMAGE_SIZE, left + 1.0) };
         b.push(
             Part::Damage(i),
             Shape::Text {
                 text: (hit.size.damage() / 10).to_string(),
-                size: 22.0,
-                x: left + 1.0,
+                size,
+                x,
                 baseline: GROUND_Y - h - 6.0,
                 centred: false,
                 colour: WHITE,
