@@ -56,16 +56,18 @@ fn table_rows(path: &str, from: &str, to: &str) -> Vec<(String, String, String)>
         .collect()
 }
 
-/// The word table of the two pages, in the order of the word files: the eight rows of G33 2.1 and
-/// the five rows of G28 2.1, with their "Used in" column, and the other 23 rows of G13 section 2.
-/// The two new keys of G28 stand right after `menu_top`, the seven new keys of G33 right after
-/// `board_best`.
+/// The word table of the two pages, in the order of the word files: the two rows of G41 2.1, the
+/// eight rows of G33 2.1 and the five rows of G28 2.1, with their "Used in" column, and the other
+/// 23 rows of G13 section 2. The two new keys of G28 stand right after `menu_top`, the two keys of
+/// G41 right after `licenses`, the seven new keys of G33 right after `board_best`.
 fn spec_table() -> Vec<(String, String, String)> {
     let g13 = table_rows("docs/spec/G13_menu_board.md", "## 2. Words (English)", "## 3.");
     let g28 = table_rows("docs/spec/G28_set_name_next_player.md", "### 2.1 The words", "### 2.2");
     let g33 = table_rows("docs/spec/G33_board_day_totals.md", "### 2.1 The words", "### 2.2");
+    let g41 = table_rows("docs/spec/G41_missing_script.md", "### 2.1 The words", "### 2.2");
     assert_eq!(g28.len(), 5, "the five rows of G28 2.1");
     assert_eq!(g33.len(), 8, "the eight rows of G33 2.1");
+    assert_eq!(g41.len(), 2, "the two rows of G41 2.1");
     let added = |fix: &[(String, String, String)]| -> Vec<(String, String, String)> { fix.iter().filter(|new| g13.iter().all(|old| old.0 != new.0)).cloned().collect() };
     let mut table = Vec::new();
     for row in &g13 {
@@ -73,11 +75,14 @@ fn spec_table() -> Vec<(String, String, String)> {
         if row.0 == "menu_top" {
             table.extend(added(&g28));
         }
+        if row.0 == "licenses" {
+            table.extend(added(&g41));
+        }
         if row.0 == "board_best" {
             table.extend(added(&g33));
         }
     }
-    assert_eq!(table.len(), 36, "23 rows of G13, the five of G28 and the eight of G33");
+    assert_eq!(table.len(), 38, "23 rows of G13, the five of G28, the eight of G33 and the two of G41");
     table
 }
 
@@ -143,14 +148,14 @@ fn check6_word_files_of_the_menu_and_scoreboard_pages() {
     let ko = word_rows("page_words/menu_board_words_ko.tsv");
     let keys = |rows: &[(String, String)]| rows.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
     assert_eq!(keys(&en), keys(&ko), "the same keys in the same order");
-    assert_eq!(en.len(), 36, "36 keys");
+    assert_eq!(en.len(), 38, "38 keys");
     for ((k, e), (_, o)) in en.iter().zip(&ko) {
         assert_eq!(placeholders(e), placeholders(o), "{k}: the same placeholders");
     }
     assert_eq!(std::fs::read(repo("page_words/menu_board_words_ko.tsv")).unwrap(), std::fs::read(repo("docs/spec/G13_words_ko.tsv")).unwrap(), "the Korean file is byte-same to docs/spec/");
     let table: Vec<(String, String)> = spec_table().into_iter().map(|(k, e, _)| (k, e)).collect();
-    assert_eq!(en, table, "the English file is the tables of G33 2.1, G28 2.1 and G13 section 2");
-    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G33 2.1, G28 2.1 and G13 section 2", en.len());
+    assert_eq!(en, table, "the English file is the tables of G41 2.1, G33 2.1, G28 2.1 and G13 section 2");
+    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G41 2.1, G33 2.1, G28 2.1 and G13 section 2", en.len());
 }
 
 #[test]
@@ -161,15 +166,15 @@ fn check6_data_blocks_agree_with_the_korean_file() {
         let html = read(path);
         let data = page_data(path);
         assert_eq!(data.page, page, "{path}: the page");
-        // The keys the page uses: the "Used in" column of G33 2.1, G28 2.1 and G13 section 2, in
-        // the order of the file.
+        // The keys the page uses: the "Used in" column of G41 2.1, G33 2.1, G28 2.1 and G13
+        // section 2, in the order of the file.
         let used: Vec<String> = table
             .iter()
             .filter(|(_, _, u)| u.contains("both pages") || if page == "menu" { u.contains("menu") } else { u.contains("scoreboard") || u.contains("staff page") })
             .map(|(k, _, _)| k.clone())
             .collect();
         let keys: Vec<String> = data.words.iter().map(|(k, _)| k.clone()).collect();
-        assert_eq!(keys, used, "{path}: the keys of G33 2.1, G28 2.1 and G13 section 2 for this page");
+        assert_eq!(keys, used, "{path}: the keys of G41 2.1, G33 2.1, G28 2.1 and G13 section 2 for this page");
         for (k, t) in &data.words {
             assert_eq!(*t, word(&ko, k), "{path}: {k} has the text of the Korean file");
         }
@@ -187,8 +192,11 @@ fn check6_data_blocks_agree_with_the_korean_file() {
                 assert!(line == title_line || (first < i && i < last), "{path}: Hangul outside the title line and the data block, line {}", i + 1);
             }
         }
-        // Two script elements: the data block and the shared script.
-        assert_eq!(html.matches("<script").count(), 2, "{path}: two script elements");
+        // Three script elements: the data block, the script text of G41 F1 and the shared script.
+        // The one script element without attributes is that script text, and no other.
+        assert_eq!(html.matches("<script").count(), 3, "{path}: three script elements");
+        assert_eq!(html.matches("<script>\n").count(), 1, "{path}: one script text");
+        assert!(html.contains("\n<script>\n(function () {\n  \"use strict\";\n  // G41 F1: this page looks after its main script") && html.contains(&format!("\n  var KEY = \"booth.v1.reopens.{page}\";\n")), "{path}: the script text is that of G41 F1");
         assert_eq!(html.matches("<script src=\"shared/menu_board.js\"></script>").count(), 1, "{path}: the shared script");
         println!("check6 {path}: {} words = the Korean file; title {title}; lang ko, UTF-8, empty icon, noindex; Hangul only in the title line and the data block", data.words.len());
     }

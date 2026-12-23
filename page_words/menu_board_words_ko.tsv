@@ -12,6 +12,8 @@ best	최고 기록
 none	아직 없음
 rotate	폰을 가로로 돌려
 licenses	라이선스
+page_late	화면이 아직 다 열리지 않았어요. 다시 불러오기를 눌러 주세요.
+page_reload	다시 불러오기
 board_title	단추 하나, 큰 선택: 기록판
 board_none	오늘 표시할 기록 없음
 board_best	BEST 3 (모든 날)

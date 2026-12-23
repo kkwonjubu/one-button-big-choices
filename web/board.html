@@ -505,6 +505,8 @@ html, body {
 "name_gk": "금 지키기",
 "name_fs": "앞줄 교대",
 "today": "오늘의 1등",
+"page_late": "화면이 아직 다 열리지 않았어요. 다시 불러오기를 눌러 주세요.",
+"page_reload": "다시 불러오기",
 "board_title": "단추 하나, 큰 선택: 기록판",
 "board_none": "오늘 표시할 기록 없음",
 "board_best": "BEST 3 (모든 날)",
@@ -530,6 +532,320 @@ html, body {
 "store_fail": "저장이 막혀 있어 바꾸지 못함"
 }
 }
+</script>
+<script>
+(function () {
+  "use strict";
+  // G41 F1: this page looks after its main script, the script of the next line. If the browser
+  // says that it did not load, or 30 s go by without it, a notice comes with a button; the page
+  // then asks for the file past the browser's cache, and after a good ask it loads itself again,
+  // at most 3 times one after the other. That number is kept in the session storage.
+  var KEY = "booth.v1.reopens.board";
+  var MAIN = "shared/menu_board.js";
+  var LATE_MS = 30000;
+  var ASK_MS = 10000;
+  var AGAIN_MS = 10000;
+  var LOADS = 3;
+  // "wait" (neither seen yet), "notice" (the notice is up) or "came" (the main script is in).
+  var state = "wait";
+  var auto = false;
+  var number = 0;
+  var late = null;
+  var next = null;
+  var asking = null;
+  var pressing = null;
+  var leaving = false;
+  var made = [];
+  var button = null;
+
+  // Nothing of this text may keep the page from working.
+  function safe(f) {
+    return function (e) {
+      try {
+        f(e);
+      } catch (x) {
+        // Left as it is.
+      }
+    };
+  }
+
+  function isMain(e) {
+    var t = e.target;
+    return !!t && t.tagName === "SCRIPT" && t.getAttribute("src") === MAIN;
+  }
+
+  // An ask: a request for the main script past the browser's cache. It is good only for an
+  // answer 200 whose whole file has come within 10 s.
+  function ask(done) {
+    var over = false;
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(safe(function () {
+      end(false);
+    }), ASK_MS);
+    function end(ok) {
+      if (over) {
+        return;
+      }
+      over = true;
+      clearTimeout(timer);
+      if (ctl && !ok) {
+        ctl.abort();
+      }
+      done(ok);
+    }
+    try {
+      var opts = { cache: "no-store" };
+      if (ctl) {
+        opts.signal = ctl.signal;
+      }
+      fetch(MAIN, opts).then(function (r) {
+        if (r.status !== 200) {
+          end(false);
+          return null;
+        }
+        return r.arrayBuffer().then(function () {
+          end(true);
+        });
+      }).then(null, safe(function () {
+        end(false);
+      }));
+    } catch (x) {
+      setTimeout(safe(function () {
+        end(false);
+      }), 0);
+    }
+    return {
+      abort: function () {
+        if (!over) {
+          over = true;
+          clearTimeout(timer);
+          if (ctl) {
+            ctl.abort();
+          }
+        }
+      }
+    };
+  }
+
+  // The number of loads by itself: a whole number from 0 to 3; anything else counts as 0.
+  function numberOf(raw) {
+    return raw !== null && /^[0-3]$/.test(raw) ? Number(raw) : 0;
+  }
+
+  // The one try of the session storage when the notice comes: 3 under the key, then what was
+  // there before (no key, if there was none), each read back. 3 always differs from what was
+  // there, as the number is not 3 when this runs.
+  function storageWorks(raw) {
+    var s = window.sessionStorage;
+    s.setItem(KEY, "3");
+    if (s.getItem(KEY) !== "3") {
+      return false;
+    }
+    if (raw === null) {
+      s.removeItem(KEY);
+    } else {
+      s.setItem(KEY, raw);
+    }
+    return s.getItem(KEY) === raw;
+  }
+
+  function add(parent, tag, text) {
+    var n = document.createElement(tag);
+    n.textContent = text;
+    parent.appendChild(n);
+    made.push(n);
+    return n;
+  }
+
+  // The notice, made only now. On a game page: the words and the button of the help screen on
+  // the cover, with their look. On the menu and the scoreboard: a layer over the whole page in
+  // its ground colour. The words come from the data block of the page.
+  function show() {
+    var words = JSON.parse(document.getElementById("page-data").textContent).words;
+    var place = document.getElementById("cover");
+    if (place) {
+      place.textContent = "";
+      add(place, "h2", words.cover_noopen);
+      add(place, "p", words.cover_help);
+      button = add(place, "button", words.cover_reload);
+    } else {
+      place = add(document.body, "div", "");
+      place.style.cssText = "position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background-color: inherit;";
+      add(place, "p", words.page_late).style.cssText = "margin: 0 16px 24px; font-size: 22px; line-height: 1.4;";
+      button = add(place, "button", words.page_reload);
+      button.style.cssText = "min-height: 48px; padding: 0 28px; font-size: 20px;";
+    }
+    button.type = "button";
+    button.addEventListener("click", safe(press));
+    place.addEventListener("mousedown", safe(function (e) {
+      if (state === "notice" && e.target !== button) {
+        e.preventDefault();
+      }
+    }));
+    button.focus();
+  }
+
+  function hide() {
+    made.forEach(function (n) {
+      if (n.parentNode) {
+        n.parentNode.removeChild(n);
+      }
+    });
+    made = [];
+    button = null;
+  }
+
+  // The notice comes at once. Before any ask the page reads its number and, unless it is 3,
+  // tries the session storage once; if any of this fails, it neither asks nor loads by itself.
+  function notice() {
+    if (state !== "wait") {
+      return;
+    }
+    state = "notice";
+    clearTimeout(late);
+    safe(show)();
+    try {
+      var raw = window.sessionStorage.getItem(KEY);
+      number = numberOf(raw);
+      auto = number < LOADS && storageWorks(raw);
+    } catch (x) {
+      auto = false;
+    }
+    if (auto) {
+      plan(number === 0 ? 0 : AGAIN_MS);
+    }
+  }
+
+  function plan(ms) {
+    next = setTimeout(safe(autoAsk), ms);
+  }
+
+  // An ask by itself; after one that was not good, the next comes 10 s after its end.
+  function autoAsk() {
+    next = null;
+    if (!auto || state !== "notice" || leaving) {
+      return;
+    }
+    asking = ask(function (ok) {
+      asking = null;
+      if (!auto || state !== "notice" || leaving) {
+        return;
+      }
+      if (ok) {
+        loadByItself();
+      } else {
+        plan(AGAIN_MS);
+      }
+    });
+  }
+
+  // Just before it loads itself, the page writes its new number and reads it back; if that
+  // fails, it neither asks nor loads by itself any more.
+  function loadByItself() {
+    var n = String(number + 1);
+    try {
+      var s = window.sessionStorage;
+      s.setItem(KEY, n);
+      if (s.getItem(KEY) !== n) {
+        auto = false;
+        return;
+      }
+    } catch (x) {
+      auto = false;
+      return;
+    }
+    reload();
+  }
+
+  // The page loads itself again at its own address, with the part after the hash sign.
+  function reload() {
+    if (leaving) {
+      return;
+    }
+    leaving = true;
+    clearTimeout(next);
+    window.location.reload();
+  }
+
+  // A press asks too, whatever the number; after a good ask the page loads at once, and this is
+  // not counted. While the ask of a press is under way, another press does nothing.
+  function press() {
+    if (pressing || leaving || state !== "notice") {
+      return;
+    }
+    pressing = ask(function (ok) {
+      pressing = null;
+      if (ok && state === "notice") {
+        reload();
+      }
+    });
+  }
+
+  // The main script came after all: the notice goes, the asking ends, the button has the
+  // keyboard no more, and the number of this page goes. The page is not loaded again.
+  function came() {
+    if (state === "came" || leaving) {
+      return;
+    }
+    state = "came";
+    clearTimeout(late);
+    clearTimeout(next);
+    if (asking) {
+      asking.abort();
+      asking = null;
+    }
+    if (pressing) {
+      pressing.abort();
+      pressing = null;
+    }
+    safe(hide)();
+    try {
+      var s = window.sessionStorage;
+      if (s.getItem(KEY) !== null) {
+        s.removeItem(KEY);
+      }
+    } catch (x) {
+      // No storage: no number was kept.
+    }
+  }
+
+  // While the notice is up, its button keeps the keyboard, also when a script of the page that
+  // runs later gives it to its canvas. The main script itself, while it runs, and anything after
+  // it came, are left alone.
+  function keep() {
+    var running = document.currentScript;
+    if (running && running.getAttribute("src") === MAIN) {
+      return;
+    }
+    if (state === "notice" && button && document.activeElement !== button) {
+      button.focus();
+    }
+  }
+
+  // The load event of a script element passes the document on its way down, but not the window;
+  // its error event passes both. After each other script that has run, the button keeps the
+  // keyboard.
+  document.addEventListener("load", safe(function (e) {
+    if (isMain(e)) {
+      came();
+    } else {
+      keep();
+    }
+  }), true);
+  document.addEventListener("error", safe(function (e) {
+    if (isMain(e)) {
+      notice();
+    }
+  }), true);
+  // While the notice is up, Tab does not take the keyboard from its button.
+  document.addEventListener("keydown", safe(function (e) {
+    if (state === "notice" && button && (e.key === "Tab" || e.keyCode === 9)) {
+      e.preventDefault();
+    }
+  }), true);
+  document.addEventListener("focusin", safe(keep), true);
+  late = setTimeout(safe(notice), LATE_MS);
+})();
 </script>
 <script src="shared/menu_board.js"></script>
 </body>

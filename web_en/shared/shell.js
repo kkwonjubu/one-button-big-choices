@@ -28,6 +28,9 @@
   var SOUND_WAIT_MS = 5000;
   var SOUND_LATE_MS = 3000;
   var UNLOCK_EVENTS = ["touchstart", "touchend", "mousedown", "keydown"];
+  // G41 F2: without one of these scripts a game does not open, cannot leave or stores nothing, so
+  // their help screen stays at the ready signal; the two sound scripts keep one that goes away.
+  var STAY_SCRIPTS = ["gl.js", "local_store.js", "booth.js"];
 
   var cover = document.getElementById("cover");
   var canvasEl = document.getElementById("glcanvas");
@@ -98,7 +101,7 @@
   var started = false;
   var scriptsIn = false;
 
-  // The help screen: its kind ("file", "noready", "error" or "stopped"), when it came up.
+  // The help screen: its kind ("file", "script", "noready", "error" or "stopped"), when it came up.
   var helpKind = null;
   var helpAt = 0;
   var heading = null;
@@ -134,11 +137,18 @@
     window.location.reload();
   }
 
+  // The help screens that stay at the ready signal: a file that failed three times, and a script
+  // of the list of G41 F2 that did not load.
+  function stays(kind) {
+    return kind === "file" || kind === "script";
+  }
+
   function showHelp(kind, detail) {
     if (phase === "help") {
-      if (kind === "file") {
-        // A file failure takes the place of an error of the third row, and stays.
-        helpKind = "file";
+      // A file failure takes the place of an error of the third row, and stays; a script of the
+      // list of G41 F2 takes the place of a help screen that can go away.
+      if (kind === "file" || (kind === "script" && !stays(helpKind))) {
+        helpKind = kind;
         detailLine.textContent = detail;
       } else if (kind === "stopped") {
         heading.textContent = word("cover_stopped");
@@ -991,7 +1001,7 @@
   function onReady() {
     if (!ready) {
       ready = true;
-      if (phase === "help" && helpKind !== "file") {
+      if (phase === "help" && !stays(helpKind)) {
         hideHelp();
       } else if (phase === "loading") {
         phase = "gone";
@@ -1032,7 +1042,9 @@
   window.addEventListener("error", function (ev) {
     var t = ev.target;
     if (t && t !== window && t.tagName === "SCRIPT") {
-      problem("error", firstLine("script " + (t.getAttribute("src") || "") + " did not load"));
+      var src = t.getAttribute("src") || "";
+      var name = src.slice(src.lastIndexOf("/") + 1);
+      problem(STAY_SCRIPTS.indexOf(name) >= 0 ? "script" : "error", firstLine("script " + src + " did not load"));
       return;
     }
     if (t && t !== window) {
