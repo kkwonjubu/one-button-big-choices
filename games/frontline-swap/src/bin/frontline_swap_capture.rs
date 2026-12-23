@@ -1,8 +1,10 @@
 //! The capture command of Frontline Swap (docs/spec/G18_captures.md, section 2). It writes into
-//! an empty folder the numbered PNG frames of the preview clip and one cover picture, drawn by
-//! the game's own drawing in the words of this build, and a list file next to them. Everything
-//! that moves follows the step count, never the real time: each step is a frame of exactly 1/60
-//! s, so two runs give the same pictures. Every picture is made fully opaque just before it is
+//! an empty folder the numbered PNG frames of the clip and one cover picture, drawn by the game's
+//! own drawing in the words of this build, and a list file next to them. The frames are a part
+//! of the match of the cover, in which a scripted player presses and BIG takes a big hit
+//! (docs/spec/G36_frontline_swap_clip_and_outside_words.md, F1). Everything that moves follows
+//! the step count, never the real time: each step is a frame of exactly 1/60 s, so two runs give
+//! the same pictures. Every picture is made fully opaque just before it is
 //! written (G6 section 10.4). It plays no sound and closes by itself.
 //!
 //! `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture [--features korean] -- <en|ko> <empty-folder> [<left> <top>] [--cover-step <clock>]`
@@ -32,7 +34,7 @@ use frontline_swap::board::screen::{page_screen, Talk};
 use frontline_swap::board::view::{art_dir, load_art, Look};
 use frontline_swap::board::words::Words;
 use frontline_swap::board::{SCREEN_H, SCREEN_W};
-use frontline_swap::control::{Page, PageInput, Press, Preview, PREVIEW_START};
+use frontline_swap::control::{Page, PageInput, Press};
 use frontline_swap::window::{draw_pictures, exit_on_panic, ArtTextures, Digits};
 use frontline_swap::{Event, HitSize, Match, Phase, Unit, DEFAULT_SEED, MATCH_STEPS};
 use macroquad::prelude::*;
@@ -44,9 +46,13 @@ const USAGE: &str = "usage: frontline_swap_capture <en|ko> <empty-folder> [<left
 /// The size of the frames of the clip and of the cover picture (G18 section 1).
 const CLIP_SIZE: (u32, u32) = (960, 540);
 const COVER_SIZE: (u32, u32) = (1280, 720);
-/// The clip starts at this clock of the preview.
-const CLIP_CLOCK: u32 = 50;
-/// Every second step of the start screen is one frame.
+/// The part of the match of the cover that the clip shows (G36 F1): the match clocks from
+/// `PART_START` up to `PART_END`, which is not in it.
+const PART_START: u32 = 1366;
+const PART_END: u32 = 1506;
+/// The match clock of the first frame, and so of the poster (G36 F1).
+const FIRST_CLOCK: u32 = 1432;
+/// Every second clock of the part is one frame.
 const FRAME_EVERY: u32 = 2;
 /// The cover is taken this many steps before its hit lands.
 const COVER_LEAD: u32 = 30;
@@ -153,46 +159,40 @@ fn prepare_folder(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// The frames of the clip in steps of the start screen, counted from the opening of the game.
+/// The frames of the clip in match clocks of the match of the cover (G36 F1). The clock of a
+/// frame is the match clock before the rules take that tick, as for the cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ClipPlan {
-    /// The step of the first frame.
-    start: u32,
-    /// The steps of one loop of the preview.
-    loop_steps: u32,
-    /// Loops the frames cover: one when a loop has an even number of steps, else two.
-    loops: u32,
+    /// The part of the match: from `part.0` up to `part.1`, which is not in it.
+    part: (u32, u32),
+    /// The clock of the first frame (the poster).
+    first: u32,
     frames: u32,
 }
 
 impl ClipPlan {
-    /// The step of frame `i` (0 is the first).
-    fn step_of(&self, i: u32) -> u32 {
-        self.start + FRAME_EVERY * i
+    /// The match clock of frame `i` (0 is the first): every second clock from the first frame,
+    /// around the part, so after the last clock of the part the frames go on from its start
+    /// (the one cut).
+    fn clock_of(&self, i: u32) -> u32 {
+        let (start, end) = self.part;
+        let c = self.first + FRAME_EVERY * i;
+        if c >= end {
+            c - (end - start)
+        } else {
+            c
+        }
     }
 
-    /// The step after the last frame: the same point of the loop as the first frame.
+    /// The clock after the last frame: the clock of the first frame again.
     fn after_last(&self) -> u32 {
-        self.start + self.loops * self.loop_steps
+        self.clock_of(self.frames)
     }
 }
 
-/// The clip of section 1: from clock 50 of the preview, every second step, around whole loops.
+/// The clip of G36 F1: the part from clock 1366 up to 1506, every second clock, from clock 1432.
 fn clip_plan() -> ClipPlan {
-    let mut p = Preview::new();
-    let mut start = 0;
-    while p.rules().clock() != CLIP_CLOCK {
-        p.step();
-        start += 1;
-    }
-    let mut p = Preview::new();
-    let mut loop_steps = 0;
-    while p.loops() == 0 {
-        p.step();
-        loop_steps += 1;
-    }
-    let loops = if loop_steps % 2 == 0 { 1 } else { 2 };
-    ClipPlan { start, loop_steps, loops, frames: loops * loop_steps / FRAME_EVERY }
+    ClipPlan { part: (PART_START, PART_END), first: FIRST_CLOCK, frames: (PART_END - PART_START) / FRAME_EVERY }
 }
 
 /// The game as the window shows it: the page of the native game (no booth, no GAMES button),
@@ -219,19 +219,11 @@ impl Screen {
         }
     }
 
-    /// One step without a press.
-    fn step(&mut self) {
-        self.frame(STEP_SECONDS, Vec::new());
+    /// One step of the match: a frame of 1/60 s, with a press when Planner presses.
+    fn play_step(&mut self) {
+        let presses = if planner_press(self.page.control().real()) { vec![Press::Space] } else { Vec::new() };
+        self.frame(STEP_SECONDS, presses);
     }
-}
-
-/// The start screen as it is `step` steps after the game opened.
-fn start_screen(step: u32) -> Screen {
-    let mut s = Screen::new();
-    for _ in 0..step {
-        s.step();
-    }
-    s
 }
 
 /// The match clock of the cover of section 1: the default seed played by Planner, 30 steps
@@ -260,8 +252,7 @@ fn cover_screen(step: u32) -> Result<Screen, String> {
     let mut s = Screen::new();
     s.frame(0.0, vec![Press::Space]);
     while s.page.control().real().phase() == Phase::Walking && s.page.control().real().clock() < step {
-        let presses = if planner_press(s.page.control().real()) { vec![Press::Space] } else { Vec::new() };
-        s.frame(STEP_SECONDS, presses);
+        s.play_step();
     }
     let m = s.page.control().real();
     if m.phase() != Phase::Walking || m.clock() != step {
@@ -270,26 +261,60 @@ fn cover_screen(step: u32) -> Result<Screen, String> {
     Ok(s)
 }
 
+/// The game at the clock of each frame of `clip`, and at the clock after the last frame: the
+/// match of the cover from the clock of the first frame, two steps a frame, and from the start of
+/// the part again after its last clock (the cut).
+fn clip_screens(clip: &ClipPlan) -> Result<Vec<Screen>, String> {
+    let mut out = Vec::new();
+    let mut s = cover_screen(clip.first)?;
+    for i in 0..=clip.frames {
+        let clock = clip.clock_of(i);
+        if i > 0 && clock == clip.part.0 {
+            s = cover_screen(clip.part.0)?;
+        }
+        let m = s.page.control().real();
+        if m.phase() != Phase::Walking || m.clock() != clock {
+            return Err(format!("frame {}: the match does not run at clock {clock}", i + 1));
+        }
+        out.push(s.clone());
+        for _ in 0..FRAME_EVERY {
+            s.play_step();
+        }
+    }
+    Ok(out)
+}
+
 fn frame_file(i: u32) -> String {
     format!("frame_{:03}.png", i + 1)
+}
+
+/// The frames of the clip in words, for the list file and the summary (G36 F1).
+fn frames_line(clip: &ClipPlan) -> String {
+    let last = clip.clock_of(clip.frames - 1);
+    let cut_from = (0..clip.frames).map(|i| clip.clock_of(i)).max().unwrap_or(clip.first);
+    format!(
+        "{} of {} x {}; step = match clock of the default seed with the Planner autoplayer; the part of the match from clock {} up to {} (not in it), every second clock; the first frame, the poster, is at clock {}; a scripted player (the Planner autoplayer) presses; the frames go from clock {} to {}, then from {} to {}; the one cut is between {} and {}; the clock after the last frame is {}, the first frame again",
+        clip.frames,
+        CLIP_SIZE.0,
+        CLIP_SIZE.1,
+        clip.part.0,
+        clip.part.1,
+        clip.first,
+        clip.first,
+        cut_from,
+        clip.part.0,
+        last,
+        cut_from,
+        clip.part.0,
+        clip.after_last()
+    )
 }
 
 /// The list file: comment lines on the steps, then one row for each picture.
 fn list_file(language: &str, clip: &ClipPlan, cover_step: u32, given: bool) -> String {
     let mut s = String::new();
     writeln!(s, "# {GAME}, {language} words, default seed {DEFAULT_SEED}").unwrap();
-    writeln!(
-        s,
-        "# frames: {} of {} x {}; step = step of the start screen since the game opened (the preview starts at clock {PREVIEW_START}); every second step from step {}; one loop of the preview is {} steps and the frames cover {} loop(s); the step after the last frame is step {}, the same point of the loop as the first frame",
-        clip.frames,
-        CLIP_SIZE.0,
-        CLIP_SIZE.1,
-        clip.start,
-        clip.loop_steps,
-        clip.loops,
-        clip.after_last()
-    )
-    .unwrap();
+    writeln!(s, "# frames: {}", frames_line(clip)).unwrap();
     writeln!(
         s,
         "# cover: {} x {}; step = match clock of the default seed played by Planner; {}",
@@ -300,7 +325,7 @@ fn list_file(language: &str, clip: &ClipPlan, cover_step: u32, given: bool) -> S
     .unwrap();
     writeln!(s, "file\tgame\tlanguage\tstep\tseed").unwrap();
     for i in 0..clip.frames {
-        writeln!(s, "{}\t{GAME}\t{language}\t{}\t{DEFAULT_SEED}", frame_file(i), clip.step_of(i)).unwrap();
+        writeln!(s, "{}\t{GAME}\t{language}\t{}\t{DEFAULT_SEED}", frame_file(i), clip.clock_of(i)).unwrap();
     }
     writeln!(s, "{COVER_FILE}\t{GAME}\t{language}\t{cover_step}\t{DEFAULT_SEED}").unwrap();
     s
@@ -330,6 +355,8 @@ fn coloured(bytes: &[u8]) -> bool {
 struct Job {
     args: Args,
     clip: ClipPlan,
+    /// The game at the clock of each frame, and at the clock after the last one.
+    screens: Vec<Screen>,
     cover_step: u32,
     cover: Screen,
 }
@@ -338,12 +365,13 @@ fn prepare(args: &[String]) -> Result<Job, String> {
     let args = parse_args(args, built_language())?;
     prepare_folder(&args.folder)?;
     let clip = clip_plan();
+    let screens = clip_screens(&clip)?;
     let cover_step = match args.cover_step {
         Some(s) => s,
         None => default_cover_step()?,
     };
     let cover = cover_screen(cover_step)?;
-    Ok(Job { args, clip, cover_step, cover })
+    Ok(Job { args, clip, screens, cover_step, cover })
 }
 
 fn fail(reason: &str) -> ! {
@@ -412,9 +440,8 @@ async fn run(job: Job) {
     let mut lowest = 255u8;
     let mut one_colour: Vec<String> = Vec::new();
 
-    // The frames: the start screen from the step of the first frame, two steps a frame.
-    let mut screen = start_screen(job.clip.start);
-    let first = pictures(&screen);
+    // The frames: the running match at the clock of each frame (G36 F1).
+    let first = pictures(&job.screens[0]);
     for _ in 0..WARM_FRAMES {
         draw_pictures(&first, &art, &mut digits);
         next_frame().await;
@@ -423,7 +450,7 @@ async fn run(job: Job) {
         if over_time() {
             fail(&format!("not done after {TIME_LIMIT} s, at frame {}", i + 1));
         }
-        draw_pictures(&pictures(&screen), &art, &mut digits);
+        draw_pictures(&pictures(&job.screens[i as usize]), &art, &mut digits);
         let file = frame_file(i);
         match write_capture(&dir, &file, CLIP_SIZE) {
             Ok((alpha, many)) => {
@@ -434,12 +461,9 @@ async fn run(job: Job) {
             }
             Err(e) => fail(&e),
         }
-        for _ in 0..FRAME_EVERY {
-            screen.step();
-        }
         next_frame().await;
     }
-    let again = pictures(&screen) == first;
+    let again = pictures(&job.screens[job.clip.frames as usize]) == first;
 
     // The cover: the window is made 1280 x 720, then the match is drawn at that size.
     let resized = place::set_inside(f64::from(COVER_SIZE.0), f64::from(COVER_SIZE.1));
@@ -479,20 +503,8 @@ async fn run(job: Job) {
     }
     let c = &job.clip;
     writeln!(out, "words: {}", job.args.language).unwrap();
-    writeln!(
-        out,
-        "frames: {} of {} x {}, steps {} to {}; one loop is {} steps, {} loop(s); the step after the last frame is step {}",
-        c.frames,
-        CLIP_SIZE.0,
-        CLIP_SIZE.1,
-        c.start,
-        c.step_of(c.frames - 1),
-        c.loop_steps,
-        c.loops,
-        c.after_last()
-    )
-    .unwrap();
-    writeln!(out, "the drawing at the step after the last frame equals the first frame: {}", if again { "yes" } else { "NO" }).unwrap();
+    writeln!(out, "frames: {}", frames_line(c)).unwrap();
+    writeln!(out, "the drawing at the clock after the last frame equals the first frame: {}", if again { "yes" } else { "NO" }).unwrap();
     writeln!(out, "cover: {} x {} at match clock {} (waited {waited} frames for the size)", COVER_SIZE.0, COVER_SIZE.1, job.cover_step).unwrap();
     writeln!(out, "lowest alpha read back from all {} PNGs: {lowest}; pictures of one colour: {}", c.frames + 1, one_colour.len()).unwrap();
     writeln!(out, "glyphs asked for outside the plan: {}", digits.misses()).unwrap();
@@ -523,10 +535,34 @@ fn main() {
 mod tests {
     use super::*;
     use frontline_swap::autoplay::{play, Autoplayer};
-    use frontline_swap::control::{PREVIEW_END, PREVIEW_PRESS};
+    use frontline_swap::board::screen::screen;
+    use frontline_swap::board::view::{Art, Draw, Pictures, What};
+    use frontline_swap::board::words::word_glyph_sheets;
+    use frontline_swap::board::{Part, Shape};
+    use frontline_swap::control::Control;
+    use std::sync::OnceLock;
 
     fn strings(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn layout() -> &'static glyph_sheet::Layout {
+        static LAYOUT: OnceLock<glyph_sheet::Layout> = OnceLock::new();
+        LAYOUT.get_or_init(|| word_glyph_sheets().layout)
+    }
+
+    fn art() -> &'static Art {
+        static ART: OnceLock<Art> = OnceLock::new();
+        ART.get_or_init(|| {
+            let loaded = load_art(&art_dir());
+            assert!(loaded.problems.is_empty(), "every file loads: {:?}", loaded.problems);
+            loaded.art
+        })
+    }
+
+    /// The pictures of a screen as the window draws them, in the words of this build.
+    fn pictures_of(s: &Screen) -> Pictures {
+        page_screen(&s.page, &s.look, &s.talk, art(), layout(), &Words::active()).0
     }
 
     #[test]
@@ -575,26 +611,148 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// G36 check 7: the plan of the frames.
     #[test]
-    fn the_clip_starts_at_clock_50_and_covers_two_loops() {
+    fn g36_check7_the_frames_go_around_the_part_from_the_poster() {
         let c = clip_plan();
-        assert_eq!(c.start, CLIP_CLOCK - PREVIEW_START);
-        assert_eq!(c.loop_steps, PREVIEW_END - PREVIEW_START);
-        assert_eq!((c.loop_steps, c.loops, c.frames), (111, 2, 111), "G18 section 1: 111 steps, two loops, 111 frames");
-        assert_eq!(c.step_of(c.frames - 1) + 2, c.after_last(), "the last frame is two steps before the end");
-        // The start screen of the window at the first frame: the preview at clock 50.
-        let s = start_screen(c.start);
-        let p = s.page.control().preview().expect("the start screen shows the preview");
-        assert_eq!(p.rules().clock(), CLIP_CLOCK);
-        assert_eq!(p.steps(), u64::from(c.start), "one step for each frame of 1/60 s");
-        // The step after the last frame is the first frame again, in the rules and the places.
-        let after = start_screen(c.after_last());
-        let q = after.page.control().preview().unwrap();
-        assert_eq!(q.loops(), c.loops);
-        assert_eq!(format!("{:?}", q.rules()), format!("{:?}", p.rules()));
-        assert_eq!(q.places(), p.places());
-        // The preview presses once in each loop, between the frames.
-        assert!(c.start < PREVIEW_PRESS - PREVIEW_START);
+        let clocks: Vec<u32> = (0..c.frames).map(|i| c.clock_of(i)).collect();
+        assert_eq!(c.frames, 70);
+        assert_eq!(clocks[0], 1432, "the first frame, the poster");
+        // Every even clock of the part once, and no other.
+        let mut sorted = clocks.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (1366..1506).filter(|c| c % 2 == 0).collect::<Vec<u32>>());
+        // Two clocks after the one before, apart from the one cut.
+        let cuts: Vec<(u32, u32)> = clocks.windows(2).filter(|w| w[1] != w[0] + 2).map(|w| (w[0], w[1])).collect();
+        assert_eq!(cuts, [(1504, 1366)]);
+        assert_eq!(clocks[c.frames as usize - 1] + 2, clocks[0], "the last frame is two clocks before the first");
+        assert_eq!(c.after_last(), clocks[0]);
+        println!("G36 check 7: {} frames, the first at clock {}, the last at clock {}, the cut from {} to {}", c.frames, clocks[0], clocks[c.frames as usize - 1], cuts[0].0, cuts[0].1);
+    }
+
+    /// G36 check 8: every frame is the drawing of the running match at its clock, the same as
+    /// the cover at that clock, without anything of the start screen, and the match runs.
+    #[test]
+    fn g36_check8_every_frame_is_the_running_match_at_its_clock() {
+        let c = clip_plan();
+        let words = Words::active();
+        let screens = clip_screens(&c).unwrap();
+        assert_eq!(screens.len() as u32, c.frames + 1);
+        // The items of the start screen in a drawing: its words, its boxes (the start box and the
+        // band), the dark layer and the press ring.
+        let start_items = |p: &Pictures| -> Vec<String> {
+            let start_words = ["tag_preview", "band_start", "start_1", "start_2", "start_line"];
+            let start_boxes = ["preview_frame", "band_start", "start_band"];
+            let mut found = Vec::new();
+            for item in &p.items {
+                match item.what {
+                    What::Word(k) if start_words.contains(&k) => found.push(format!("word {k}")),
+                    What::WordBox(k) if start_boxes.contains(&k) => found.push(format!("box {k}")),
+                    What::G8(Part::PreviewShade) => found.push("the dark layer".to_string()),
+                    What::G8(Part::Ring) => found.push("the press ring".to_string()),
+                    _ => {}
+                }
+            }
+            found.dedup();
+            found
+        };
+        // The look-up sees the start screen: the game as it opens, at the step of the first frame
+        // of the old clip (step 20, clock 50 of the preview), and at the steps around the press of
+        // the preview, where the rings show.
+        let mut open = Screen::new();
+        let mut seen: Vec<String> = Vec::new();
+        for step in 0..=120 {
+            if step == 20 {
+                let at_20 = start_items(&pictures_of(&open));
+                for k in ["word band_start", "box band_start", "the dark layer"] {
+                    assert!(at_20.iter().any(|x| x == k), "the start screen at step 20 shows {k}: {at_20:?}");
+                }
+            }
+            for k in start_items(&pictures_of(&open)) {
+                if !seen.contains(&k) {
+                    seen.push(k);
+                }
+            }
+            open.frame(STEP_SECONDS, Vec::new());
+        }
+        assert!(seen.iter().any(|x| x == "the press ring"), "the start screen shows the press ring in its first 120 steps: {seen:?}");
+        // And the start box: the drawing of a match in Ready without the preview.
+        let ready = Control::with_match(Match::new(DEFAULT_SEED), false);
+        let boxed = start_items(&screen(&ready, &Look::new(), &Talk::new(), art(), layout(), &words));
+        for k in ["box start_band", "word start_1", "word start_2", "word start_line"] {
+            assert!(boxed.iter().any(|x| x == k), "the start box shows {k}: {boxed:?}");
+        }
+        seen.extend(boxed);
+        for i in 0..c.frames {
+            let s = &screens[i as usize];
+            let clock = c.clock_of(i);
+            let ctl = s.page.control();
+            let m = ctl.real();
+            assert_eq!(m.clock(), clock, "frame {}", i + 1);
+            assert_eq!(m.phase(), Phase::Walking, "frame {}: the match runs", i + 1);
+            assert!(ctl.preview().is_none(), "frame {}: no preview", i + 1);
+            let p = pictures_of(s);
+            let cover = cover_screen(clock).unwrap();
+            assert_eq!(p, pictures_of(&cover), "frame {}: the cover at clock {clock}", i + 1);
+            assert_eq!(p, screen(ctl, &s.look, &s.talk, art(), layout(), &words), "frame {}: the drawing of the match", i + 1);
+            assert_eq!(start_items(&p), Vec::<String>::new(), "frame {} at clock {clock}: nothing of the start screen", i + 1);
+        }
+        // The clock after the last frame draws the first frame again.
+        assert_eq!(pictures_of(&screens[c.frames as usize]), pictures_of(&screens[0]));
+        println!("G36 check 8, {} words: the look-up finds on the start screen of the first 120 steps and on the start box {seen:?}; {} frames, each the cover at its clock, none with a word or box of the start screen, the dark layer or the press ring; the clock after the last frame draws the first frame", built_language(), c.frames);
+    }
+
+    /// G36 check 9: in the part of the match there is one press, at clock 1434; one hit lands, at
+    /// clock 1456, 380 on BIG in front with no crossing on (the screen shows 38 over it), and BIG
+    /// stands after it; nobody is down in any frame, and SMALL is in front in the frame at 1432.
+    #[test]
+    fn g36_check9_the_part_holds_one_press_and_big_takes_the_big_hit() {
+        let c = clip_plan();
+        let screens = clip_screens(&c).unwrap();
+        // The match at the end of the part: the log of every press and hit.
+        let end = cover_screen(PART_END).unwrap();
+        let m = end.page.control().real();
+        let part = |clock: &u32| (PART_START..PART_END).contains(clock);
+        let presses: Vec<(u32, Event)> =
+            m.log().iter().filter(|(k, e)| part(k) && matches!(e, Event::Swapped | Event::WastedPress)).copied().collect();
+        assert_eq!(presses, [(1434, Event::Swapped)], "the presses in the part");
+        let landed: Vec<(u32, Event)> = m.log().iter().filter(|(k, e)| part(k) && matches!(e, Event::Landed { .. })).copied().collect();
+        assert_eq!(landed, [(1456, Event::Landed { unit: Unit::Big, damage: 380, crossing: false })], "the hits in the part");
+        assert!(!m.log().iter().any(|(k, e)| part(k) && matches!(e, Event::Fell { .. })), "nobody falls in the part");
+        // The frames: SMALL in front at 1432, BIG in front when the hit comes, nobody down.
+        let at = |clock: u32| {
+            let i = (0..c.frames).find(|&i| c.clock_of(i) == clock).unwrap();
+            screens[i as usize].page.control().real().clone()
+        };
+        assert_eq!(at(1432).front(), Unit::Small, "SMALL in front in the frame at 1432");
+        assert_eq!(at(1456).front(), Unit::Big, "BIG in front in the frame at 1456");
+        // The screen shows a tenth: in the frame at 1454 the nearest hit is the one of 1456, and
+        // the number over it is 38.
+        let i_1454 = (0..c.frames).find(|&i| c.clock_of(i) == 1454).unwrap() as usize;
+        let nearest = screens[i_1454].page.control().real().hits_in_view().first().map(|h| (h.clock, h.size.damage()));
+        assert_eq!(nearest, Some((1456, 380)), "the nearest hit in the frame at 1454");
+        let shown: Vec<String> = pictures_of(&screens[i_1454])
+            .items
+            .iter()
+            .filter_map(|it| match (&it.what, &it.draw) {
+                (What::G8(Part::Damage(0)), Draw::Shape(Shape::Text { text, .. })) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, ["38"], "the number over the hit of 1456 in the frame at 1454");
+        for i in 0..c.frames {
+            let r = screens[i as usize].page.control().real();
+            assert!(r.both_stand(), "frame {} at clock {}: somebody is down", i + 1, c.clock_of(i));
+            if c.clock_of(i) > 1456 {
+                assert!(r.stands(Unit::Big) && r.hp(Unit::Big) > 0, "BIG stands after the hit, at clock {}", c.clock_of(i));
+            }
+        }
+        println!(
+            "G36 check 9: presses in the part {presses:?}; hits in the part {landed:?}; the number over that hit in the frame at 1454: {shown:?}; BIG hp {} at 1456 and {} at 1458; SMALL in front at 1432; both stand in all {} frames",
+            at(1456).hp(Unit::Big),
+            at(1458).hp(Unit::Big),
+            c.frames
+        );
     }
 
     #[test]
@@ -646,12 +804,21 @@ mod tests {
         let list = list_file("en", &c, step, false);
         let rows: Vec<&str> = list.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(rows[0], "file\tgame\tlanguage\tstep\tseed");
-        assert_eq!(rows.len(), 1 + 111 + 1);
+        // G36 check 10: one row for each frame with its match clock, then the row of the cover.
+        assert_eq!(rows.len() as u32, 1 + c.frames + 1);
+        for i in 0..c.frames {
+            assert_eq!(rows[1 + i as usize], format!("frame_{:03}.png\tfrontline-swap\ten\t{}\t2287", i + 1, c.clock_of(i)));
+        }
         // G27 2.2: the seed in the list is the default seed, now 2287.
-        assert_eq!(rows[1], "frame_001.png\tfrontline-swap\ten\t20\t2287");
-        assert_eq!(rows[111], "frame_111.png\tfrontline-swap\ten\t240\t2287");
-        assert_eq!(rows[112], format!("cover.png\tfrontline-swap\ten\t{step}\t2287"));
-        assert!(list.contains("the step after the last frame is step 242"));
+        assert_eq!(rows[1], "frame_001.png\tfrontline-swap\ten\t1432\t2287");
+        assert_eq!(rows[70], "frame_070.png\tfrontline-swap\ten\t1430\t2287");
+        let comment = list.lines().find(|l| l.starts_with("# frames:")).unwrap();
+        for part in ["default seed with the Planner autoplayer", "from clock 1366 up to 1506", "is at clock 1432", "a scripted player", "the one cut is between 1504 and 1366"] {
+            assert!(comment.contains(part), "the comment on the frames names {part:?}: {comment}");
+        }
+        assert!(!list.contains("loop") && !list.contains("start screen"));
+        assert_eq!(rows[71], format!("cover.png\tfrontline-swap\ten\t{step}\t2287"));
+        println!("G36 check 10, the list file:\n{list}");
         assert!(list_file("ko", &c, 7, true).contains("cover.png\tfrontline-swap\tko\t7\t2287\n"));
         assert!(list.is_ascii());
     }
