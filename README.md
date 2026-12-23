@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35 and 36 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36 and 40 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38 and 39 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
@@ -70,13 +70,13 @@ The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2287; test
 This needs the `wasm32-unknown-unknown` target of Rust. From the top of the repository, each build is followed by the copy of its file into its web set (`web/` Korean, `web_en/` English):
 
 ```
-RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean
 cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web/gold-keeper/gold_keeper.wasm
-RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper
 cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web_en/gold-keeper/gold_keeper.wasm
-RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap --features korean
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap --features korean
 cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web/frontline-swap/frontline_swap.wasm
-RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap
+RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap
 cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web_en/frontline-swap/frontline_swap.wasm
 ```
 
@@ -84,12 +84,12 @@ The two path remaps keep home folder paths out of the files. The other files of 
 
 | File | SHA-256 |
 |---|---|
-| `web/gold-keeper/gold_keeper.wasm` | `32ad089fdb54bc5e2fe21d2adbb0cbd394a0ae3a55c6322d0435081ce390f312` |
-| `web_en/gold-keeper/gold_keeper.wasm` | `0f370cb39047b7972809d34a42626a07686de8a642ecd7003fdfd8f39b5c7f37` |
-| `web/frontline-swap/frontline_swap.wasm` | `99d87373f119b220baabd7a56a592fa2fda55e73ce9110e567b3b681f1966fde` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `fc3c8ebff18648ac40e46cdf0ba1842e1dee24e56dd451089411d6393cf41a2b` |
+| `web/gold-keeper/gold_keeper.wasm` | `220f884d3bddbb0a3156e1178d1d7c7f878b9707af3d23116feaa4150636199b` |
+| `web_en/gold-keeper/gold_keeper.wasm` | `3e9dca242fbaac93ebacef84a049fb9aa8682d9f9b05a777616445c89d460cc7` |
+| `web/frontline-swap/frontline_swap.wasm` | `b3877f74fe7b2fca54e3e605dad824bc06723b2b75b18ba150807d02a2dbf5e4` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `295519e3867dcd7a415b5e7c156adee73432d7e576701923a898d4d7dcf3a2b7` |
 
-The same toolchain version gives the same bytes.
+On a Mac with Apple silicon, the same toolchain version gives the same bytes in any folder.
 
 ## How it was built
 

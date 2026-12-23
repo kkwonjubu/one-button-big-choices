@@ -1,3 +1,6 @@
 [workspace]
 resolver = "2"
 members = ["games/gold-keeper", "shared/glyph_sheet", "games/frontline-swap", "tools/booth-serve", "tools/licenses-page", "tools/repo-check"]
+
+[profile.release]
+codegen-units = 1
