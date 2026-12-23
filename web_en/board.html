@@ -34,21 +34,22 @@ html, body {
   --u: min(1vw, 1.78vh);
 }
 /* When that would bring the smallest text, the 1.6 units of watch_head, under 20 px in a window
-   whose width alone does not, the two lines of 2.5 go and the rest takes the free height (48.02
-   units and 2 px of the line, so 49 with room to spare)... */
+   whose width alone does not, the two lines of 2.5 go and the rest takes the free height (50.04
+   units with today's first of G39 and 2 px of the line, so 51: at 600 px the smallest text, 1.7
+   units, is then exactly 20 px)... */
 @media (min-width: 1250px) and (max-height: 702px) {
   :root {
-    --u: min(1vw, calc(100vh / 49));
+    --u: min(1vw, calc(100vh / 51));
   }
   .watch {
     display: none;
   }
 }
-/* ...and when even 1.7 units come under 20 px that way, the block of the total goes too (40.54
-   units and the line, so 41.5). */
-@media (min-width: 1250px) and (max-height: 576px) {
+/* ...and at 599 px and lower, where 1.7 units would come under 20 px that way, the block of the
+   total goes too (42.56 units and the line, so 43.5). */
+@media (min-width: 1250px) and (max-height: 599px) {
   :root {
-    --u: min(1vw, calc(100vh / 41.5));
+    --u: min(1vw, calc(100vh / 43.5));
   }
   .sum {
     display: none;
@@ -87,9 +88,106 @@ html, body {
   flex-direction: column;
   padding: calc(3 * var(--u)) calc(3.4 * var(--u));
   overflow: hidden;
+  position: relative;
+  z-index: 0;
 }
 .half + .half {
   border-left: 2px solid #262a36;
+}
+/* Behind each half the background of its game, dark (G39 F2). From the top layer down: the ground
+   colour over the top 3 units of the half, so that the picture comes out of the ground there; the
+   ground colour over the outer 3% of the picture on each side, so that where a picture ends inside
+   a half, in a window much wider or higher than those of the tests, it has gone over into the
+   ground before its own edge; a veil of the ground colour, so that the picture shows at 0.16 of
+   its light for Gold Keeper, and for Frontline Swap, whose upper part is dark in itself, at all of
+   its light down to 27 units and at 0.42 from 31 units, above the rows; the picture. Without the
+   picture the half is the plain ground. Sized and placed in units: in the windows of the tests
+   each background reaches the four edges of its half, and while the block of the total is shown
+   the same part of it stands behind each text: for Gold Keeper the broken stone arch without its
+   topmost stones at the left edge of the round arena and the stone floor with the glowing cracks
+   along its edge, for Frontline Swap the far blurred ruins with their pillars right of the block
+   of the total, and lower in the half, where the half is high enough, the stone floor. In a
+   window that is 3:2 or higher, Frontline Swap is larger, so that it reaches the bottom; there
+   the ruins stand farther to the left and lower, behind the rows and not right of the block of
+   the total. */
+.half[data-game="gold-keeper"] {
+  background-image: linear-gradient(#101218, rgba(16, 18, 24, 0) calc(3 * var(--u))), linear-gradient(to right, #101218, rgba(16, 18, 24, 0) 3%, rgba(16, 18, 24, 0) 97%, #101218), linear-gradient(#101218, rgba(16, 18, 24, 0) 3%, rgba(16, 18, 24, 0) 97%, #101218), linear-gradient(rgba(16, 18, 24, 0.84), rgba(16, 18, 24, 0.84)), url(gold-keeper/assets/gold-keeper/art/bg.png);
+  background-position: 0 0, calc(-57.9 * var(--u)) calc(-2.9 * var(--u)), calc(-57.9 * var(--u)) calc(-2.9 * var(--u)), 0 0, calc(-57.9 * var(--u)) calc(-2.9 * var(--u));
+  background-size: auto, calc(211.86 * var(--u)) calc(89.87 * var(--u)), calc(211.86 * var(--u)) calc(89.87 * var(--u)), auto, auto calc(89.87 * var(--u));
+  background-repeat: no-repeat;
+}
+.half[data-game="frontline-swap"] {
+  background-image: linear-gradient(#101218, rgba(16, 18, 24, 0) calc(3 * var(--u))), linear-gradient(to right, #101218, rgba(16, 18, 24, 0) 3%, rgba(16, 18, 24, 0) 97%, #101218), linear-gradient(#101218, rgba(16, 18, 24, 0) 3%, rgba(16, 18, 24, 0) 97%, #101218), linear-gradient(rgba(16, 18, 24, 0) calc(27 * var(--u)), rgba(16, 18, 24, 0.58) calc(31 * var(--u))), url(frontline-swap/assets/frontline-swap/art/bg8_wall.png);
+  background-position: 0 0, calc(-56.15 * var(--u)) calc(-4 * var(--u)), calc(-56.15 * var(--u)) calc(-4 * var(--u)), 0 0, calc(-56.15 * var(--u)) calc(-4 * var(--u));
+  background-size: auto, calc(132 * var(--u)) calc(60.5 * var(--u)), calc(132 * var(--u)) calc(60.5 * var(--u)), auto, auto calc(60.5 * var(--u));
+  background-repeat: no-repeat;
+}
+@media (max-aspect-ratio: 3/2) {
+  .half[data-game="frontline-swap"] {
+    background-position: 0 0, calc(-110 * var(--u)) calc(-3 * var(--u)), calc(-110 * var(--u)) calc(-3 * var(--u)), 0 0, calc(-110 * var(--u)) calc(-3 * var(--u));
+    background-size: auto, calc(192 * var(--u)) calc(88 * var(--u)), calc(192 * var(--u)) calc(88 * var(--u)), auto, auto calc(88 * var(--u));
+  }
+}
+/* The darker ground behind the three rows and the two lines of G33 2.5, so that the eye goes from
+   a name to its value without a pattern between them (G39 F2). It is a layer of the half under
+   its texts and over its picture: at its full darkness from 2 px outside these bands on every
+   side, so that a pixel that a band covers only in part is dark too, and from there its edge
+   fades into the background around it over 1 unit. The rows begin 31.12
+   units and the 2 px of the line under the top of the half; the bands are 11.88 units of rows, 1
+   of space and 4.42 of the two lines high. So the layer begins 1 unit and 2 px above them and
+   ends as far under them, and it reaches as far beyond the values at the sides; the space
+   between the rows and the two lines is at its full darkness too. */
+.half::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(30.12 * var(--u));
+  left: calc(2.4 * var(--u) - 2px);
+  right: calc(2.4 * var(--u) - 2px);
+  height: calc(19.3 * var(--u) + 4px);
+  background: rgba(16, 18, 24, 0.5);
+  mask-image: linear-gradient(to right, transparent, #000 calc(1 * var(--u)), #000 calc(100% - 1 * var(--u)), transparent), linear-gradient(transparent, #000 calc(1 * var(--u)), #000 calc(100% - 1 * var(--u)), transparent);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+/* Where the two lines of 2.5 go, the darker ground ends 1 unit and 2 px under the rows; where the
+   block of the total goes too, it begins 7.48 units higher. These stand after the rule above, so
+   that they win over it. */
+@media (min-width: 1250px) and (max-height: 702px) {
+  .half::before {
+    height: calc(13.88 * var(--u) + 4px);
+  }
+}
+@media (min-width: 1250px) and (max-height: 599px) {
+  .half::before {
+    top: calc(22.64 * var(--u));
+  }
+}
+/* The figures of each game in the free space right of its name, at the right edge of the values:
+   one cell of a sheet each, the cell of the scout and of BIG 8.4 units high, SMALL at the scale of
+   BIG and at its left, the feet on one line 0.2 units above the box of today's first, at 0.85 of
+   the light of the sheets. The cells beside the one shown lie outside the box. They stand still. */
+.half::after {
+  content: "";
+  position: absolute;
+  top: calc(1.98 * var(--u));
+  right: calc(3.4 * var(--u));
+  height: calc(8.4 * var(--u));
+  background-repeat: no-repeat;
+  filter: brightness(0.85);
+  pointer-events: none;
+}
+.half[data-game="gold-keeper"]::after {
+  width: calc(4.8646 * var(--u));
+  background-image: url(gold-keeper/assets/gold-keeper/art/scout_look.png);
+  background-position: 0 0;
+  background-size: calc(38.9165 * var(--u)) calc(16.8 * var(--u));
+}
+.half[data-game="frontline-swap"]::after {
+  width: calc(7.9405 * var(--u));
+  background-image: url(frontline-swap/assets/frontline-swap/art/small_stand.png), url(frontline-swap/assets/frontline-swap/art/big_stand.png);
+  background-position: calc(-19.0703 * var(--u)) calc(2.3459 * var(--u)), calc(3.3243 * var(--u)) 0;
+  background-size: calc(21.7946 * var(--u)) calc(36.3243 * var(--u)), calc(36.9297 * var(--u)) calc(50.4 * var(--u));
 }
 .half h1 {
   margin: 0 0 calc(0.8 * var(--u));
@@ -103,27 +201,36 @@ html, body {
   line-height: 1.2;
   color: #96a0b4;
 }
+/* Today's first, the score to beat (G39 F1): 6.4 units, in a box of 7.62 units whatever stands in
+   it, so nothing under it moves. When the name and the value do not fit on one line with the
+   space between them, the script makes both smaller together, to no less than 3.2 units. */
 .first {
-  min-height: calc(5.6 * var(--u));
+  min-height: calc(7.62 * var(--u));
   margin: calc(0.6 * var(--u)) 0 0;
 }
 .first .top {
   display: flex;
   align-items: baseline;
   gap: calc(2 * var(--u));
-  font-size: calc(3.2 * var(--u));
+  font-size: calc(6.4 * var(--u));
   font-weight: bold;
-  line-height: 1.3;
+  line-height: 1.19;
   color: #ffc83c;
 }
+.first .who {
+  white-space: nowrap;
+}
+/* board_none has the grey of the small labels (G39 F3). */
 .first .none {
   font-size: calc(2 * var(--u));
   line-height: 2.6;
-  color: #6c7180;
+  color: #96a0b4;
 }
 /* What all matches of today add up to (G33 2.2 to 2.4). Every part has a fixed height and is only
    made invisible, so nothing in the half moves when a match comes in, when the 8 s end or at
-   midnight. The digits are 0.75 times as high as those of today's first, and not gold. */
+   midnight. The digits are 0.375 times as high as those of today's first while it has its full
+   size; with a long name today's first is smaller, and the digits are then a larger part of it,
+   at most 0.75 times. They are not gold. */
 .sum {
   flex: none;
   margin: calc(0.4 * var(--u)) 0 0;
@@ -229,12 +336,19 @@ html, body {
   font-size: calc(2 * var(--u));
   line-height: 1.25;
 }
+/* A row that blinks: its texts are gold for the 8 s, on a gold ground in the first half of each
+   second. The ground is not see-through: it is the colour that the earlier one gave on the plain
+   ground of the page. The rank takes the same steps, so it is gold while the rest of its row is
+   (G39 F3). */
 .blink {
   animation: blink 1s step-end 8;
 }
+.blink .rank {
+  animation: inherit;
+}
 @keyframes blink {
   0% {
-    background: rgba(255, 200, 60, 0.28);
+    background: #534522;
     color: #ffc83c;
   }
   50% {

@@ -495,6 +495,28 @@
       return li;
     }
 
+    // Today's first: name and value on one line at the size of the style sheet. When they do not
+    // fit there with the space between them, both become smaller together, just as far as they
+    // need to and never below half of that size (G39 F1). It starts from the size of the style
+    // sheet each time, so a short name after a long one is large again.
+    function fitFirst(first) {
+      var top = first.querySelector(".top");
+      if (top === null) {
+        return;
+      }
+      top.style.fontSize = "";
+      var who = top.querySelector(".who");
+      var val = top.querySelector(".val");
+      var full = parseFloat(window.getComputedStyle(top).fontSize);
+      var size = full;
+      for (var i = 0; i < 8 && size > full / 2 && who.scrollWidth > who.clientWidth; i++) {
+        var room = top.clientWidth - (parseFloat(window.getComputedStyle(top).columnGap) || 0);
+        var need = who.scrollWidth + val.getBoundingClientRect().width;
+        size = Math.max(full / 2, Math.min(size * room / need, size * 0.995));
+        top.style.fontSize = size + "px";
+      }
+    }
+
     function render(lists, t) {
       var now = new Date(t);
       GAMES.forEach(function (game, k) {
@@ -504,6 +526,7 @@
         first.textContent = "";
         if (s.today) {
           first.appendChild(rowLine(game, "top", null, s.today, t));
+          fitFirst(first);
         } else {
           first.appendChild(el("div", "none", word("board_none")));
         }
@@ -907,6 +930,9 @@
     window.addEventListener("resize", function () {
       showSum(0);
       showSum(1);
+      GAMES.forEach(function (game) {
+        fitFirst(document.querySelector(".half[data-game=\"" + game.id + "\"] .first"));
+      });
     });
     setInterval(look, FOLLOW_MS);
     look();
