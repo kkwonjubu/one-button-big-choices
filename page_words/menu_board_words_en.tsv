@@ -13,8 +13,15 @@ none	none yet
 rotate	Rotate your phone
 licenses	Licenses
 board_title	One Button, Big Choices: Scoreboard
-board_none	No matches today yet
+board_none	No scores to show today
 board_best	BEST 3 (all days)
+total_gk	TOTAL GOLD TODAY
+total_fs	TOTAL DISTANCE WALKED TODAY
+total_note	Times played: {count}
+total_add	+{value}
+watch_head	WATCH FOR THIS IN A REAL MATCH
+watch_gk	Stay for more, or go back safe?
+watch_fs	Who goes in front?
 staff	Admin
 save	Download TSV
 next_player	End this player

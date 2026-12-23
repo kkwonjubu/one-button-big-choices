@@ -2,7 +2,8 @@
 //! `web/index.html`, the scoreboard page `web/board.html` and their shared script: the word files,
 //! the data blocks, the game names and seeds (Gold Keeper side), the script, the Riot notice.
 //! With G28 (docs/spec/G28_set_name_next_player.md): the words of 2.1, the name of the set on both
-//! pages, the line under the heading with its button, and the point of the booth guide.
+//! pages, the line under the heading with its button, and the point of the booth guide. With G33
+//! (docs/spec/G33_board_day_totals.md): the words of 2.1 and the scoreboard page of 2.2 to 2.6.
 
 use std::path::PathBuf;
 
@@ -51,21 +52,28 @@ fn table_rows(path: &str, from: &str, to: &str) -> Vec<(String, String, String)>
         .collect()
 }
 
-/// The word table of the two pages: the five rows of G28 2.1, with their "Used in" column, and the
-/// other 24 rows of G13 section 2, in the order of the word files, the two new keys of G28 right
-/// after `menu_top`.
+/// The word table of the two pages, in the order of the word files: the eight rows of G33 2.1 and
+/// the five rows of G28 2.1, with their "Used in" column, and the other 23 rows of G13 section 2.
+/// The two new keys of G28 stand right after `menu_top`, the seven new keys of G33 right after
+/// `board_best`.
 fn spec_table() -> Vec<(String, String, String)> {
     let g13 = table_rows("docs/spec/G13_menu_board.md", "## 2. Words (English)", "## 3.");
     let g28 = table_rows("docs/spec/G28_set_name_next_player.md", "### 2.1 The words", "### 2.2");
+    let g33 = table_rows("docs/spec/G33_board_day_totals.md", "### 2.1 The words", "### 2.2");
     assert_eq!(g28.len(), 5, "the five rows of G28 2.1");
+    assert_eq!(g33.len(), 8, "the eight rows of G33 2.1");
+    let added = |fix: &[(String, String, String)]| -> Vec<(String, String, String)> { fix.iter().filter(|new| g13.iter().all(|old| old.0 != new.0)).cloned().collect() };
     let mut table = Vec::new();
     for row in &g13 {
-        table.push(g28.iter().find(|new| new.0 == row.0).unwrap_or(row).clone());
+        table.push(g33.iter().chain(&g28).find(|new| new.0 == row.0).unwrap_or(row).clone());
         if row.0 == "menu_top" {
-            table.extend(g28.iter().filter(|new| g13.iter().all(|old| old.0 != new.0)).cloned());
+            table.extend(added(&g28));
+        }
+        if row.0 == "board_best" {
+            table.extend(added(&g33));
         }
     }
-    assert_eq!(table.len(), 29, "24 rows of G13 and the five of G28");
+    assert_eq!(table.len(), 36, "23 rows of G13, the five of G28 and the eight of G33");
     table
 }
 
@@ -131,14 +139,14 @@ fn check6_word_files_of_the_menu_and_scoreboard_pages() {
     let ko = word_rows("page_words/menu_board_words_ko.tsv");
     let keys = |rows: &[(String, String)]| rows.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
     assert_eq!(keys(&en), keys(&ko), "the same keys in the same order");
-    assert_eq!(en.len(), 29, "29 keys");
+    assert_eq!(en.len(), 36, "36 keys");
     for ((k, e), (_, o)) in en.iter().zip(&ko) {
         assert_eq!(placeholders(e), placeholders(o), "{k}: the same placeholders");
     }
     assert_eq!(std::fs::read(repo("page_words/menu_board_words_ko.tsv")).unwrap(), std::fs::read(repo("docs/spec/G13_words_ko.tsv")).unwrap(), "the Korean file is byte-same to docs/spec/");
     let table: Vec<(String, String)> = spec_table().into_iter().map(|(k, e, _)| (k, e)).collect();
-    assert_eq!(en, table, "the English file is the table of G28 2.1 and G13 section 2");
-    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G28 2.1 and G13 section 2", en.len());
+    assert_eq!(en, table, "the English file is the tables of G33 2.1, G28 2.1 and G13 section 2");
+    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G33 2.1, G28 2.1 and G13 section 2", en.len());
 }
 
 #[test]
@@ -149,15 +157,15 @@ fn check6_data_blocks_agree_with_the_korean_file() {
         let html = read(path);
         let data = page_data(path);
         assert_eq!(data.page, page, "{path}: the page");
-        // The keys the page uses: the "Used in" column of G28 2.1 and G13 section 2, in the order
-        // of the file.
+        // The keys the page uses: the "Used in" column of G33 2.1, G28 2.1 and G13 section 2, in
+        // the order of the file.
         let used: Vec<String> = table
             .iter()
             .filter(|(_, _, u)| u.contains("both pages") || if page == "menu" { u.contains("menu") } else { u.contains("scoreboard") || u.contains("staff page") })
             .map(|(k, _, _)| k.clone())
             .collect();
         let keys: Vec<String> = data.words.iter().map(|(k, _)| k.clone()).collect();
-        assert_eq!(keys, used, "{path}: the keys of G28 2.1 and G13 section 2 for this page");
+        assert_eq!(keys, used, "{path}: the keys of G33 2.1, G28 2.1 and G13 section 2 for this page");
         for (k, t) in &data.words {
             assert_eq!(*t, word(&ko, k), "{path}: {k} has the text of the Korean file");
         }
@@ -369,4 +377,299 @@ fn g28_the_booth_guide_has_the_new_point_after_the_games_button() {
     assert_eq!(guide.matches(point).count(), 1, "BOOTH.md: the point once, letter for letter");
     assert!(guide.contains(&format!("{games}{point}")), "BOOTH.md: right after the point on the GAMES button");
     println!("G28 BOOTH.md: the two lines of 2.4 once, letter for letter, right after the point on the GAMES button");
+}
+
+// ---- G33 (docs/spec/G33_board_day_totals.md): what all matches of today add up to, the line on
+// what to look for, and the sizes in flat windows, on the scoreboard page.
+
+#[test]
+fn g33_each_half_holds_its_parts_in_the_order_of_2_6() {
+    for set in SETS {
+        let path = format!("{set}/board.html");
+        let html = read(&path);
+        for (game, name, total, ask) in [("gold-keeper", "name_gk", "total_gk", "watch_gk"), ("frontline-swap", "name_fs", "total_fs", "watch_fs")] {
+            let open = format!("<section class=\"half\" data-game=\"{game}\">\n");
+            let start = html.find(&open).unwrap_or_else(|| panic!("{path}: the half of {game}")) + open.len();
+            let body = &html[start..start + html[start..].find("</section>").unwrap()];
+            let expected = [
+                format!("<h1 data-w=\"{name}\"></h1>"),
+                "<div class=\"today\"><span class=\"label\" data-w=\"today\"></span><div class=\"first\"></div></div>".to_string(),
+                format!("<div class=\"sum\"><span class=\"label\" data-w=\"{total}\"></span><div class=\"num\"><span class=\"total\"></span><span class=\"add\"><span class=\"plus\"></span><span class=\"by\"></span></span></div><div class=\"note\"></div></div>"),
+                "<hr>".to_string(),
+                "<h2 data-w=\"board_best\"></h2>".to_string(),
+                "<div class=\"best\"></div>".to_string(),
+                format!("<div class=\"watch\"><p class=\"head\" data-w=\"watch_head\"></p><p class=\"ask\" data-w=\"{ask}\"></p></div>"),
+            ];
+            assert_eq!(body.lines().collect::<Vec<_>>(), expected, "{path}: the parts of the half of {game} in the order of G33 2.6");
+        }
+        println!("G33 {set}/board.html: each half holds the name, today with today's first, the block of the total, the line, board_best with its rows and the two lines of 2.5, in this order");
+    }
+}
+
+/// The scoreboard part of the shared script that works out 2.2 to 2.4.
+fn day_totals_part(script: &str) -> &str {
+    let from = script.find("// ---- What all matches of today add up to").expect("the part of G33");
+    let to = from + script[from..].find("// One look at both boards").expect("the end of the part of G33");
+    &script[from..to]
+}
+
+#[test]
+fn g33_the_script_adds_up_from_the_rows_and_stores_nothing_new() {
+    let script = read(SCRIPT);
+    let part = day_totals_part(&script);
+    // One place works the totals and the new match out, at every look, from the rows of that look.
+    assert_eq!(script.matches("function follow(").count(), 1, "one place for 2.2 to 2.4");
+    assert!(script.contains("follow(k, read, new Date(t));\n        showSum(k);"), "every look follows both games and shows both blocks");
+    // A match is value, seed and ms; the name does not count.
+    assert!(part.contains("return row.value + \"\\t\" + row.seed + \"\\t\" + row.ms;"), "the key of a match leaves the name out");
+    // The rows of the default seed whose time is today, as the board ranks them.
+    assert!(part.contains("return row.seed === seed && sameDay(row.ms, now);"), "today's rows of the default seed");
+    // A failed look keeps what was seen before it.
+    assert!(part.contains("if (!read.ok) {\n        todays[k] = [];\n        return;\n      }"), "a failed look changes nothing that was seen");
+    // The 8 s end by their own timer.
+    assert!(part.contains("}, NEW_MS);") && script.contains("var NEW_MS = 8000;"), "the 8 s of the new match, by its own timer");
+    // The distance game adds the tenths that the page shows; the sum stops at the exact whole numbers.
+    assert!(part.contains("return game.metres ? tenthsOf(row.value) : Number(row.value);"), "the tenths that the page shows");
+    assert!(script.contains("var tenths = tenthsOf(value);"), "the rows take their tenths from the same place");
+    assert!(script.contains("var SAFE_MAX = \"9007199254740991\";"), "the limit of 2.2");
+    assert!(script.contains("return digits.replace(/\\B(?=([0-9]{3})+$)/g, \",\");"), "a comma between groups of three digits, not the computer's own form");
+    // Nothing new is stored, in no kind of browser storage, and the texts go in as text. The
+    // storage helpers of the script are `set(` and `remove(`; `classList.remove(` is not one.
+    for helper in ["set(", "remove("] {
+        for (at, _) in part.match_indices(helper) {
+            let before = part[..at].chars().last().unwrap_or(' ');
+            assert!(before == '.' || before.is_ascii_alphanumeric(), "the part of G33 calls the storage helper {helper}");
+        }
+    }
+    for stored in ["localStorage", "sessionStorage", "indexedDB", "cookie", "caches"] {
+        assert!(!part.contains(stored), "the part of G33 uses {stored}");
+    }
+    for markup in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"] {
+        assert!(!script.contains(markup), "the script reads text as markup: {markup}");
+    }
+    println!("G33 script: one place (follow) at every look; a match is value, seed and ms; today's rows of the default seed; a failed look keeps what was seen; 8 s by a timer; tenths as shown; limit 9007199254740991; commas by hand; nothing stored; no markup from text");
+}
+
+/// A length of the styles of the scoreboard in px for a window with the unit `u`: px, vw, vh, a
+/// plain number, var(--u), min(...), and calc(a * b) or calc(a / b).
+fn css_len(expr: &str, w: f64, h: f64, u: f64) -> f64 {
+    let expr = expr.trim();
+    let args = |inner: &str| -> Vec<String> {
+        let (mut depth, mut from, mut out) = (0, 0, Vec::new());
+        for (i, c) in inner.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(inner[from..i].to_string());
+                    from = i + 1;
+                }
+                _ => {}
+            }
+        }
+        out.push(inner[from..].to_string());
+        out
+    };
+    if expr == "var(--u)" {
+        u
+    } else if let Some(inner) = expr.strip_prefix("min(").and_then(|e| e.strip_suffix(')')) {
+        args(inner).iter().map(|a| css_len(a, w, h, u)).fold(f64::INFINITY, f64::min)
+    } else if let Some(inner) = expr.strip_prefix("calc(").and_then(|e| e.strip_suffix(')')) {
+        if let Some((a, b)) = inner.split_once(" * ") {
+            css_len(a, w, h, u) * css_len(b, w, h, u)
+        } else if let Some((a, b)) = inner.split_once(" / ") {
+            css_len(a, w, h, u) / css_len(b, w, h, u)
+        } else {
+            panic!("a calc: {expr}")
+        }
+    } else if let Some(n) = expr.strip_suffix("px") {
+        n.parse().unwrap()
+    } else if let Some(n) = expr.strip_suffix("vw") {
+        n.parse::<f64>().unwrap() * w / 100.0
+    } else if let Some(n) = expr.strip_suffix("vh") {
+        n.parse::<f64>().unwrap() * h / 100.0
+    } else {
+        expr.parse().unwrap_or_else(|_| panic!("a length: {expr}"))
+    }
+}
+
+/// The parts of a shorthand such as `margin`, split at the spaces outside brackets.
+fn css_parts(value: &str) -> Vec<&str> {
+    let (mut depth, mut from, mut out) = (0, 0, Vec::new());
+    for (i, c) in value.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ' ' if depth == 0 => {
+                out.push(&value[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&value[from..]);
+    out
+}
+
+/// What the styles of a scoreboard page give in one window: the unit, the parts that are gone, the
+/// heights from top to bottom and the font sizes of the texts that show.
+struct BoardLayout {
+    u: f64,
+    gone: Vec<&'static str>,
+    parts: Vec<(&'static str, f64)>,
+    fonts: Vec<(&'static str, f64)>,
+    free: f64,
+}
+
+/// The texts of a half: their rule, the part they belong to, and whether they came with G33.
+const BOARD_TEXTS: [(&str, &str, bool); 12] = [
+    (".set", "", false),
+    (".half h1", "", false),
+    (".today .label", "", false),
+    (".first .top", "", false),
+    (".first .none", "", false),
+    (".sum .label", ".sum", true),
+    (".sum .num", ".sum", true),
+    (".sum .add", ".sum", true),
+    (".sum .note", ".sum", true),
+    (".half h2", "", false),
+    (".best .row", "", false),
+    (".watch .head", ".watch", true),
+];
+
+fn board_layout(html: &str, w: f64, h: f64) -> BoardLayout {
+    // The unit, and the parts that go, by the media rules that hold for this window.
+    let root = css_rule(html, ":root");
+    let mut u = css_len(css_value(root, "--u"), w, h, 0.0);
+    let mut gone = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("@media (min-width: ") {
+        let media = &rest[at..];
+        let head = &media[..media.find(" {\n").unwrap()];
+        let min_w: f64 = head["@media (min-width: ".len()..head.find("px)").unwrap()].parse().unwrap();
+        let max_h: f64 = head[head.find("(max-height: ").unwrap() + "(max-height: ".len()..head.rfind("px)").unwrap()].parse().unwrap();
+        let body = &media[..media.find("\n}\n").unwrap()];
+        if w >= min_w && h <= max_h {
+            let value = body.lines().find_map(|l| l.trim().strip_prefix("--u: ")).unwrap().trim_end_matches(';');
+            u = css_len(value, w, h, 0.0);
+            let hidden = body.lines().map(str::trim).collect::<Vec<_>>();
+            let at = hidden.iter().position(|l| *l == "display: none;").unwrap();
+            gone.push(if hidden[at - 1] == ".watch {" { ".watch" } else { ".sum" });
+        }
+        rest = &media[head.len()..];
+    }
+    let len = |rule: &str, property: &str| -> f64 { css_len(css_value(css_rule(html, rule), property), w, h, u) };
+    let part = |rule: &str, property: &str, i: usize| -> f64 {
+        let value = css_value(css_rule(html, rule), property);
+        let parts = css_parts(value);
+        let pick = match (parts.len(), i) {
+            (1, _) => 0,
+            (2, 0 | 2) => 0,
+            (3, 3) => 1,
+            (n, i) => i.min(n - 1),
+        };
+        css_len(parts[pick], w, h, u)
+    };
+    let line = |rule: &str| -> f64 { len(rule, "font-size") * css_value(css_rule(html, rule), "line-height").parse::<f64>().unwrap() };
+    let mut parts: Vec<(&'static str, f64)> = vec![
+        ("board_title with its space above", part(".set", "padding", 0) + line(".set")),
+        ("space at the top and bottom of a half", 2.0 * part(".half", "padding", 0)),
+        ("name of the game with the space under it", line(".half h1") + part(".half h1", "margin", 2)),
+        ("today", line(".today .label")),
+        ("today's first with its space", part(".first", "margin", 0) + len(".first", "min-height")),
+    ];
+    if !gone.contains(&".sum") {
+        parts.push(("block of the total", part(".sum", "margin", 0) + len(".sum .label", "height") + len(".sum .num", "height") + len(".sum .note", "height")));
+    }
+    parts.push(("the line with its spaces", 2.0 * part(".half hr", "margin", 0) + 2.0));
+    parts.push(("board_best with its space", line(".half h2") + part(".half h2", "margin", 2)));
+    parts.push(("three rows", 3.0 * (2.0 * part(".best .row", "padding", 0) + line(".best .row"))));
+    if !gone.contains(&".watch") {
+        parts.push(("the two lines of 2.5", part(".watch", "margin", 0) + line(".watch .head") + line(".watch .ask")));
+    }
+    let free = h - parts.iter().map(|(_, v)| v).sum::<f64>();
+    let mut fonts: Vec<(&'static str, f64)> = BOARD_TEXTS.iter().filter(|(_, p, _)| p.is_empty() || !gone.contains(p)).map(|(r, _, _)| (*r, len(r, "font-size"))).collect();
+    if !gone.contains(&".watch") {
+        fonts.push((".watch .ask", len(".watch .ask", "font-size")));
+    }
+    BoardLayout { u, gone, parts, fonts, free }
+}
+
+#[test]
+fn g33_the_styles_keep_the_limits_of_2_6_in_the_windows_of_check_5() {
+    // The font sizes of the texts of the page at the commit before, in units of the window width.
+    let old = [(".set", 2.2), (".half h1", 3.6), (".today .label", 1.7), (".first .top", 3.2), (".first .none", 2.0), (".half h2", 1.7), (".best .row", 2.4)];
+    for set in SETS {
+        let path = format!("{set}/board.html");
+        let html = read(&path);
+        let font = |rule: &str| css_value(css_rule(&html, rule), "font-size").to_string();
+        // Today's first stays the largest number; the digits of the total are at most 0.8 times
+        // as high and not gold; the question is not larger than the number of the total.
+        let factor = |rule: &str| -> f64 { css_len(&font(rule), 0.0, 0.0, 1.0) };
+        assert!(factor(".sum .num") <= 0.8 * factor(".first .top"), "{path}: the digits of the total");
+        assert!(factor(".best .row") <= factor(".first .top") && factor(".sum .num") < factor(".first .top"), "{path}: today's first is the largest number");
+        assert!(factor(".watch .ask") <= factor(".sum .num"), "{path}: the question is not larger than the total");
+        assert!(!css_rule(&html, ".sum .num").contains("#ffc83c") && !css_rule(&html, ".sum .total").contains("#ffc83c"), "{path}: the total is not gold");
+        assert!(!css_rule(&html, ".watch .ask").contains("color"), "{path}: the question has the white of the names");
+        // watch_head has the grey of the other small labels of a half (the word of the team at the
+        // middle stop of part 39).
+        assert_eq!(css_value(css_rule(&html, ".watch .head"), "color"), css_value(css_rule(&html, ".today .label"), "color"), "{path}: watch_head has the grey of the label of today");
+        // A match without a name ends at the right edge of the half too: the script leaves the
+        // name empty for `---`, and an empty name keeps no space before it.
+        assert_eq!(css_value(css_rule(&html, ".sum .by:empty"), "margin-left"), "0", "{path}: no space for a name that is not there");
+        assert!(read(SCRIPT).contains("add.querySelector(\".by\").textContent = shown.name === \"---\" ? \"\" : shown.name;"), "the name of a match without a name is left empty");
+        for (rule, f) in old {
+            assert_eq!(factor(rule), f, "{path}: {rule} keeps its size");
+        }
+        for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (1920.0, 940.0), (1440.0, 780.0), (1366.0, 650.0), (1280.0, 600.0), (1366.0, 768.0), (1280.0, 1024.0)] {
+            let l = board_layout(&html, w, h);
+            let smallest = l.fonts.iter().map(|(_, f)| *f).fold(f64::INFINITY, f64::min);
+            assert!(l.free >= 0.0, "{path} {w}x{h}: {:.1} px too high", -l.free);
+            // 16:9 and taller (1366 x 768 counts as 16:9): the unit is the old one, 1 % of the width.
+            if w / h <= 1366.0 / 768.0 {
+                assert_eq!(l.u, w / 100.0, "{path} {w}x{h}: the old sizes");
+                assert!(l.gone.is_empty(), "{path} {w}x{h}: everything shows");
+            }
+            match (w as u32, h as u32) {
+                (1280, 720) => {
+                    assert!(l.free >= 8.0, "{path}: {:.2} px free at the bottom at 1280 x 720", l.free);
+                    for (rule, _, new) in BOARD_TEXTS {
+                        if new {
+                            assert!(l.fonts.iter().any(|(r, f)| *r == rule && *f >= 20.0), "{path}: {rule} at least 20 px at 1280 x 720");
+                        }
+                    }
+                    assert!(l.fonts.iter().any(|(r, f)| *r == ".watch .ask" && *f >= 20.0), "{path}: the question at least 20 px");
+                }
+                (1920, 940) | (1440, 780) => {
+                    assert!(l.gone.is_empty() && smallest >= 20.0, "{path} {w}x{h}: everything shows, the smallest text {smallest:.2} px");
+                }
+                (1366, 650) => {
+                    assert!(!l.gone.contains(&".sum") && smallest >= 20.0, "{path} {w}x{h}: the block shows, the smallest text {smallest:.2} px");
+                }
+                (1280, 600) => {
+                    assert!(smallest >= 20.0, "{path} {w}x{h}: the smallest text {smallest:.2} px");
+                }
+                _ => {}
+            }
+            let parts: Vec<String> = l.parts.iter().map(|(n, v)| format!("{n} {v:.2}")).collect();
+            println!("G33 {path} {w}x{h}: unit {:.3} px, gone {:?}, smallest text {smallest:.2} px, free at the bottom {:.2} px; {}", l.u, l.gone, l.free, parts.join(", "));
+        }
+    }
+}
+
+#[test]
+fn g33_the_booth_guide_has_the_two_points_of_2_6() {
+    let spec = read("docs/spec/G33_board_day_totals.md");
+    let part = &spec[spec.find("### 2.6").expect("2.6")..];
+    let open = part.find("```\n").unwrap() + 4;
+    let points = &part[open..open + part[open..].find("```").unwrap()];
+    assert_eq!(points.lines().count(), 4, "the four lines of the two points");
+    let guide = read("BOOTH.md");
+    assert_eq!(guide.matches(points).count(), 1, "BOOTH.md: the two points once, letter for letter");
+    let pages = &guide[guide.find("## 4. Pages\n").expect("section 4")..guide.find("## 5.").expect("section 5")];
+    assert!(pages.contains(points), "BOOTH.md: in section 4");
+    assert!(!guide.contains("of the same browser, on the second monitor:"), "BOOTH.md: the old point gave way");
+    let lines = guide.lines().count();
+    assert!(lines <= 100, "BOOTH.md: {lines} lines, at most 100");
+    println!("G33 BOOTH.md: the two points of 2.6 once, letter for letter, in section 4; {lines} lines");
 }

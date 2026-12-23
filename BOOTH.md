@@ -34,7 +34,10 @@ the scores for each address, port included, so on a new port the scoreboard woul
 ## 4. Pages
 
 - Play screen, in one window, full screen: http://127.0.0.1:8080/
-- Scoreboard, in a second window of the same browser, on the second monitor: http://127.0.0.1:8080/board.html
+- Scoreboard, in a second window of the same browser, full screen on the second monitor: http://127.0.0.1:8080/board.html
+  Not in a new tab: a game can pause while its tab is behind another tab.
+- Under today's best, the scoreboard adds up all matches of today and shows what the last one added.
+  A row deleted on the staff page leaves the total too.
 - Use the same address and the same browser profile for both. `localhost` and `127.0.0.1` count
   as two addresses: always type `127.0.0.1`.
 - Scores come only from this browser on this computer.

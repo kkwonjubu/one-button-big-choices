@@ -9,7 +9,10 @@
   var SURE_MS = 3000;
   var FOLLOW_MS = 5000;
   var BLINK_MS = 8000;
+  var NEW_MS = 8000;
   var U64_MAX = "18446744073709551615";
+  // The largest whole number that a JavaScript number holds exactly.
+  var SAFE_MAX = "9007199254740991";
 
   // The two boards, in the form the games write them.
   var GAMES = [
@@ -189,13 +192,24 @@
     return { today: today, best: list.slice(0, 3) };
   }
 
+  // Millimetres to the nearest tenth of a metre, a half up, as the distance game shows them. The
+  // rows and the total of the board both take their tenths from here.
+  function tenthsOf(mm) {
+    return Math.floor((Number(mm) + 50) / 100);
+  }
+
   // The gold game: the whole number. The distance game: metres to the nearest tenth, as that game shows them.
   function valueText(game, value) {
     if (!game.metres) {
       return value;
     }
-    var tenths = Math.floor((Number(value) + 50) / 100);
+    var tenths = tenthsOf(value);
     return Math.floor(tenths / 10) + "." + (tenths % 10) + " m";
+  }
+
+  // A comma between groups of three digits, the same in both languages and on every computer.
+  function grouped(digits) {
+    return digits.replace(/\B(?=([0-9]{3})+$)/g, ",");
   }
 
   function pad(n) {
@@ -501,10 +515,176 @@
       });
     }
 
+    // ---- What all matches of today add up to, and the match that just ended (G33 2.2 to 2.4).
+
+    // For each game: the matches of today at the last look at which the storage answered (key ->
+    // how many), null before the first such look; the rows of today at the last look; and the new
+    // match that is shown, with the time it was seen and its own timer.
+    var before = [null, null];
+    var todays = [[], []];
+    var fresh = [null, null];
+
+    // A match is the same match when value, seed and ms are the same; the name does not count.
+    function matchKey(row) {
+      return row.value + "\t" + row.seed + "\t" + row.ms;
+    }
+
+    // The rows that the board ranks and whose time is today, in stored order.
+    function todayRows(game, rows, now) {
+      var seed = String(data.seeds[game.id]);
+      return rows.filter(function (row) {
+        return row.seed === seed && sameDay(row.ms, now);
+      });
+    }
+
+    // The amount a row adds: the gold, or the tenths of a metre that the page shows.
+    function amountOf(game, row) {
+      return game.metres ? tenthsOf(row.value) : Number(row.value);
+    }
+
+    function stopFresh(k) {
+      if (fresh[k] !== null) {
+        clearTimeout(fresh[k].timer);
+        fresh[k] = null;
+      }
+    }
+
+    // A new match stands for 8 s, which end by their own timer, not at the next look.
+    function startFresh(k, key, t) {
+      stopFresh(k);
+      var entry = { key: key, start: t, timer: 0 };
+      entry.timer = setTimeout(function () {
+        if (fresh[k] === entry) {
+          fresh[k] = null;
+          showSum(k);
+        }
+      }, NEW_MS);
+      fresh[k] = entry;
+    }
+
+    // Takes the rows of one game at one look. A look at which the storage gives an error shows no
+    // rows and keeps what was seen before it, so the old rows are not new when it answers again.
+    // On the first look that answers, nothing is new.
+    function follow(k, read, now) {
+      var game = GAMES[k];
+      if (!read.ok) {
+        todays[k] = [];
+        return;
+      }
+      var rows = todayRows(game, read.rows, now);
+      var counts = {};
+      var newest = null;
+      rows.forEach(function (row) {
+        var key = matchKey(row);
+        counts[key] = (counts[key] || 0) + 1;
+        // More of this match than at the last look: the extra ones are new. Of new matches the
+        // later one by ms is shown, and if equal, the later row.
+        if (before[k] !== null && counts[key] > (before[k][key] || 0)) {
+          if (newest === null || compareWhole(row.ms, newest.ms) >= 0) {
+            newest = row;
+          }
+        }
+      });
+      // A row that goes away is never new; when it is the one shown, it stops being shown now.
+      if (fresh[k] !== null && before[k] !== null && (counts[fresh[k].key] || 0) < (before[k][fresh[k].key] || 0)) {
+        stopFresh(k);
+      }
+      if (newest !== null) {
+        startFresh(k, matchKey(newest), now.getTime());
+      }
+      before[k] = counts;
+      todays[k] = rows;
+    }
+
+    // Makes the added value smaller when a long name does not fit beside the total; never cut off.
+    function fitAdd(num, total, add) {
+      add.style.fontSize = "";
+      var gap = parseFloat(window.getComputedStyle(num).columnGap) || 0;
+      var room = num.clientWidth - total.offsetWidth - gap;
+      var need = add.offsetWidth;
+      if (need > room && room > 0) {
+        var size = parseFloat(window.getComputedStyle(add).fontSize);
+        add.style.fontSize = (size * room / need) + "px";
+      }
+    }
+
+    // Shows the block of one game from the rows of today, worked out again at every look and
+    // never kept as a number of its own. Its parts are only made invisible, so nothing moves.
+    function showSum(k) {
+      var game = GAMES[k];
+      var half = document.querySelector(".half[data-game=\"" + game.id + "\"]");
+      var label = half.querySelector(".sum .label");
+      var num = half.querySelector(".sum .num");
+      var total = half.querySelector(".sum .total");
+      var add = half.querySelector(".sum .add");
+      var note = half.querySelector(".sum .note");
+      var rows = todays[k];
+      var sum = 0;
+      var exact = true;
+      rows.forEach(function (row) {
+        if (compareWhole(row.value, SAFE_MAX) > 0) {
+          exact = false;
+          return;
+        }
+        sum += amountOf(game, row);
+        if (sum > Number(SAFE_MAX)) {
+          exact = false;
+        }
+      });
+      // A sum that a whole number of JavaScript cannot hold exactly: the block is hidden.
+      if (!exact) {
+        [label, num, note].forEach(function (part) {
+          part.style.visibility = "hidden";
+        });
+        note.classList.remove("new");
+        return;
+      }
+      var shown = null;
+      if (fresh[k] !== null) {
+        for (var i = rows.length - 1; i >= 0; i--) {
+          if (matchKey(rows[i]) === fresh[k].key) {
+            shown = rows[i];
+            break;
+          }
+        }
+      }
+      // While the total is 0 its label, its number and the added value are hidden; the note shows
+      // from the first match of today on.
+      var visible = sum > 0 ? "visible" : "hidden";
+      label.style.visibility = visible;
+      num.style.visibility = visible;
+      total.textContent = game.metres ? grouped(String(Math.floor(sum / 10))) + "." + (sum % 10) + " m" : grouped(String(sum));
+      note.style.visibility = rows.length > 0 ? "visible" : "hidden";
+      note.textContent = fill("total_note", "count", String(rows.length));
+      // The new match: its value with the name after it in gold, or for a value of 0 a gold note.
+      var zero = shown !== null && amountOf(game, shown) === 0;
+      note.classList.toggle("new", zero);
+      if (shown !== null && !zero) {
+        add.querySelector(".plus").textContent = fill("total_add", "value", valueText(game, shown.value));
+        add.querySelector(".by").textContent = shown.name === "---" ? "" : shown.name;
+        add.style.visibility = "";
+        fitAdd(num, total, add);
+      } else {
+        add.querySelector(".plus").textContent = "";
+        add.querySelector(".by").textContent = "";
+        add.style.visibility = "hidden";
+      }
+    }
+
     // One look at both boards: new rows blink, and the page changes only when something did.
     function look() {
       var t = Date.now();
-      var lists = GAMES.map(rowsOf);
+      var reads = GAMES.map(function (game) {
+        var got = get(game.key);
+        return { ok: got.ok, rows: got.ok ? parse(got.value) : [] };
+      });
+      var lists = reads.map(function (read) {
+        return read.rows;
+      });
+      reads.forEach(function (read, k) {
+        follow(k, read, new Date(t));
+        showSum(k);
+      });
       var seen = lists.map(count);
       if (last !== null) {
         GAMES.forEach(function (game, k) {
@@ -723,6 +903,10 @@
 
     window.addEventListener("storage", function () {
       look();
+    });
+    window.addEventListener("resize", function () {
+      showSum(0);
+      showSum(1);
     });
     setInterval(look, FOLLOW_MS);
     look();
