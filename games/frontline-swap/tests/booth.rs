@@ -8,9 +8,11 @@ use std::sync::OnceLock;
 
 use frontline_swap::board::keypad::{name_line, KeyIn, Physical};
 use frontline_swap::board::scores::{best3, format, parse, Got, MapStore, Row, Store, KEY};
-use frontline_swap::board::screen::{games_scenes, labels, page_screen, result_baselines, under_games_button, Talk, START_BASELINES};
+use frontline_swap::board::screen::{
+    fall_lines, games_scenes, labels, page_screen, result_places, under_games_button, Talk, DISTANCE_BASELINE, START_BASELINES, TITLE_BASELINE,
+};
 use frontline_swap::board::view::{art_dir, load_art, Art, Look, Pictures};
-use frontline_swap::board::words::{word_glyph_sheets, word_plan, word_step, Label, Lang, Value, Words};
+use frontline_swap::board::words::{word_glyph_sheets, word_plan, word_step, Label, Lang, Value, Words, FIX_SIZE};
 use frontline_swap::board::{SCREEN_W, WHITE};
 use frontline_swap::control::booth::{address_ok, clean_name, Booth, BoothOut, Leave, BUTTON, MENU_ADDRESS, NAME_KEY, WORD_SIZE};
 use frontline_swap::control::{Page, PageInput, Press};
@@ -511,7 +513,8 @@ fn check7_the_button_covers_no_word() {
         let longer = if w.unit(Unit::Small).len() >= w.unit(Unit::Big).len() { Unit::Small } else { Unit::Big };
         let values = fit_values(w.unit(longer), w.unit(longer.other()));
         let korean = lang == Lang::Korean;
-        let [title, distance, fall_y, next_y, counts_y, again_y] = result_baselines(lang);
+        let (three, two) = (result_places(lang, 3), result_places(lang, 2));
+        let (title, distance, again_y) = (TITLE_BASELINE, DISTANCE_BASELINE, three.again);
         let c = |key: &'static str, size: f64, y: f64| Label::centred(l, key, w.text(key, &values), size, SCREEN_W / 2.0, y, WHITE);
         let mut texts = vec![
             Label::left("tag_preview", w.text("tag_preview", &[]), 30.0, 34.0, 54.0, WHITE),
@@ -523,16 +526,20 @@ fn check7_the_button_covers_no_word() {
             c("start_line", 26.0, START_BASELINES[2]),
             c("res_title", 30.0, title),
             c("res_distance", 135.0, distance),
-            c("res_counts", 20.0, counts_y),
             c("res_again", 28.0, again_y),
             c("res_enter_name", 28.0, again_y),
         ];
-        for key in ["fall_crossing", "fall_other", "fall_nobody", "fall_none"] {
-            texts.push(c(key, 24.0, fall_y));
+        // G35 2.2: a text of a fall on its two lines, at 32 px.
+        for key in ["fall_crossing", "fall_other", "fall_nobody"] {
+            let (head, rest) = fall_lines(&w.text(key, &values));
+            texts.push(Label::centred(l, "fall_line", head, FIX_SIZE, SCREEN_W / 2.0, three.fix[0], WHITE));
+            texts.push(Label::centred(l, "fall_rest", rest, FIX_SIZE, SCREEN_W / 2.0, three.fix[1], WHITE));
         }
-        for key in ["next_crossing", "next_other", "next_nobody", "next_none"] {
-            texts.push(c(key, 24.0, next_y));
+        texts.push(c("fall_none", FIX_SIZE, two.fix[0]));
+        for key in ["next_crossing", "next_other", "next_nobody"] {
+            texts.push(c(key, FIX_SIZE, three.fix[2]));
         }
+        texts.push(c("next_none", FIX_SIZE, two.fix[1]));
         let mut p = Pictures::default();
         for t in texts {
             p.items.push(frontline_swap::board::view::Picture { what: frontline_swap::board::view::What::Word(t.key), draw: frontline_swap::board::view::Draw::Label(t) });

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use frontline_swap::board::screen::{fix_texts, result_baselines, secs_tenths, sign_box};
+use frontline_swap::board::screen::{fall_lines, fix_texts, result_places, secs_tenths, sign_box};
 use frontline_swap::board::view::view_plan;
 use frontline_swap::board::words::{
     has_hangul, placeholders, sample_texts, sizes, width_at, word_glyph_sheets, word_plan, word_step, CharMap, Label, Lang, Value, Words,
@@ -79,14 +79,14 @@ fn sha256_of_known_strings() {
 }
 
 #[test]
-fn check1_both_files_have_exactly_the_46_keys_in_order_once() {
+fn check1_both_files_have_exactly_the_45_keys_in_order_once() {
     for lang in Lang::BOTH {
         let w = Words::parse(lang, lang.file()).unwrap();
         assert_eq!(w.keys(), KEYS.to_vec(), "{lang:?}: the keys of section 2 in the same order");
         let once: BTreeSet<&str> = w.keys().into_iter().collect();
-        assert_eq!(once.len(), 46, "{lang:?}: each key once");
+        assert_eq!(once.len(), 45, "{lang:?}: each key once");
     }
-    println!("check 1: both word files have exactly the 46 keys of section 2 in the same order, each once");
+    println!("check 1: both word files have exactly the 45 keys of section 2 (without res_counts, G35 2.1) in the same order, each once");
 }
 
 #[test]
@@ -121,7 +121,10 @@ fn check1_english_words_follow_the_table_of_section_2() {
         en.raw("fall_other"),
         "Fall to fix, at {secs} s: {unit} took {dmg} with {hp} HP. {other} had {other_hp} HP behind."
     );
-    assert_eq!(en.raw("res_counts"), "swaps {swaps}   presses that did nothing {wasted}   big hits blocked {blocked}");
+    // G35 2.1: the grey line of the three counts is gone from both files.
+    for lang in Lang::BOTH {
+        assert!(!Words::of(lang).keys().contains(&"res_counts"), "{lang:?}: no res_counts");
+    }
     assert_eq!(en.raw("board_mine"), "YOUR RUN: #{rank}   {name}   {m} m");
     assert_eq!(en.unit(Unit::Big), Unit::Big.name());
     assert_eq!(en.unit(Unit::Small), Unit::Small.name());
@@ -205,7 +208,7 @@ fn fit_values<'a>(unit: &'a str, other: &'a str) -> Vec<(&'static str, Value<'a>
 }
 
 /// The centred lines of sections 4 to 6, with their size in each set.
-const CENTRED: [(&str, f64, f64); 21] = [
+const CENTRED: [(&str, f64, f64); 20] = [
     ("loading", 28.0, 28.0),
     ("band_start", 44.0, 44.0),
     ("start_1", 34.0, 38.0),
@@ -216,15 +219,14 @@ const CENTRED: [(&str, f64, f64); 21] = [
     ("pop_back", 34.0, 34.0),
     ("res_title", 30.0, 30.0),
     ("res_distance", 135.0, 135.0),
-    ("fall_crossing", 24.0, 24.0),
-    ("fall_other", 24.0, 24.0),
-    ("fall_nobody", 24.0, 24.0),
-    ("fall_none", 24.0, 24.0),
-    ("next_crossing", 24.0, 24.0),
-    ("next_other", 24.0, 24.0),
-    ("next_nobody", 24.0, 24.0),
-    ("next_none", 24.0, 24.0),
-    ("res_counts", 20.0, 20.0),
+    ("fall_crossing", 32.0, 32.0),
+    ("fall_other", 32.0, 32.0),
+    ("fall_nobody", 32.0, 32.0),
+    ("fall_none", 32.0, 32.0),
+    ("next_crossing", 32.0, 32.0),
+    ("next_other", 32.0, 32.0),
+    ("next_nobody", 32.0, 32.0),
+    ("next_none", 32.0, 32.0),
     ("res_again", 28.0, 28.0),
     ("sign_took", 84.0, 84.0),
 ];
@@ -244,14 +246,23 @@ fn check4_every_centred_line_fits_after_shrink_and_the_sign_fits() {
             let size = if lang == Lang::Korean { ko } else { en };
             let text = w.text(key, &values);
             assert!(!text.contains('{'), "{key}: every placeholder filled: {text}");
-            let line = Label::centred(l, key, text, size, SCREEN_W / 2.0, 300.0, WHITE);
-            let lw = line.width(l);
-            assert!(lw <= FIT_WIDTH + 1e-6, "{lang:?} {key}: {lw:.1} px");
-            if line.size < size {
-                shrunk.push(format!("{key} {size}->{:.1}", line.size));
-            }
-            if lw > widest.0 {
-                widest = (lw, key);
+            // G35 2.2: a text of a fall is drawn on two lines.
+            let lines = match key {
+                "fall_crossing" | "fall_other" | "fall_nobody" => {
+                    let (head, rest) = fall_lines(&text);
+                    vec![Label::centred(l, "fall_line", head, size, SCREEN_W / 2.0, 300.0, WHITE), Label::centred(l, "fall_rest", rest, size, SCREEN_W / 2.0, 340.0, WHITE)]
+                }
+                _ => vec![Label::centred(l, key, text, size, SCREEN_W / 2.0, 300.0, WHITE)],
+            };
+            for line in lines {
+                let lw = line.width(l);
+                assert!(lw <= FIT_WIDTH + 1e-6, "{lang:?} {key}: {lw:.1} px");
+                if line.size < size {
+                    shrunk.push(format!("{key} {size}->{:.1}", line.size));
+                }
+                if lw > widest.0 {
+                    widest = (lw, key);
+                }
             }
         }
         // The sign and its box: in a match with both unit names; in the preview place with the
@@ -341,8 +352,8 @@ fn check5_the_four_cases_give_the_right_lines() {
     assert_eq!(secs_tenths(900), 150);
     assert_eq!(frontline_swap::board::words::up(1), 1);
     assert_eq!(frontline_swap::board::words::up(1200), 120);
-    assert_eq!(result_baselines(Lang::English), [52.0, 165.0, 336.0, 364.0, 394.0, 462.0]);
-    assert_eq!(result_baselines(Lang::Korean), [52.0, 165.0, 350.0, 378.0, 406.0, 462.0]);
+    assert_eq!((result_places(Lang::English, 3).fix, result_places(Lang::English, 2).fix, result_places(Lang::English, 3).again), (vec![358.0, 397.0, 436.0], vec![377.0, 416.0], 493.0));
+    assert_eq!((result_places(Lang::Korean, 3).fix, result_places(Lang::Korean, 2).fix, result_places(Lang::Korean, 3).again), (vec![358.0, 396.0, 434.0], vec![375.0, 413.0], 493.0));
 }
 
 // ---- G27 (docs/spec/G27_frontline_swap_down_time_and_seed.md) 2.7 and check 10 ----
@@ -375,7 +386,7 @@ fn g27_check10_no_word_of_either_file_says_seed() {
         assert!(placeholders(en.raw(key)).is_empty() && placeholders(ko.raw(key)).is_empty(), "{key}");
     }
     // Their widths at the sizes of G10a (the centred two within the fit width of check 4).
-    for (key, size) in [("next_none", 24.0), ("res_again", 28.0), ("board_seed", 16.0)] {
+    for (key, size) in [("next_none", 32.0), ("res_again", 28.0), ("board_seed", 16.0)] {
         for w in [&en, &ko] {
             let t = w.raw(key);
             let width = width_at(layout(), word_step(key, size, t), t, size);

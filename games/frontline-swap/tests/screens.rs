@@ -253,7 +253,7 @@ fn check9_every_scene_in_both_word_sets_has_its_texts_inside_and_no_result_lines
                 "unit_down_l_100" => assert!(k.contains(&"unit_down")),
                 n if n.starts_with("walking_pop_") => assert!(k.iter().any(|key| *key == &n["walking_".len()..]), "{n}"),
                 n if n.starts_with("result_") => {
-                    for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"] {
+                    for key in ["res_title", "res_distance", "fall_line", "next_line", "res_again"] {
                         assert!(k.contains(&key), "{n}: {key}");
                     }
                 }
@@ -442,7 +442,7 @@ fn g19_2_5_the_result_screen_has_no_match_hud() {
             let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
             assert!(!p.items.iter().any(|i| is_hud(i.what)), "{lang:?} {}: no HUD", s.name);
             // The lines of the result screen stay as they are.
-            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"] {
+            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_again"] {
                 assert!(label(&p, key).is_some(), "{key}");
             }
         }
@@ -519,7 +519,7 @@ fn g22_2_2_the_result_screen_draws_no_word_number_or_button_of_the_match() {
                 p.items[layer].draw,
                 Draw::Shape(Shape::Rect { x: 0.0, y: 0.0, w: 960.0, h: 540.0, colour: [15, 18, 23, (0.92f64 * 255.0).round() as u8] })
             );
-            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again"] {
+            for key in ["res_title", "res_distance", "fall_line", "next_line", "res_again"] {
                 assert!(label(&p, key).is_some(), "{key}");
             }
             println!("G22 2.2 {lang:?} {}: {} items left out: {kinds:?}", s.name, hidden.len());
@@ -619,7 +619,7 @@ fn g24_2_2_the_result_screen_draws_no_ring_right_after_a_blocked_big_hit() {
             assert!(under.contains(&What::Unit(u)), "{lang:?}: unit {u:?}");
         }
         assert_eq!(p.items[layer].draw, Draw::Shape(Shape::Rect { x: 0.0, y: 0.0, w: 960.0, h: 540.0, colour: [15, 18, 23, (0.92f64 * 255.0).round() as u8] }));
-        for key in ["res_title", "res_distance", "fall_line", "next_line", "res_counts"] {
+        for key in ["res_title", "res_distance", "fall_line", "next_line"] {
             assert!(label(&p, key).is_some(), "{key}");
         }
         println!("G24 2.2 {lang:?} over: {ticks} ticks since the blocked big hit; rings a match would draw {:?}; drawn on the result screen 0", rings.iter().map(|i| i.what).collect::<Vec<_>>());
@@ -1343,4 +1343,408 @@ fn g34_2_4_the_new_pictures_show_small_falling_in_front_and_both_down() {
         last.name,
         last.control.real().clock()
     );
+}
+
+// ---- G35 (docs/spec/G35_frontline_swap_result_lines.md) ----
+
+/// The values of a fall line as the screen shows them, in the units of `shown_fall`.
+fn g35_values(fix: &frontline_swap::FixLine) -> [i64; 4] {
+    use frontline_swap::FixLine;
+    match fix {
+        FixLine::Crossing(f) | FixLine::Other(f) | FixLine::Nobody(f) => {
+            [i64::from(f.clock / 6), i64::from(f.damage), i64::from(f.hp_before / 10), i64::from(f.other_hp.unwrap_or(0) / 10)]
+        }
+        FixLine::NoFall => panic!("no values without a fall"),
+    }
+}
+
+/// The lines of `fix_lines` of a fix line as the result screen draws them.
+fn g35_lines(fix: &frontline_swap::FixLine, w: &Words, l: &Layout) -> Vec<Label> {
+    use frontline_swap::board::screen::{result_labels, FIX_LINE_KEYS};
+    result_labels(fix, 0, false, w, l).into_iter().filter(|x| FIX_LINE_KEYS.contains(&x.key)).collect()
+}
+
+/// G35 check 1 for one language with a layout: the four cases, each with both units where it
+/// names one; every value through its whole range, one value at a time, the others at their
+/// longest (by the layout of the game). Every line has all its letters, is drawn at 32 px and
+/// is at most 900 px wide; the first line that is not ends the check with its key, its letter
+/// and its text. Gives the number of lines looked at and the widest line with its width.
+fn g35_check1(w: &Words, l: &Layout) -> Result<(usize, f64, String), String> {
+    use frontline_swap::board::screen::{fall_ranges, longest_fall, shown_fall, FALL_CASES};
+    use frontline_swap::board::words::{FIT_WIDTH, FIX_SIZE};
+    use frontline_swap::FixLine;
+    let mut texts = 0;
+    let mut widest = (0.0, String::new());
+    let mut look = |fix: &FixLine, what: &str| -> Result<(), String> {
+        for x in g35_lines(fix, w, l) {
+            let (_, missing) = x.quads(l);
+            if let Some(c) = missing.first() {
+                return Err(format!("{:?} {} of {what}: the letter {c:?} (U+{:04X}) is missing in {:?}", w.lang, x.key, *c as u32, x.text));
+            }
+            let width = x.width(l);
+            if x.size != FIX_SIZE || width > FIT_WIDTH {
+                return Err(format!("{:?} {} of {what}: size {} width {width:.1} in {:?}", w.lang, x.key, x.size, x.text));
+            }
+            texts += 1;
+            if width > widest.0 {
+                widest = (width, format!("{} of {what}", x.key));
+            }
+        }
+        Ok(())
+    };
+    for case in FALL_CASES {
+        for unit in Unit::BOTH {
+            let base = g35_values(&longest_fall(case, unit, w, layout()));
+            let ranges = fall_ranges(unit);
+            for (k, range) in ranges.iter().enumerate() {
+                for &v in range {
+                    let mut t = base;
+                    t[k] = v;
+                    look(&shown_fall(case, unit, t[0], t[1] as i32, t[2], t[3]), &format!("{case} with {}", unit.name()))?;
+                }
+            }
+        }
+    }
+    look(&FixLine::NoFall, "none")?;
+    Ok((texts, widest.0, widest.1))
+}
+
+#[test]
+fn g35_check1_every_text_of_the_lines_has_its_letters_at_32_px_within_900_px() {
+    use frontline_swap::board::screen::longest_fall;
+    use frontline_swap::board::words::{is_hangul, word_plan};
+    let started = std::time::Instant::now();
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let (texts, width, which) = g35_check1(&w, layout()).unwrap_or_else(|e| panic!("{e}"));
+        let longest: Vec<String> = ["crossing", "other", "nobody"]
+            .iter()
+            .flat_map(|case| Unit::BOTH.map(|u| format!("{case} {}: {:?}", u.name(), g35_values(&longest_fall(case, u, &w, layout())))))
+            .collect();
+        println!("G35 check 1: {lang:?}: {texts} lines at 32 px, none missing a letter; the widest {which} at {width:.1} px (at most 900); longest values (tenths of a second, damage in tenths, HP, other HP): {}", longest.join("; "));
+        // The same check with one letter of these lines taken out of a copy of the plan.
+        let first = g35_lines(&longest_fall("other", Unit::Big, &w, layout()), &w, layout()).remove(0);
+        let c = first.text.chars().find(|&c| if lang == Lang::Korean { is_hangul(c) } else { c.is_ascii_alphabetic() }).expect("a letter");
+        let mut plan = word_plan();
+        let entry = plan.iter_mut().find(|(s, _)| *s == first.step).expect("the step of the line");
+        assert!(entry.1.contains(&c));
+        entry.1.retain(|&x| x != c);
+        let stripped = glyph_sheet::build(frontline_swap::board::FONT_BYTES, &plan).expect("sheets").layout;
+        let e = g35_check1(&w, &stripped).expect_err("the check fails without the letter");
+        assert!(e.contains(&format!("U+{:04X}", c as u32)), "{e}");
+        println!("G35 check 1: {lang:?}: with U+{:04X} taken out of step {} of a copy of the plan the check fails: {}", c as u32, first.step, if lang == Lang::English { e } else { format!("... the letter U+{:04X} is missing", c as u32) });
+    }
+    println!("G35 check 1: the test took {:.1} s", started.elapsed().as_secs_f64());
+}
+
+/// Every picture of the picture program in a language: its scenes in its order, then the new
+/// pictures of G35 (j). For the checks that do not open a window.
+fn g35_all_pictures(w: &Words) -> Vec<(String, Pictures)> {
+    use frontline_swap::board::screen::{down_scenes, g35_scenes, longest_cases, with_fix_lines};
+    let mut out: Vec<(String, Pictures)> = Vec::new();
+    for s in word_scenes(DEFAULT_SEED) {
+        out.push((s.name, screen(&s.control, &s.look, &s.talk, art(), layout(), w)));
+    }
+    for s in page_scenes(DEFAULT_SEED).into_iter().chain(games_scenes(DEFAULT_SEED)) {
+        out.push((s.name, page_screen(&s.page, &s.look, &s.talk, art(), layout(), w).0));
+    }
+    for s in check_scenes(w, layout()) {
+        out.push((s.name, screen(&s.control, &s.look, &s.talk, art(), layout(), w)));
+    }
+    if let Some((_, s)) = ring_moment() {
+        out.push((s.name, screen(&s.control, &s.look, &s.talk, art(), layout(), w)));
+    }
+    for s in down_scenes(DEFAULT_SEED) {
+        out.push((s.name, screen(&s.control, &s.look, &s.talk, art(), layout(), w)));
+    }
+    let rank_12 = g35_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "g35_rank_12_after_ok_90").expect("the scene");
+    let base = page_screen(&rank_12.page, &rank_12.look, &rank_12.talk, art(), layout(), w).0;
+    for (case, fix) in longest_cases(w, layout()) {
+        out.push((format!("result_longest_{case}"), with_fix_lines(&base, &fix, w, layout())));
+    }
+    out
+}
+
+#[test]
+fn g35_check2_no_letter_is_missing_in_any_word_or_number_of_any_picture() {
+    use frontline_swap::board::text_quads;
+    let started = std::time::Instant::now();
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let pictures = g35_all_pictures(&w);
+        let (mut words, mut numbers) = (0, 0);
+        for (name, p) in &pictures {
+            for i in &p.items {
+                match &i.draw {
+                    Draw::Label(l) => {
+                        let (_, missing) = l.quads(layout());
+                        assert!(missing.is_empty(), "{lang:?} {name} {}: missing {missing:?}", l.key);
+                        words += 1;
+                    }
+                    Draw::Shape(s @ Shape::Text { .. }) => {
+                        let (_, _, missing) = text_quads(layout(), s).expect("a text");
+                        assert!(missing.is_empty(), "{lang:?} {name} {:?}: missing {missing:?}", i.what);
+                        numbers += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        println!("G35 check 2: {lang:?}: {} pictures, {words} words and {numbers} numbers, no letter missing", pictures.len());
+    }
+    println!("G35 check 2: the test took {:.1} s", started.elapsed().as_secs_f64());
+}
+
+/// A screen with the lines of `fix_lines` and the last line at the given places.
+fn g35_at_places(p: &Pictures, fix: &frontline_swap::FixLine, w: &Words, places: &frontline_swap::board::screen::ResultPlaces) -> Pictures {
+    use frontline_swap::board::screen::{result_labels_at, FIX_LINE_KEYS};
+    let moved = |k: &str| FIX_LINE_KEYS.contains(&k) || k == "res_again" || k == "res_enter_name";
+    let mut q = p.clone();
+    q.items.retain(|i| !matches!(i.what, What::Word(k) if moved(k)));
+    for l in result_labels_at(fix, 0, true, w, layout(), places).into_iter().filter(|l| moved(l.key)) {
+        q.items.push(Picture { what: What::Word(l.key), draw: Draw::Label(l) });
+    }
+    q
+}
+
+#[test]
+fn g35_check3_the_lines_keep_their_gaps_and_the_keypad_hides_them() {
+    use frontline_swap::board::screen::{
+        fall_lines, fix_lines, g35_scenes, g35_scenes_named, longest_cases, longest_fall, lowest_keypad_letter, result_gaps, result_line_boxes, result_places,
+        with_fix_lines, FALL_CASES, LAST_LINE_ABOVE, LAST_LINE_BELOW, MINE_LINE_BELOW, RESULT_LINE_GAP, UNDER_KEYPAD_HIDDEN,
+    };
+    use frontline_swap::board::scores::NAME_MAX;
+    // The gaps with a limit of their own, by their names (MINE_LINE_BELOW and LAST_LINE_BELOW
+    // are both 16 px).
+    let kind = |g: &Gap| -> &'static str {
+        if g.a == "board_mine (lowest letters)" {
+            "mine"
+        } else if g.a == "next_line (lowest letters)" {
+            "above"
+        } else if g.b == "the bottom of the screen" {
+            "below"
+        } else if g.a.starts_with("board row ") && g.b.starts_with("board row ") {
+            "rows"
+        } else {
+            "lines"
+        }
+    };
+    use frontline_swap::FixLine;
+    let started = std::time::Instant::now();
+    let scenes: Vec<_> = page_scenes(DEFAULT_SEED).into_iter().chain(g35_scenes(DEFAULT_SEED)).collect();
+    for lang in Lang::BOTH {
+        let w = Words::of(lang);
+        let shown = |name: &str| {
+            let s = scenes.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("scene {name}"));
+            page_screen(&s.page, &s.look, &s.talk, art(), layout(), &w).0
+        };
+        // The name that reaches lowest: its letter from a measurement of every letter of the
+        // keypad, drawn as board_mine is and as the name of a row of the BEST 3 box is.
+        let wide = shown("g35_rank_12_after_ok_90");
+        let (low, reach) = lowest_keypad_letter(label(&wide, "board_mine").expect("board_mine"), layout());
+        let (row_low, row_reach) = lowest_keypad_letter(label(&wide, "board_name").expect("a row"), layout());
+        assert_eq!(row_low, low, "{lang:?}: the same letter reaches lowest in board_mine and in a row");
+        let low_name: String = std::iter::repeat_n(low, NAME_MAX).collect();
+        println!(
+            "G35 check 3: {lang:?}: the letter of the keypad that reaches lowest: {low}, {reach:.1} px under the base line in board_mine and {row_reach:.1} px in a row of the BEST 3 box; the name {low_name}"
+        );
+        let low_scenes = g35_scenes_named(DEFAULT_SEED, &low_name, Some(&low_name));
+        let shown_low = |name: &str| {
+            let s = low_scenes.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("scene {name}"));
+            page_screen(&s.page, &s.look, &s.talk, art(), layout(), &w).0
+        };
+        let mut fixes: Vec<(String, FixLine)> = Vec::new();
+        for case in FALL_CASES {
+            for u in Unit::BOTH {
+                fixes.push((format!("{case} with {}", u.name()), longest_fall(case, u, &w, layout())));
+            }
+        }
+        fixes.push(("none".to_string(), FixLine::NoFall));
+        // The kinds of screen: without board_mine, with it (rank 12, the name of eight W, the
+        // widest), each with res_again and with res_enter_name; and with it under the name that
+        // reaches lowest, that name also in every row of the BEST 3 box over it.
+        let kinds = [
+            ("result_with_name", false, "res_again", false),
+            ("result_0_other_rows", false, "res_enter_name", false),
+            ("g35_rank_12_after_ok_90", true, "res_again", false),
+            ("g35_rank_12_enter_name", true, "res_enter_name", false),
+            ("g35_rank_12_after_ok_90", true, "res_again", true),
+            ("g35_rank_12_enter_name", true, "res_enter_name", true),
+        ];
+        // The lines of the screen with three lines and with two (rank 12, board_mine, res_again),
+        // the cases at their longest: base line and box of the letters of each.
+        for (case, fix) in longest_cases(&w, layout()) {
+            let q = with_fix_lines(&shown("g35_rank_12_after_ok_90"), &fix, &w, layout());
+            let lines: Vec<String> = labels(&q)
+                .iter()
+                .filter(|l| !l.key.starts_with("board_") || l.key == "board_mine" || l.key == "board_title")
+                .filter_map(|l| l.glyph_box(layout()).map(|b| format!("{} base {} size {:.0} step {} box y {:.1}..{:.1} x {:.1}..{:.1}", l.key, l.baseline, l.size, l.step, b.1, b.1 + b.3, b.0, b.0 + b.2)))
+                .collect();
+            println!("G35 lines: {lang:?} {case}: {}", lines.join("; "));
+        }
+        let mut least: Option<(Gap, String)> = None;
+        let (mut above, mut below) = (f64::MAX, f64::MAX);
+        // The least space under board_mine by name (false: eight W, true: the lowest) and number
+        // of lines; over board_mine to the row of the BEST 3 box over it, by name; between two
+        // rows of the box with the lowest name.
+        let mut mine_free: Vec<(f64, bool, usize)> = Vec::new();
+        let mut over_mine: Vec<(f64, bool)> = Vec::new();
+        let mut rows = f64::MAX;
+        let mut measured = 0;
+        for (name, mine, last, lowest) in kinds {
+            let p = if lowest { shown_low(name) } else { shown(name) };
+            assert_eq!(label(&p, "board_mine").is_some(), mine, "{lang:?} {name}: board_mine");
+            if mine {
+                let text = &label(&p, "board_mine").unwrap().text;
+                assert!(text.contains("12"), "{lang:?} {name}: rank 12 in {text:?}");
+                if last == "res_again" {
+                    let typed = if lowest { low_name.as_str() } else { "WWWWWWWW" };
+                    assert!(text.contains(typed), "{lang:?} {name}: the name {typed} in {text:?}");
+                }
+            }
+            if lowest {
+                let names: Vec<&str> = labels(&p).iter().filter(|l| l.key == "board_name").map(|l| l.text.as_str()).collect();
+                assert!(names.len() == 3 && names.iter().all(|n| *n == low_name), "{lang:?} {name}: {low_name} in each row: {names:?}");
+            }
+            assert!(label(&p, last).is_some(), "{lang:?} {name}: {last}");
+            for (what, fix) in &fixes {
+                let q = with_fix_lines(&p, fix, &w, layout());
+                let gaps = result_gaps(&q, layout());
+                assert_eq!(gaps.iter().any(|g| kind(g) == "mine"), mine, "{lang:?} {name} {what}: the gap under board_mine is counted when it shows");
+                for g in gaps {
+                    measured += 1;
+                    if lowest && kind(&g) == "rows" {
+                        // Not claimed with the name that reaches lowest: the rows of the BEST 3
+                        // box do not move in this part (a known difference of part 42).
+                        rows = rows.min(g.gap);
+                        continue;
+                    }
+                    assert!(g.ok(), "{lang:?} {name} {what}: {}", g.line());
+                    if g.a == "board row 3" && g.b == "board_mine" {
+                        match over_mine.iter_mut().find(|(_, l)| *l == lowest) {
+                            Some(m) => m.0 = m.0.min(g.gap),
+                            None => over_mine.push((g.gap, lowest)),
+                        }
+                    }
+                    match kind(&g) {
+                        "above" => above = above.min(g.gap),
+                        "below" => below = below.min(g.gap),
+                        "mine" => {
+                            let n = fix_lines(fix, &w).len();
+                            match mine_free.iter_mut().find(|(_, l, k)| *l == lowest && *k == n) {
+                                Some(m) => m.0 = m.0.min(g.gap),
+                                None => mine_free.push((g.gap, lowest, n)),
+                            }
+                        }
+                        _ => {
+                            if least.as_ref().is_none_or(|(l, _)| g.gap < l.gap) {
+                                least = Some((g.clone(), format!("{name}, {what}")));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (g, at) = least.expect("gaps");
+        mine_free.sort_by_key(|m| (m.1, std::cmp::Reverse(m.2)));
+        assert_eq!(mine_free.len(), 4, "{lang:?}: the space under board_mine with three lines and with two, with each name");
+        assert_eq!(over_mine.len(), 2, "{lang:?}: the space over board_mine with each name");
+        assert!(rows < f64::MAX, "{lang:?}: the space between two rows with the lowest name");
+        // Less than 4 px may stay there, as before this part, but the letters never touch.
+        assert!(rows > 0.0, "{lang:?}: two rows with {low_name} touch: {rows:.1} px");
+        let named = |lowest: bool| if lowest { low_name.clone() } else { "WWWWWWWW".to_string() };
+        println!(
+            "G35 check 3: {lang:?}: {measured} gaps, all pass but those between two rows of the BEST 3 box with {low_name} (not claimed); the smallest of 4 px: {} in {at}; under board_mine at least {} ({MINE_LINE_BELOW}); over the last line at least {above:.1} px ({LAST_LINE_ABOVE}), under it at least {below:.1} px ({LAST_LINE_BELOW})",
+            g.line(),
+            mine_free.iter().map(|(f, l, n)| format!("{f:.1} px with {n} lines and {}", named(*l))).collect::<Vec<_>>().join(", ")
+        );
+        // For the printed line only: the name in the row of the BEST 3 box right over board_mine,
+        // as the scenes of each name have it.
+        let over_row = |lowest: bool| {
+            let p = if lowest { shown_low("g35_rank_12_after_ok_90") } else { shown("g35_rank_12_after_ok_90") };
+            labels(&p).iter().filter(|l| l.key == "board_name").max_by(|a, b| a.baseline.total_cmp(&b.baseline)).map(|l| l.text.clone()).unwrap_or_default()
+        };
+        println!(
+            "G35 check 3: {lang:?}: over board_mine to the row of the BEST 3 box over it at least {} ({RESULT_LINE_GAP}); between two rows of the box with {low_name} in the upper one at least {rows:.1} px (not claimed)",
+            over_mine
+                .iter()
+                .map(|(f, l)| format!("{f:.1} px with {} or no name yet in board_mine and {} in the row over it", named(*l), over_row(*l)))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+        // fall_none: two lines that stand together, where the middle of the three is.
+        let top_bottom = |ls: &[Label]| {
+            let boxes: Vec<_> = ls.iter().map(|l| l.glyph_box(layout()).unwrap()).collect();
+            (boxes[0].1, boxes.last().map(|b| b.1 + b.3).unwrap())
+        };
+        let two = g35_lines(&FixLine::NoFall, &w, layout());
+        assert_eq!(two.len(), 2);
+        let (t2, b2) = top_bottom(&two);
+        let d2 = two[1].baseline - two[0].baseline;
+        for (what, fix) in fixes.iter().filter(|(_, f)| *f != FixLine::NoFall) {
+            let three = g35_lines(fix, &w, layout());
+            assert_eq!(three.len(), 3);
+            let d3 = three[2].baseline - three[1].baseline;
+            let (t3, b3) = top_bottom(&three);
+            let (m2, m3) = ((t2 + b2) / 2.0, (t3 + b3) / 2.0);
+            assert!((d2 - d3).abs() <= 1.0, "{lang:?} {what}: {d2} and {d3}");
+            assert!((m2 - m3).abs() <= 2.0, "{lang:?} {what}: middle {m2:.2} and {m3:.2}");
+            if what.starts_with("other with BIG") {
+                println!("G35 check 3: {lang:?}: fall_none on two lines {d2} px apart from base line to base line, the last two after a fall {d3} px; middle of the two {m2:.2}, of the three ({what}) {m3:.2}, {:.2} px apart", (m2 - m3).abs());
+            }
+        }
+        // The keypad over the result screen draws none of these lines; after OK they are back
+        // at once, and res_again 1.5 s after OK as before.
+        for name in ["keypad_empty", "keypad_refused_ok", "keypad_8_letters_w", "g35_rank_12_keypad"] {
+            let p = shown(name);
+            assert!(p.items.iter().any(|i| i.what == What::WordBox("result_layer")), "{name}: over the result screen");
+            let left: Vec<&str> = keys(&p).into_iter().filter(|k| UNDER_KEYPAD_HIDDEN.contains(k)).collect();
+            assert!(left.is_empty(), "{lang:?} {name}: {left:?}");
+        }
+        let after = |n: u32| shown(&format!("g35_rank_12_after_ok_{n}"));
+        for k in ["fall_line", "next_line"] {
+            assert!(label(&after(1), k).is_some(), "{lang:?} {k} back at once");
+        }
+        assert!(label(&after(1), "res_again").is_none() && label(&after(80), "res_again").is_none(), "{lang:?}: no res_again before 1.5 s");
+        assert!(label(&after(90), "res_again").is_some(), "{lang:?}: res_again at 1.5 s");
+        // The same check on four copies of the places, each failing only at its limit, with the
+        // name that reaches lowest in board_mine and in the rows over it (the gaps between two
+        // rows are not claimed).
+        let p = shown_low("g35_rank_12_after_ok_90");
+        let cases = longest_cases(&w, layout());
+        let fix = &cases.iter().find(|(c, _)| *c == "other").unwrap().1;
+        let base = result_places(lang, 3);
+        let gaps_at = |places: &frontline_swap::board::screen::ResultPlaces| -> Vec<Gap> {
+            result_gaps(&g35_at_places(&p, fix, &w, places), layout()).into_iter().filter(|g| kind(g) != "rows").collect()
+        };
+        assert!(gaps_at(&base).iter().all(Gap::ok), "{lang:?}: the copy at the places of the game passes");
+        let boxes = result_line_boxes(&g35_at_places(&p, fix, &w, &base), layout());
+        let b = |k: &str| boxes.iter().find(|(n, _)| n == k).unwrap().1;
+        let (mine, fall, rest, next, again) = (b("board_mine"), b("fall_line"), b("fall_rest"), b("next_line"), b("res_again"));
+        let mut copies = Vec::new();
+        let mut moved = base.clone();
+        moved.fix[1] -= rest.1 - (fall.1 + fall.3) - 3.0;
+        copies.push(("fall_rest moved up to 3 px under fall_line", moved, RESULT_LINE_GAP, "lines"));
+        let mut moved = base.clone();
+        moved.again -= again.1 - (next.1 + next.3) - 23.0;
+        copies.push(("res_again moved up to 23 px under next_line", moved, LAST_LINE_ABOVE, "above"));
+        let mut moved = base.clone();
+        moved.again += 540.0 - (again.1 + again.3) - 15.0;
+        copies.push(("res_again moved down to 15 px over the bottom", moved, LAST_LINE_BELOW, "below"));
+        let mut moved = base.clone();
+        let up = fall.1 - (mine.1 + mine.3) - 15.0;
+        for y in &mut moved.fix {
+            *y -= up;
+        }
+        copies.push(("the three lines moved up together to 15 px under board_mine, the last line in its place", moved, MINE_LINE_BELOW, "mine"));
+        for (what, places, limit, which) in copies {
+            let failed: Vec<Gap> = gaps_at(&places).into_iter().filter(|g| !g.ok()).collect();
+            assert!(!failed.is_empty(), "{lang:?} {what}: the check fails");
+            assert!(failed.iter().all(|g| g.least == limit && kind(g) == which), "{lang:?} {what}: only at {limit} ({which}): {failed:?}");
+            println!("G35 check 3: {lang:?}: {what}: fails only at {limit} px: {}", failed.iter().map(Gap::line).collect::<Vec<_>>().join("; "));
+        }
+        // The break of a fall text: at the first colon, the space after it on neither line.
+        assert_eq!(fall_lines("Fall to fix, at 1.0 s: a 6 hit"), ("Fall to fix, at 1.0 s:".to_string(), "a 6 hit".to_string()));
+    }
+    println!("G35 check 3: the test took {:.1} s", started.elapsed().as_secs_f64());
 }

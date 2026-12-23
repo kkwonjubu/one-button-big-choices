@@ -29,7 +29,6 @@ next_crossing	다음엔: 공격이 오기 전에 교대를 끝내.
 next_other	다음엔: 그 {dmg}짜리 공격 전에 {other}를 앞에.
 next_nobody	다음엔: 일찍 바꿔서 다친 쪽이 뒤에서 낫게.
 next_none	다음엔: 같은 판, 교대 줄이기.
-res_counts	교대 {swaps}   헛누름 {wasted}   큰 공격 막음 {blocked}
 res_again	누르면 다시 — 같은 판
 res_enter_name	누르면 이름 넣기
 name_title	이름

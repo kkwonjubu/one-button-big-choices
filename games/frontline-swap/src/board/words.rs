@@ -16,8 +16,8 @@ pub const ENGLISH: &str = include_str!("../words_en.tsv");
 /// The Korean word file, byte for byte `docs/spec/G10a_words_ko.tsv`.
 pub const KOREAN: &str = include_str!("../words_ko.tsv");
 
-/// The 46 keys of G10a section 2, in the order of the table.
-pub const KEYS: [&str; 46] = [
+/// The 45 keys of G10a section 2, in the order of the table, without the grey line's key (G35 2.1).
+pub const KEYS: [&str; 45] = [
     "title",
     "loading",
     "tag_preview",
@@ -48,7 +48,6 @@ pub const KEYS: [&str; 46] = [
     "next_other",
     "next_nobody",
     "next_none",
-    "res_counts",
     "res_again",
     "res_enter_name",
     "name_title",
@@ -359,14 +358,40 @@ pub const SIGN_STEP: u16 = 84;
 /// A centred line wider than this is drawn smaller.
 pub const FIT_WIDTH: f64 = 900.0;
 
+/// G35 2.2: the size of the lines of the result screen that say what went wrong and what to do.
+pub const FIX_SIZE: f64 = 32.0;
+
+/// G35 2.3: the keys of those lines, the keys of the word files and the keys of the lines as
+/// they are drawn (`fall_line`, its second line `fall_rest`, and `next_line`).
+pub const FIX_KEYS: [&str; 11] = [
+    "fall_crossing",
+    "fall_other",
+    "fall_nobody",
+    "fall_none",
+    "next_crossing",
+    "next_other",
+    "next_nobody",
+    "next_none",
+    "fall_line",
+    "fall_rest",
+    "next_line",
+];
+
 /// The step a text of a key is drawn from at a size: for Korean letters the nearest of 16, 26,
-/// 40 (84 for `sign_took`); else the nearest step of the ladder.
+/// 40 (84 for `sign_took`); else the nearest step of the ladder. G35 2.3, in place of the
+/// nearest of G10a section 3 for the lines of `FIX_KEYS`: their Korean letters come from the
+/// smallest of 16, 26, 40 that is not smaller than the size (40 at 32 px), so never from a
+/// picture made smaller than the line.
 pub fn word_step(key: &str, size: f64, text: &str) -> u16 {
     if !has_hangul(text) {
         return step_for(size);
     }
     if key == "sign_took" {
         return SIGN_STEP;
+    }
+    if FIX_KEYS.contains(&key) {
+        let last = KOREAN_STEPS[KOREAN_STEPS.len() - 1];
+        return KOREAN_STEPS.into_iter().find(|&s| f64::from(s) >= size).unwrap_or(last);
     }
     let mut best = KOREAN_STEPS[0];
     for s in KOREAN_STEPS {
@@ -402,8 +427,8 @@ pub fn sizes(key: &str, lang: Lang) -> &'static [f64] {
         "sign_took" => &[84.0, 63.0],
         "res_title" => &[30.0],
         "res_distance" => &[135.0],
-        "fall_crossing" | "fall_other" | "fall_nobody" | "fall_none" | "next_crossing" | "next_other" | "next_nobody" | "next_none" => &[24.0],
-        "res_counts" => &[20.0],
+        // G35 2.2, in place of the 24 px of G10a section 6.
+        "fall_crossing" | "fall_other" | "fall_nobody" | "fall_none" | "next_crossing" | "next_other" | "next_nobody" | "next_none" => &[FIX_SIZE],
         "res_again" | "res_enter_name" => &[28.0],
         "name_title" => &[44.0],
         "name_sub" | "name_sub_run" => &[20.0],

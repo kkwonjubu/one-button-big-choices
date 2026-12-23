@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36, 40 and 41 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36, 40, 41 and 42 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39 and 41 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
@@ -86,8 +86,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 |---|---|
 | `web/gold-keeper/gold_keeper.wasm` | `1547960fd7a6e6bc8bfa64bbd0db6fd08c9ee8571ea7fedb084d665d255e25bc` |
 | `web_en/gold-keeper/gold_keeper.wasm` | `9166f4cfa0bb86c2e9f660693dc36eb2229ecde26e9b5aa49744e22402add20c` |
-| `web/frontline-swap/frontline_swap.wasm` | `4f5cf9c107a153f62c1c02dcb6622b371d5ab428ad05564ba862b36158640971` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `caabd936317d1ee0179df7e4963fecb12241e92f243e9376db799664b72abc52` |
+| `web/frontline-swap/frontline_swap.wasm` | `4e97bb0bd641290cfa41b8628c820a9dd9c6b03a6ed6e9300505c983db39cd7c` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `4d3c1371d91cb924123cd22683b4e0350e239edae2f1b76dd596f6926f9a88dc` |
 
 On a Mac with Apple silicon, the same toolchain version gives the same bytes in any folder.
 

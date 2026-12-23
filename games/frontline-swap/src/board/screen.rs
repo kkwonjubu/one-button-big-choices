@@ -5,17 +5,17 @@
 
 use glyph_sheet::Layout;
 
-use super::keypad::{keypad_layer, name_line, KeyIn, Physical, NAME_LINE_EDGE};
+use super::keypad::{keypad_layer, name_line, KeyIn, Physical, NAME_LINE_EDGE, ROWS as KEYPAD_ROWS};
 use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
 use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, RING_TICKS, TAG_SIZE, TAG_TEXT};
-use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words};
+use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words, FIX_SIZE};
 use super::{
     at, block_size, column_box, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W,
     WHITE,
 };
 use crate::control::booth::{games_button, BUTTON};
 use crate::control::{Control, KeypadFrom, Page, PageInput, Places, Press};
-use crate::{fix_line, Event, FixLine, Match, Phase, Unit, DOWN_STEPS};
+use crate::{fix_line, Event, Fall, FixLine, HitSize, Match, Phase, Unit, DOWN_STEPS};
 
 pub const YELLOW: Rgba = [255, 217, 51, 255];
 pub const SIGN_YELLOW: Rgba = [255, 217, 0, 255];
@@ -229,45 +229,261 @@ pub fn fix_texts(fix: &FixLine, w: &Words) -> (String, String) {
     }
 }
 
-/// The base lines of the result screen: title, distance, fall line, next line, counts, again.
-pub fn result_baselines(lang: Lang) -> [f64; 6] {
-    match lang {
-        Lang::English => [52.0, 165.0, 336.0, 364.0, 394.0, 462.0],
-        Lang::Korean => [52.0, 165.0, 350.0, 378.0, 406.0, 462.0],
+/// The base lines of `res_title` and `res_distance` on the result screen (G10a section 6).
+pub const TITLE_BASELINE: f64 = 52.0;
+pub const DISTANCE_BASELINE: f64 = 165.0;
+/// The size of `res_again` and `res_enter_name` (G10a section 6, G10b section 3).
+pub const AGAIN_SIZE: f64 = 28.0;
+
+/// G35 2.2: the least space between the letters of any two lines of the result screen, the
+/// least space under `board_mine` to the first line that says what went wrong, and the least
+/// spaces over and under its last line (`res_again` or `res_enter_name`).
+pub const RESULT_LINE_GAP: f64 = 4.0;
+pub const MINE_LINE_BELOW: f64 = 16.0;
+pub const LAST_LINE_ABOVE: f64 = 24.0;
+pub const LAST_LINE_BELOW: f64 = 16.0;
+
+/// G35 2.2: the places of the lines that say what went wrong and what to do (their base lines,
+/// top to bottom) and of the last line, for one language and one number of lines.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResultPlaces {
+    pub fix: Vec<f64>,
+    pub again: f64,
+}
+
+/// G35 2.2, in place of the base lines of G10a section 6 for the fall line, the next line,
+/// the grey line and `res_again`: three lines after a fall, two with `fall_none`, from base line to
+/// base line 39 px in English and 38 px in Korean in both cases (the least that keeps 4 px
+/// between the letters of two lines); the two stand where the middle of the three is. The first
+/// of the three stands so low that `MINE_LINE_BELOW` stay free under `board_mine` (base line 310)
+/// when the board shows it, with any name that can be typed on the keypad: its letters reach
+/// about 26.7 px over the base line in English and 27.2 px in Korean, and the letter of the
+/// keypad that reaches lowest in `board_mine` (Q, by `lowest_keypad_letter`) ends 4.6 px under
+/// its base line in English and 4.2 px in Korean, so the least whole base lines are 358 in both.
+/// The last line has one place in each language, for `res_again` and `res_enter_name` alike, with
+/// more than `LAST_LINE_ABOVE` over it and `LAST_LINE_BELOW` under it.
+pub fn result_places(lang: Lang, lines: usize) -> ResultPlaces {
+    let (three, two, again) = match lang {
+        Lang::English => ([358.0, 397.0, 436.0], [377.0, 416.0], 493.0),
+        Lang::Korean => ([358.0, 396.0, 434.0], [375.0, 413.0], 493.0),
+    };
+    ResultPlaces { fix: if lines == 2 { two.to_vec() } else { three.to_vec() }, again }
+}
+
+/// G35 2.2: the text of a fall on its two lines. The first ends with the first colon of the
+/// text; the second starts with the first letter after it, so the space after the colon is on
+/// neither line. Made from the text with its values filled in.
+pub fn fall_lines(text: &str) -> (String, String) {
+    let (head, rest) = text.split_once(':').unwrap_or_else(|| panic!("a text of a fall has a colon: {text:?}"));
+    (format!("{head}:"), rest.trim_start().to_string())
+}
+
+/// G35 2.2: the lines that say what went wrong and what to do, top to bottom, each with the key
+/// it is drawn under and its colour: after a fall its text on two lines (yellow) and the next
+/// line (white); with `fall_none` that text and `next_none`, one line each.
+pub fn fix_lines(fix: &FixLine, w: &Words) -> Vec<(&'static str, String, Rgba)> {
+    let (fall, next) = fix_texts(fix, w);
+    match fix {
+        FixLine::NoFall => vec![("fall_line", fall, YELLOW), ("next_line", next, WHITE)],
+        _ => {
+            let (head, rest) = fall_lines(&fall);
+            vec![("fall_line", head, YELLOW), ("fall_rest", rest, YELLOW), ("next_line", next, WHITE)]
+        }
     }
 }
 
-/// The lines of the result screen, top to bottom; `res_again` only once a press counts. No line
-/// names the seed (G27 2.7).
-pub fn result_lines(m: &Match, again: bool, w: &Words, layout: &Layout) -> Vec<Label> {
-    let [title, distance, fall_y, next_y, counts_y, again_y] = result_baselines(w.lang);
-    let (fall, next) = fix_texts(&fix_line(m), w);
-    let k = m.counts();
+/// The lines of the result screen for a fix line and a distance (mm), top to bottom, at the
+/// places of `result_places`; `res_again` only when `again`.
+pub fn result_labels(fix: &FixLine, mm: u64, again: bool, w: &Words, layout: &Layout) -> Vec<Label> {
+    let places = result_places(w.lang, fix_lines(fix, w).len());
+    result_labels_at(fix, mm, again, w, layout, &places)
+}
+
+/// The same at given places (the checks of G35 3 move them).
+pub fn result_labels_at(fix: &FixLine, mm: u64, again: bool, w: &Words, layout: &Layout, places: &ResultPlaces) -> Vec<Label> {
     let c = |key, text, size, y, colour| Label::centred(layout, key, text, size, SCREEN_W / 2.0, y, colour);
     let mut lines = vec![
-        c("res_title", w.text("res_title", &[]), 30.0, title, LIGHT_GREY),
-        c("res_distance", w.text("res_distance", &[("m", metres(m.distance()))]), 135.0, distance, WHITE),
-        c("fall_line", fall, 24.0, fall_y, YELLOW),
-        c("next_line", next, 24.0, next_y, WHITE),
-        c(
-            "res_counts",
-            w.text(
-                "res_counts",
-                &[
-                    ("swaps", Value::Whole(i64::from(k.swaps))),
-                    ("wasted", Value::Whole(i64::from(k.wasted))),
-                    ("blocked", Value::Whole(i64::from(k.blocked))),
-                ],
-            ),
-            20.0,
-            counts_y,
-            GREY,
-        ),
+        c("res_title", w.text("res_title", &[]), 30.0, TITLE_BASELINE, LIGHT_GREY),
+        c("res_distance", w.text("res_distance", &[("m", metres(mm))]), 135.0, DISTANCE_BASELINE, WHITE),
     ];
+    for ((key, text, colour), &y) in fix_lines(fix, w).into_iter().zip(&places.fix) {
+        lines.push(c(key, text, FIX_SIZE, y, colour));
+    }
     if again {
-        lines.push(c("res_again", w.text("res_again", &[]), 28.0, again_y, YELLOW));
+        lines.push(c("res_again", w.text("res_again", &[]), AGAIN_SIZE, places.again, YELLOW));
     }
     lines
+}
+
+/// The lines of the result screen, top to bottom; `res_again` only once a press counts. No line
+/// names the seed (G27 2.7), and none gives the counts of the match (G35 2.1).
+pub fn result_lines(m: &Match, again: bool, w: &Words, layout: &Layout) -> Vec<Label> {
+    result_labels(&fix_line(m), m.distance(), again, w, layout)
+}
+
+/// G35 2.2: the lines that are not drawn while the name keypad lies over the result screen.
+pub const UNDER_KEYPAD_HIDDEN: [&str; 5] = ["fall_line", "fall_rest", "next_line", "res_again", "res_enter_name"];
+
+/// G35 2.2 and (g): the lines of a result screen as the boxes of the letters the game draws
+/// them with, top to bottom: `res_title`, `res_distance`, the title line of the BEST 3 box
+/// (`board_title` with `board_seed`), each row of the box (its rank, name and distance),
+/// `board_mine`, the lines of `fix_lines` and the last line. The GAMES button is not a line.
+pub fn result_line_boxes(p: &Pictures, layout: &Layout) -> Vec<(String, Area)> {
+    let mut out: Vec<(String, Area)> = Vec::new();
+    let mut title: Option<Area> = None;
+    let mut rows: Vec<(f64, Area)> = Vec::new();
+    for i in &p.items {
+        let (What::Word(k), Draw::Label(l)) = (i.what, &i.draw) else { continue };
+        let Some(b) = l.glyph_box(layout) else { continue };
+        match k {
+            "res_title" | "res_distance" | "board_mine" | "fall_line" | "fall_rest" | "next_line" | "res_again" | "res_enter_name" => out.push((k.to_string(), b)),
+            "board_title" | "board_seed" => title = Some(title.map_or(b, |t| union(t, b))),
+            "board_rank" | "board_name" | "board_distance" => match rows.iter_mut().find(|(y, _)| *y == l.baseline) {
+                Some(r) => r.1 = union(r.1, b),
+                None => rows.push((l.baseline, b)),
+            },
+            _ => {}
+        }
+    }
+    if let Some(t) = title {
+        out.push(("board title line".to_string(), t));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (k, (_, b)) in rows.into_iter().enumerate() {
+        out.push((format!("board row {}", k + 1), b));
+    }
+    out.sort_by(|a, b| a.1 .1.total_cmp(&b.1 .1));
+    out
+}
+
+/// G35 2.2: the gaps of a result screen. Every two lines of `result_line_boxes` keep
+/// `RESULT_LINE_GAP` from each other; under `board_mine` `MINE_LINE_BELOW` stay free to the
+/// highest part of the letters of `fall_line`; over the last line `LAST_LINE_ABOVE` stay free
+/// from the lowest part of the letters of the next line, and under it `LAST_LINE_BELOW` to the
+/// bottom of the screen. Each gap names its limit. The rows of the BEST 3 box stand as before
+/// G35: with a name of the letter that reaches lowest (`lowest_keypad_letter`) in the upper of two
+/// rows, less than `RESULT_LINE_GAP` stays between them, and G35 check 3 does not claim it there.
+pub fn result_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
+    let lines = result_line_boxes(p, layout);
+    let mut out = Vec::new();
+    for (i, a) in lines.iter().enumerate() {
+        out.extend(gaps_to(a, &lines[i + 1..], RESULT_LINE_GAP, false));
+    }
+    if let (Some((_, mine)), Some((_, first))) = (lines.iter().find(|(k, _)| k == "board_mine"), lines.iter().find(|(k, _)| k == "fall_line")) {
+        let free = first.1 - (mine.1 + mine.3);
+        out.push(Gap { a: "board_mine (lowest letters)".to_string(), b: "fall_line (highest letters)".to_string(), gap: free, least: MINE_LINE_BELOW, above: false });
+    }
+    if let Some((k, last)) = lines.iter().find(|(k, _)| k == "res_again" || k == "res_enter_name") {
+        if let Some((_, next)) = lines.iter().find(|(k, _)| k == "next_line") {
+            let free = last.1 - (next.1 + next.3);
+            out.push(Gap { a: "next_line (lowest letters)".to_string(), b: format!("{k} (highest letters)"), gap: free, least: LAST_LINE_ABOVE, above: false });
+        }
+        let free = SCREEN_H - (last.1 + last.3);
+        out.push(Gap { a: format!("{k} (lowest letters)"), b: "the bottom of the screen".to_string(), gap: free, least: LAST_LINE_BELOW, above: false });
+    }
+    out
+}
+
+/// G35 2.2: the letter of the keypad that reaches lowest under its base line when it is drawn as
+/// `l` is (the same size, step and font), with how far it reaches under the base line, from a
+/// measurement of every letter of the keypad; of two that reach as low, the first on the keypad.
+pub fn lowest_keypad_letter(l: &Label, layout: &Layout) -> (char, f64) {
+    let mut lowest: Option<(char, f64)> = None;
+    for c in KEYPAD_ROWS.concat().chars() {
+        let one = Label { text: c.to_string(), ..l.clone() };
+        let b = one.glyph_box(layout).unwrap_or_else(|| panic!("a box of the letter {c:?} of the keypad"));
+        let reach = b.1 + b.3 - one.baseline;
+        if lowest.is_none_or(|(_, r)| reach > r) {
+            lowest = Some((c, reach));
+        }
+    }
+    lowest.expect("a letter of the keypad with a box")
+}
+
+/// G35 check 1: the three cases of a fall, by name.
+pub const FALL_CASES: [&str; 3] = ["crossing", "other", "nobody"];
+
+/// G35 check 1: the fix line of a case of a fall with the values as the screen shows them:
+/// seconds in tenths, the damage of a hit (in tenths, as the rules give it), the HP of the unit
+/// that fell and of the other one (whole HP).
+pub fn shown_fall(case: &str, unit: Unit, secs: i64, damage: i32, hp: i64, other_hp: i64) -> FixLine {
+    let f = Fall { clock: (secs * 6) as u32, unit, damage, hp_before: (hp * 10) as i32, other_hp: Some((other_hp * 10) as i32), crossing: case == "crossing" };
+    match case {
+        "crossing" => FixLine::Crossing(f),
+        "other" => FixLine::Other(f),
+        _ => FixLine::Nobody(f),
+    }
+}
+
+/// G35 check 1: the whole range of each value a fall line shows, in the units of `shown_fall`:
+/// the seconds from 0.0 to 45.0, the three sizes of a hit, the HP of the unit from 1 to full and
+/// the HP of the other one from 1 to full.
+pub fn fall_ranges(unit: Unit) -> [Vec<i64>; 4] {
+    [
+        (0..=450).collect(),
+        [HitSize::Small, HitSize::Medium, HitSize::Big].iter().map(|h| i64::from(h.damage())).collect(),
+        (1..=up(unit.full_hp())).collect(),
+        (1..=up(unit.other().full_hp())).collect(),
+    ]
+}
+
+/// The widths of the lines of `fix_lines` as the result screen draws them, added up.
+pub fn fix_width(fix: &FixLine, w: &Words, layout: &Layout) -> f64 {
+    result_labels(fix, 0, false, w, layout).iter().filter(|l| FIX_LINE_KEYS.contains(&l.key)).map(|l| l.width(layout)).sum()
+}
+
+/// The keys of the drawn lines of `fix_lines`.
+pub const FIX_LINE_KEYS: [&str; 3] = ["fall_line", "fall_rest", "next_line"];
+
+/// G35 check 1: a case of a fall with each value at its longest: the value of its range that
+/// makes the lines widest (the first such one), the others fixed. A value is in one line only,
+/// so each is chosen on its own.
+pub fn longest_fall(case: &str, unit: Unit, w: &Words, layout: &Layout) -> FixLine {
+    let ranges = fall_ranges(unit);
+    let mut v: [i64; 4] = [ranges[0][0], ranges[1][0], ranges[2][0], ranges[3][0]];
+    let make = |v: &[i64; 4]| shown_fall(case, unit, v[0], v[1] as i32, v[2], v[3]);
+    for k in 0..4 {
+        let mut best = (f64::MIN, v[k]);
+        for &x in &ranges[k] {
+            let mut t = v;
+            t[k] = x;
+            let width = fix_width(&make(&t), w, layout);
+            if width > best.0 {
+                best = (width, x);
+            }
+        }
+        v[k] = best.1;
+    }
+    make(&v)
+}
+
+/// G35 check 7: the four cases at their longest, each with the unit whose lines are wider (a
+/// unit that fell and the other one are never the same), with a name for the picture.
+pub fn longest_cases(w: &Words, layout: &Layout) -> Vec<(&'static str, FixLine)> {
+    let mut out = Vec::new();
+    for case in FALL_CASES {
+        let [a, b] = Unit::BOTH.map(|u| longest_fall(case, u, w, layout));
+        out.push((case, if fix_width(&b, w, layout) > fix_width(&a, w, layout) { b } else { a }));
+    }
+    out.push(("none", FixLine::NoFall));
+    out
+}
+
+/// G35: a screen with the lines of `fix_lines` of another fix line, drawn as the result screen
+/// draws them (at the places for their number), in the place of those it has. All else stays.
+pub fn with_fix_lines(p: &Pictures, fix: &FixLine, w: &Words, layout: &Layout) -> Pictures {
+    let mut q = p.clone();
+    let first = q.items.iter().position(|i| matches!(i.what, What::Word(k) if FIX_LINE_KEYS.contains(&k)));
+    q.items.retain(|i| !matches!(i.what, What::Word(k) if FIX_LINE_KEYS.contains(&k)));
+    if let Some(first) = first {
+        let new: Vec<Picture> = result_labels(fix, 0, false, w, layout)
+            .into_iter()
+            .filter(|l| FIX_LINE_KEYS.contains(&l.key))
+            .map(|l| Picture { what: What::Word(l.key), draw: Draw::Label(l) })
+            .collect();
+        q.items.splice(first..first, new);
+    }
+    q
 }
 
 /// The size of the words of the sign: `SIGN_SIZE` in a match, `PREVIEW_SIGN_SIZE` in the preview.
@@ -1008,7 +1224,7 @@ pub fn loading_label(w: &Words, layout: &Layout) -> Label {
 
 /// The result lines of a screen that touch each other (boxes of their glyphs meet or overlap).
 pub fn touching_result_lines(layout: &Layout, p: &Pictures) -> Vec<(&'static str, &'static str)> {
-    const KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again", "res_enter_name"];
+    const KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "fall_rest", "next_line", "res_again", "res_enter_name"];
     let boxes: Vec<(&'static str, (f64, f64, f64, f64))> = p
         .items
         .iter()
@@ -1190,7 +1406,7 @@ pub fn down_scenes(seed: u64) -> Vec<super::view::ViewScene> {
 }
 
 /// The keys of the result lines and of the start band, as parts of the overlap check.
-const RESULT_KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "next_line", "res_counts", "res_again", "res_enter_name"];
+const RESULT_KEYS: [&str; 7] = ["res_title", "res_distance", "fall_line", "fall_rest", "next_line", "res_again", "res_enter_name"];
 const START_KEYS: [&str; 3] = ["start_1", "start_2", "start_line"];
 
 fn label_parts(p: &Pictures, keys: &[&str], layout: &Layout) -> Vec<PagePart> {
@@ -1218,7 +1434,7 @@ pub fn page_screen<S: Store>(page: &Page<S>, look: &Look, talk: &Talk, art: &Art
             for item in &mut p.items {
                 if let (What::Word("res_again"), Draw::Label(l)) = (item.what, &item.draw) {
                     let text = w.text("res_enter_name", &[("seed", Value::Whole(c.seed() as i64))]);
-                    let l = Label::centred(layout, "res_enter_name", text, 28.0, SCREEN_W / 2.0, l.baseline, l.colour);
+                    let l = Label::centred(layout, "res_enter_name", text, AGAIN_SIZE, SCREEN_W / 2.0, l.baseline, l.colour);
                     *item = Picture { what: What::Word("res_enter_name"), draw: Draw::Label(l) };
                 }
             }
@@ -1236,6 +1452,9 @@ pub fn page_screen<S: Store>(page: &Page<S>, look: &Look, talk: &Talk, art: &Art
         parts.extend(layer.parts);
     }
     if let Some(k) = page.keypad() {
+        // G35 2.2: while the keypad lies over the result screen, the lines that say what went
+        // wrong and what to do and the last line are not drawn, so none shows behind it.
+        p.items.retain(|i| !matches!(i.what, What::Word(key) if UNDER_KEYPAD_HIDDEN.contains(&key)));
         let distance = (page.keypad_from() == Some(KeypadFrom::Result)).then(|| page.mine().map_or(m.distance(), |r| r.mm));
         let layer = keypad_layer(k, distance, w, layout);
         p.items.extend(layer.items);
@@ -1398,6 +1617,47 @@ pub fn page_scenes(seed: u64) -> Vec<PageScene> {
         run.idle(90);
         out.push(run.scene(name));
     }
+    out
+}
+
+/// The scenes of G35 check 3 and (j), after a match of `seed` played by the Planner with eleven
+/// rows of the same seed that went further in the store, so that this match is in rank 12: the
+/// first result screen 1.5 s after the match ended (`res_enter_name`, `board_mine` without a
+/// name), the keypad over it with the name of eight W, and the result screen 1, 80 and 90
+/// frames after OK (the last with `board_mine` under that name and with `res_again`).
+pub fn g35_scenes(seed: u64) -> Vec<PageScene> {
+    g35_scenes_named(seed, "WWWWWWWW", None)
+}
+
+/// The scenes of `g35_scenes` with `name` typed on the keypad in place of the eight W, and with
+/// `others`, when given, as the name of each of the eleven other rows in place of ROW1 to ROW11
+/// (G35 check 3 puts the name that reaches lowest in `board_mine` and in the rows over it).
+pub fn g35_scenes_named(seed: u64, name: &str, others: Option<&str>) -> Vec<PageScene> {
+    let mut first = Run::new(seed, MapStore::new());
+    first.play();
+    let mm = first.page.control().real().distance();
+    let mut store = MapStore::new();
+    let row_name = |i: u64| others.map_or_else(|| format!("ROW{}", i + 1), str::to_string);
+    let rows: Vec<Row> = (0..11u64).map(|i| Row { name: row_name(i), mm: mm + 1000 * (i + 1), seed, ms: SCENE_MS - 2000 + i }).collect();
+    store.put(KEY, &format(&rows));
+    let mut run = Run::new(seed, store);
+    run.play();
+    run.idle(90);
+    let mut out = vec![run.scene("g35_rank_12_enter_name")];
+    run.press();
+    run.idle(60);
+    for c in name.chars() {
+        run.key(Physical::Char(c));
+    }
+    run.idle(5);
+    out.push(run.scene("g35_rank_12_keypad"));
+    run.key(Physical::Accept);
+    run.idle(1);
+    out.push(run.scene("g35_rank_12_after_ok_1"));
+    run.idle(79);
+    out.push(run.scene("g35_rank_12_after_ok_80"));
+    run.idle(10);
+    out.push(run.scene("g35_rank_12_after_ok_90"));
     out
 }
 

@@ -39,7 +39,15 @@
 //! measures the rings of the preview over one loop (2.1), and with `--loop` also writes the 111
 //! steps of that loop as `loop_<step>.png` (for the team; not compared).
 //!
-//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>] [--earlier <folder>]`
+//! And those of docs/spec/G35_frontline_swap_result_lines.md: the gaps of 2.2 on every result
+//! screen (`result_gaps`), and after every earlier scene the new pictures of check 7 (the four
+//! cases at their longest, not compared). With `--g35-before <folder>` (check 6) each earlier
+//! picture is compared with the PNG file of the same name in that folder in every channel: a
+//! picture without the result screen must be the same, one with it may differ only in the boxes
+//! of the old lines (`G35_OLD_BOXES`) and of the new ones; a pixel put next to such a box is
+//! found by it once in every run.
+//!
+//! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] [--before <folder>] [--earlier <folder>] [--g35-before <folder>]`
 //! `cargo run --release -p frontline_swap --bin frontline_swap_pics -- <out-folder> [<left> <top>] --rings [--loop]`
 //!
 //! The two optional numbers place the window: its left and top in points, counted from the
@@ -55,7 +63,7 @@ use frontline_swap::board::scores::{part_problems, Part};
 use frontline_swap::board::screen::{
     band_line_gaps, button_box, button_word_boxes, check_scenes, down_label, down_scenes, games_scenes, grown, hidden_on_result, hud_items, is_column,
     is_hud, is_tag, labels, match_items, name_line_space, page_scenes, page_screen, result_column_items, result_hidden_items, result_ring_items,
-    ring_moment, ring_ticks, screen, screen_with_all_tags,
+    ring_moment, ring_ticks, screen, screen_with_all_tags, g35_scenes, longest_cases, result_gaps, with_fix_lines, LAST_LINE_ABOVE, LAST_LINE_BELOW, MINE_LINE_BELOW,
     sign_gaps, sign_of, smallest, start_band_gaps, tag_plates_overlap, touching_result_lines, under_games_button, unit_cover_gaps, wasted_gaps,
     word_scenes, Gap, Talk, BLACK as BOX_BLACK, RING_BOX_GROW, RING_MOMENT_NAME, RING_MOMENT_SEEDS, SIGN_YELLOW, WASTED_ORANGE,
     YELLOW as WORD_YELLOW,
@@ -762,28 +770,236 @@ fn exact(now: &[u8], earlier: &[u8], back: &[u8], words: Option<((usize, usize, 
     Ok(e)
 }
 
+/// G35 check 6 (i): the boxes (x, y, w, h) of the lines that this step changes, as the code at
+/// 9fa5817, the commit before G35, drew them in each picture of the result screen that this
+/// program makes: measured with that code before anything was changed, by a test file that ran
+/// once and was then removed (it is in no commit). The name of the picture without `.png`, the
+/// language, the key of the line (`res_counts` only here, for its old box).
+const G35_OLD_BOXES: [(&str, Lang, &str, f64, f64, f64, f64); 132] = [
+    ("13_over", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("13_over", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("13_over", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("18_result_crossing", Lang::English, "fall_line", 156.96800231933594, 316.0, 646.9119873046875, 26.0),
+    ("18_result_crossing", Lang::English, "next_line", 207.84799194335938, 344.0, 545.1519775390625, 26.0),
+    ("18_result_crossing", Lang::English, "res_counts", 198.6300048828125, 377.15789794921875, 561.8663330078125, 22.105255126953125),
+    ("18_result_crossing", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("19_result_other", Lang::English, "fall_line", 102.93199920654297, 316.0, 754.9840087890625, 25.0),
+    ("19_result_other", Lang::English, "next_line", 234.51199340820313, 344.0, 491.8239440917969, 26.0),
+    ("19_result_other", Lang::English, "res_counts", 221.4300079345703, 377.15789794921875, 516.266357421875, 22.105255126953125),
+    ("19_result_other", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("20_result_nobody", Lang::English, "fall_line", 95.03599548339844, 316.0, 770.7760620117188, 26.0),
+    ("20_result_nobody", Lang::English, "next_line", 163.41200256347656, 344.0, 634.02392578125, 26.0),
+    ("20_result_nobody", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("20_result_nobody", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("21_result_none", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("21_result_none", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("21_result_none", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("21_result_none", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("22_result_0_other_rows", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("22_result_0_other_rows", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("22_result_0_other_rows", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("22_result_0_other_rows", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("23_keypad_empty", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("23_keypad_empty", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("23_keypad_empty", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("23_keypad_empty", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("24_keypad_refused_ok", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("24_keypad_refused_ok", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("24_keypad_refused_ok", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("24_keypad_refused_ok", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("25_keypad_8_letters_w", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("25_keypad_8_letters_w", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("25_keypad_8_letters_w", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("25_keypad_8_letters_w", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("26_result_with_name", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("26_result_with_name", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("26_result_with_name", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("26_result_with_name", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("28_result_1_other_row_rank_1", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("28_result_1_other_row_rank_1", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("28_result_1_other_row_rank_1", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("28_result_1_other_row_rank_1", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("29_result_3_other_rows_rank_1", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("29_result_3_other_rows_rank_1", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("29_result_3_other_rows_rank_1", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("29_result_3_other_rows_rank_1", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("30_result_3_other_rows_rank_4", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("30_result_3_other_rows_rank_4", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("30_result_3_other_rows_rank_4", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("30_result_3_other_rows_rank_4", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("32_games_result_first", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("32_games_result_first", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("32_games_result_first", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("32_games_result_first", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("33_games_result_with_name", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("33_games_result_with_name", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("33_games_result_with_name", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("33_games_result_with_name", Lang::English, "res_again", 275.6186828613281, 439.6000061035156, 409.1080017089844, 29.866668701171875),
+    ("35_games_result_3_other_rows_rank_4", Lang::English, "fall_line", 277.47198486328125, 316.0, 405.90399169921875, 26.0),
+    ("35_games_result_3_other_rows_rank_4", Lang::English, "next_line", 268.8800048828125, 344.0, 423.0880126953125, 26.0),
+    ("35_games_result_3_other_rows_rank_4", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("35_games_result_3_other_rows_rank_4", Lang::English, "res_enter_name", 314.8046875, 441.4666748046875, 331.3426513671875, 27.066650390625),
+    ("38_over_ring_moment", Lang::English, "fall_line", 95.03599548339844, 316.0, 770.7760620117188, 26.0),
+    ("38_over_ring_moment", Lang::English, "next_line", 163.41200256347656, 344.0, 634.02392578125, 26.0),
+    ("38_over_ring_moment", Lang::English, "res_counts", 215.73001098632813, 377.15789794921875, 527.6663818359375, 22.105255126953125),
+    ("13_over", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("13_over", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("13_over", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("18_result_crossing", Lang::Korean, "fall_line", 205.19908142089844, 329.69232177734375, 548.9111938476563, 25.84613037109375),
+    ("18_result_crossing", Lang::Korean, "next_line", 295.5941467285156, 357.69232177734375, 369.0441589355469, 23.076934814453125),
+    ("18_result_crossing", Lang::Korean, "res_counts", 323.3500061035156, 388.5, 313.1499938964844, 20.0),
+    ("18_result_crossing", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("19_result_other", Lang::Korean, "fall_line", 158.81907653808594, 329.69232177734375, 641.6713256835938, 25.846160888671875),
+    ("19_result_other", Lang::Korean, "next_line", 286.0541687011719, 357.69232177734375, 388.1241760253906, 23.076934814453125),
+    ("19_result_other", Lang::Korean, "res_counts", 346.1499938964844, 388.5, 267.5499572753906, 20.0),
+    ("19_result_other", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("20_result_nobody", Lang::Korean, "fall_line", 147.77908325195313, 329.69232177734375, 663.75146484375, 25.846160888671875),
+    ("20_result_nobody", Lang::Korean, "next_line", 270.81414794921875, 357.69232177734375, 418.60418701171875, 23.076934814453125),
+    ("20_result_nobody", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("20_result_nobody", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("21_result_none", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("21_result_none", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("21_result_none", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("21_result_none", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("22_result_0_other_rows", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("22_result_0_other_rows", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("22_result_0_other_rows", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("22_result_0_other_rows", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("23_keypad_empty", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("23_keypad_empty", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("23_keypad_empty", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("23_keypad_empty", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("24_keypad_refused_ok", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("24_keypad_refused_ok", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("24_keypad_refused_ok", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("24_keypad_refused_ok", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("25_keypad_8_letters_w", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("25_keypad_8_letters_w", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("25_keypad_8_letters_w", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("25_keypad_8_letters_w", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("26_result_with_name", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("26_result_with_name", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("26_result_with_name", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("26_result_with_name", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("28_result_1_other_row_rank_1", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("28_result_1_other_row_rank_1", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("28_result_1_other_row_rank_1", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("28_result_1_other_row_rank_1", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("29_result_3_other_rows_rank_1", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("29_result_3_other_rows_rank_1", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("29_result_3_other_rows_rank_1", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("29_result_3_other_rows_rank_1", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("30_result_3_other_rows_rank_4", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("30_result_3_other_rows_rank_4", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("30_result_3_other_rows_rank_4", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("30_result_3_other_rows_rank_4", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("32_games_result_first", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("32_games_result_first", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("32_games_result_first", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("32_games_result_first", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("33_games_result_with_name", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("33_games_result_with_name", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("33_games_result_with_name", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("33_games_result_with_name", Lang::Korean, "res_again", 352.8369445800781, 438.30767822265625, 255.48922729492188, 26.923095703125),
+    ("35_games_result_3_other_rows_rank_4", Lang::Korean, "fall_line", 327.79107666015625, 329.69232177734375, 303.72735595703125, 23.076934814453125),
+    ("35_games_result_3_other_rows_rank_4", Lang::Korean, "next_line", 338.878173828125, 357.69232177734375, 282.4761962890625, 25.84613037109375),
+    ("35_games_result_3_other_rows_rank_4", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+    ("35_games_result_3_other_rows_rank_4", Lang::Korean, "res_enter_name", 384.616943359375, 438.30767822265625, 188.69842529296875, 26.923095703125),
+    ("38_over_ring_moment", Lang::Korean, "fall_line", 147.77908325195313, 329.69232177734375, 663.75146484375, 25.846160888671875),
+    ("38_over_ring_moment", Lang::Korean, "next_line", 270.81414794921875, 357.69232177734375, 418.60418701171875, 23.076934814453125),
+    ("38_over_ring_moment", Lang::Korean, "res_counts", 340.4499816894531, 388.5, 278.9499816894531, 20.0),
+];
+
+/// G35 (i): a box of a line may be widened by this much on each side, for the smooth edges of
+/// its letters (to whole pixels).
+const G35_EDGE: f64 = 1.0;
+
+/// G35 (i): the keys of the lines whose boxes count as they are drawn now.
+const G35_NEW_KEYS: [&str; 5] = ["fall_line", "fall_rest", "next_line", "res_again", "res_enter_name"];
+
+/// The old boxes of `G35_OLD_BOXES` of one picture in one language.
+fn g35_old_boxes(stem: &str, lang: Lang) -> Vec<Area> {
+    G35_OLD_BOXES.iter().filter(|r| r.0 == stem && r.1 == lang).map(|r| (r.3, r.4, r.5, r.6)).collect()
+}
+
+/// What the comparison of G35 (i) found in one picture: the pixels that differ in any channel,
+/// those of them outside every box, the first of those with its red, green and blue before and
+/// now, the largest difference of a channel among them, and how many of them lie in the box of a
+/// word or number that the picture draws (the kind of (h)), with the names of those boxes.
+#[derive(Debug, Default, PartialEq)]
+struct G35Changes {
+    changed: usize,
+    outside: usize,
+    first: Option<(usize, usize, [u8; 3], [u8; 3])>,
+    most: u8,
+    in_words: usize,
+    words: Vec<String>,
+}
+
+/// G35 (i): `now` against `old` (rows from the top), each box widened by `G35_EDGE`. `words` are
+/// the boxes of the words and numbers the picture draws, by name, as they are (not widened).
+fn g35_changes(now: &[u8], old: &[u8], boxes: &[Area], words: &[(String, Area)]) -> Result<G35Changes, String> {
+    full_size(&[("now", now), ("earlier", old)])?;
+    let inside = |bs: &[Area], x: usize, y: usize| {
+        bs.iter().any(|&b| {
+            let (x0, y0, x1, y1) = pixels_of(b, G35_EDGE);
+            x >= x0 && x < x1 && y >= y0 && y < y1
+        })
+    };
+    let mut c = G35Changes::default();
+    for (x, y) in differ_at(now, old) {
+        c.changed += 1;
+        if inside(boxes, x, y) {
+            continue;
+        }
+        c.outside += 1;
+        let i = (y * SCREEN_W as usize + x) * 4;
+        let (before, after) = ([old[i], old[i + 1], old[i + 2]], [now[i], now[i + 1], now[i + 2]]);
+        c.most = c.most.max((0..3).map(|k| before[k].abs_diff(after[k])).max().unwrap_or(0));
+        let named: Vec<&String> = words
+            .iter()
+            .filter(|(_, b)| {
+                let (x0, y0, x1, y1) = pixels_of(*b, 0.0);
+                x >= x0 && x < x1 && y >= y0 && y < y1
+            })
+            .map(|(n, _)| n)
+            .collect();
+        if !named.is_empty() {
+            c.in_words += 1;
+        }
+        for n in named {
+            if !c.words.contains(n) {
+                c.words.push(n.clone());
+            }
+        }
+        c.first.get_or_insert((x, y, before, after));
+    }
+    Ok(c)
+}
+
 /// The options of the program after the output folder: `--before <folder>` (G26 check 3),
-/// `--earlier <folder>` (G34 check 2), `--rings` and `--loop` (G34 2.1). What is left are the
-/// two numbers of the window place.
+/// `--earlier <folder>` (G34 check 2), `--g35-before <folder>` (G35 check 6), `--rings` and
+/// `--loop` (G34 2.1). What is left are the two numbers of the window place.
 struct Options {
     before: Option<PathBuf>,
     earlier: Option<PathBuf>,
+    g35_before: Option<PathBuf>,
     rings: bool,
     loop_pngs: bool,
     place_args: Vec<String>,
 }
 
 fn options(args: &[String]) -> Options {
-    let mut o = Options { before: None, earlier: None, rings: false, loop_pngs: false, place_args: Vec::new() };
+    let mut o = Options { before: None, earlier: None, g35_before: None, rings: false, loop_pngs: false, place_args: Vec::new() };
     let mut k = 0;
     while k < args.len() {
         match args[k].as_str() {
-            name @ ("--before" | "--earlier") => {
+            name @ ("--before" | "--earlier" | "--g35-before") => {
                 let folder = PathBuf::from(args.get(k + 1).filter(|d| !d.is_empty()).unwrap_or_else(|| panic!("give the folder after {name}")));
-                if name == "--before" {
-                    o.before = Some(folder);
-                } else {
-                    o.earlier = Some(folder);
+                match name {
+                    "--before" => o.before = Some(folder),
+                    "--earlier" => o.earlier = Some(folder),
+                    _ => o.g35_before = Some(folder),
                 }
                 k += 2;
                 continue;
@@ -1138,6 +1354,28 @@ async fn main() {
         scenes.push(Scene { name: s.name, control: s.control, look: s.look, talk: s.talk, pictures, parts: Vec::new(), page: String::new() });
     }
     writeln!(summary, "G34 2.4 new pictures: {} scenes from number {}: {}", scenes.len() - first_new, first_new + 1, scenes[first_new..].iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
+    // G35 (j): the new pictures of check 7, after every earlier scene, so the names of the
+    // earlier pictures stay; not compared with earlier ones. The result screen of a match in rank
+    // 12 under the name of eight W (so with board_mine and res_again), drawn as the game draws it,
+    // with the lines of each of the four cases at their longest in place of its own.
+    let first_g35 = scenes.len();
+    let rank_12 = g35_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "g35_rank_12_after_ok_90").expect("the scene of rank 12");
+    let (base, base_parts) = page_screen(&rank_12.page, &rank_12.look, &rank_12.talk, &art.art, &layout, &words);
+    for (case, fix) in longest_cases(&words, &layout) {
+        let pictures = with_fix_lines(&base, &fix, &words, &layout);
+        // The parts of the overlap check with the lines of this case.
+        let mut parts: Vec<Part> = base_parts.iter().filter(|p| !G35_NEW_KEYS[..3].contains(&p.name.as_str())).cloned().collect();
+        for item in &pictures.items {
+            if let (What::Word(k), Draw::Label(l)) = (item.what, &item.draw) {
+                if G35_NEW_KEYS[..3].contains(&k) {
+                    parts.extend(l.glyph_box(&layout).map(|area| Part { name: k.to_string(), area, inner: Vec::new() }));
+                }
+            }
+        }
+        let page = format!(" G35 (j): the case {case} at its longest; this match in rank 12 as WWWWWWWW");
+        scenes.push(Scene { name: format!("result_longest_{case}"), control: rank_12.page.control().clone(), look: rank_12.look.clone(), talk: rank_12.talk.clone(), pictures, parts, page });
+    }
+    writeln!(summary, "G35 (j) new pictures: {} scenes from number {}: {}", scenes.len() - first_g35, first_g35 + 1, scenes[first_g35..].iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
     // G19 2.2, 2.3, 2.4 and 2.8 in every scene where they apply; below a limit the program ends
     // with a failure that names the scene.
     let checks: [(&str, fn(&Pictures, &frontline_swap::board::view::Art, &Opaque, &glyph_sheet::Layout) -> Vec<Gap>); 4] = [
@@ -1259,6 +1497,45 @@ async fn main() {
     for u in &under_button {
         writeln!(summary, "TEXT UNDER THE GAMES BUTTON: {u}").unwrap();
     }
+    // G35 2.2: the gaps of every scene of the result screen (`result_gaps`), with the smallest
+    // between two lines, the least space under `board_mine` and the least spaces over and under
+    // the last line. The gaps with a limit of their own are told apart by their names
+    // (`MINE_LINE_BELOW` and `LAST_LINE_BELOW` are both 16 px).
+    let mut g35_failed: Vec<String> = Vec::new();
+    let mut g35_least: Option<(String, Gap)> = None;
+    let (mut g35_gaps, mut g35_result_scenes, mut g35_above, mut g35_below) = (0, 0, f64::MAX, f64::MAX);
+    let mut g35_mine: Option<(String, f64)> = None;
+    for s in &scenes {
+        if !s.pictures.items.iter().any(|i| i.what == What::WordBox("result_layer")) {
+            continue;
+        }
+        g35_result_scenes += 1;
+        for g in result_gaps(&s.pictures, &layout) {
+            g35_gaps += 1;
+            if !g.ok() {
+                g35_failed.push(format!("2.2 {} {}", s.name, g.line()));
+            }
+            if g.a == "board_mine (lowest letters)" {
+                if g35_mine.as_ref().is_none_or(|(_, m)| g.gap < *m) {
+                    g35_mine = Some((s.name.clone(), g.gap));
+                }
+            } else if g.a == "next_line (lowest letters)" {
+                g35_above = g35_above.min(g.gap);
+            } else if g.b == "the bottom of the screen" {
+                g35_below = g35_below.min(g.gap);
+            } else if g35_least.as_ref().is_none_or(|(_, l)| g.gap < l.gap) {
+                g35_least = Some((s.name.clone(), g));
+            }
+        }
+    }
+    writeln!(
+        summary,
+        "G35 2.2 gaps of the result screens: {g35_gaps} gaps in {g35_result_scenes} scenes; the smallest between two lines {}; under board_mine at least {} ({MINE_LINE_BELOW}); over the last line at least {g35_above:.1} px ({LAST_LINE_ABOVE}), under it at least {g35_below:.1} px ({LAST_LINE_BELOW}); below a limit: {}",
+        g35_least.as_ref().map_or("none".to_string(), |(n, g)| format!("in {n}: {}", g.line())),
+        g35_mine.as_ref().map_or("no scene with board_mine".to_string(), |(n, m)| format!("{m:.1} px in {n}")),
+        g35_failed.len()
+    )
+    .unwrap();
     let mut all_inside = true;
     let mut none_touch = true;
     let mut none_overlap = true;
@@ -1326,6 +1603,10 @@ async fn main() {
     let mut exact_same: Vec<String> = Vec::new();
     let mut exact_changed: Vec<String> = Vec::new();
     let mut unit_checked = false;
+    // G35 check 6 (i).
+    let mut g35_same: Vec<String> = Vec::new();
+    let mut g35_changed: Vec<String> = Vec::new();
+    let mut g35_planted = false;
     while next < scenes.len() && get_time() - start < TIME_LIMIT {
         let scene = &scenes[next];
         let (name, c, look, talk, pictures) = (&scene.name, &scene.control, &scene.look, &scene.talk, &scene.pictures);
@@ -1733,6 +2014,102 @@ async fn main() {
                     }
                 }
             }
+            // G35 check 6 (i): the picture against the one of the same name in the folder of the
+            // commit before G35. A picture without the dark layer of the result screen is the same
+            // in every pixel; one with it differs only in the boxes of the old lines (as the code
+            // before G35 drew them, `G35_OLD_BOXES`) and of the lines of `G35_NEW_KEYS` as drawn
+            // now, each widened by `G35_EDGE`. Under the keypad the new picture draws none of these
+            // lines, so there only the old boxes count.
+            if let (Some(folder), true) = (&opts.g35_before, next < first_g35) {
+                let now = top_down(&img.bytes);
+                let stem = file.trim_end_matches(".png");
+                let result = pictures.items.iter().any(|i| i.what == What::WordBox("result_layer"));
+                let old_boxes = if result { g35_old_boxes(stem, words.lang) } else { Vec::new() };
+                let new_boxes: Vec<Area> = if result {
+                    pictures
+                        .items
+                        .iter()
+                        .filter_map(|i| match (i.what, &i.draw) {
+                            (What::Word(k), Draw::Label(l)) if G35_NEW_KEYS.contains(&k) => l.glyph_box(&layout),
+                            _ => None,
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let boxes: Vec<Area> = old_boxes.iter().chain(new_boxes.iter()).copied().collect();
+                let word_boxes: Vec<(String, Area)> = pictures
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.draw, Draw::Label(_) | Draw::Shape(Shape::Text { .. })))
+                    .filter_map(|i| picture_bounds(&layout, &i.draw).map(|b| (format!("{:?} at x {:.1}, y {:.1}, {:.1} x {:.1}", i.what, b.0, b.1, b.2, b.3), b)))
+                    .collect();
+                let old = std::fs::read(folder.join(&file)).ok().and_then(|b| Image::from_file_with_format(&b, Some(ImageFormat::Png)).ok());
+                match old.map(|o| g35_changes(&now, &o.bytes, &boxes, &word_boxes).map(|c| (c, o))) {
+                    None => g35_failed.push(format!("check 6: {file} not found in the earlier folder")),
+                    Some(Err(why)) => {
+                        writeln!(summary, "G35 check 6: {file}: FAILED: {why}").unwrap();
+                        g35_failed.push(format!("check 6 {file}: {why}"));
+                    }
+                    Some(Ok((c, _))) if c.changed == 0 => g35_same.push(file.clone()),
+                    Some(Ok((c, old))) => {
+                        writeln!(
+                            summary,
+                            "G35 check 6: {file}: {}; boxes {} old and {} new; {} pixels changed, {} outside the boxes{}",
+                            if result { "result screen" } else { "NOT a result screen" },
+                            old_boxes.len(),
+                            new_boxes.len(),
+                            c.changed,
+                            c.outside,
+                            c.first.map_or(String::new(), |(x, y, b, a)| format!(
+                                " (the first at x {x}, y {y}: before {b:?}, now {a:?}; the largest difference of a channel outside {}; {} of them in the box of a word or number: {})",
+                                c.most,
+                                c.in_words,
+                                c.words.join("; ")
+                            ))
+                        )
+                        .unwrap();
+                        if c.outside > 0 {
+                            g35_failed.push(format!("check 6 {file}: {} pixels outside the boxes, the first {:?}", c.outside, c.first));
+                        }
+                        g35_changed.push(file.clone());
+                        // Once: the check can fail. A copy with one more changed pixel put next to a
+                        // new box, just outside it, gives one more pixel outside (nothing of it is
+                        // written).
+                        if !g35_planted {
+                            if let Some(b) = new_boxes.first() {
+                                let (x0, y0, _, y1) = pixels_of(*b, G35_EDGE);
+                                if x0 > 0 {
+                                    let (x, y) = (x0 - 1, (y0 + y1) / 2);
+                                    let mut planted = now.clone();
+                                    let i = (y * SCREEN_W as usize + x) * 4;
+                                    for k in 0..3 {
+                                        planted[i + k] = 255 - old.bytes[i + k];
+                                    }
+                                    let p = g35_changes(&planted, &old.bytes, &boxes, &word_boxes).unwrap_or_default();
+                                    let found = p.outside == c.outside + 1;
+                                    writeln!(
+                                        summary,
+                                        "G35 check 6, the check can fail: {file}: one changed pixel put at x {x}, y {y}, next to the box of a new line (x {:.1}, y {:.1}, {:.1} x {:.1}, widened by {G35_EDGE} px), outside it: {} outside before, {} with it ({}); not written",
+                                        b.0,
+                                        b.1,
+                                        b.2,
+                                        b.3,
+                                        c.outside,
+                                        p.outside,
+                                        if found { "found" } else { "NOT FOUND" }
+                                    )
+                                    .unwrap();
+                                    if !found {
+                                        g35_failed.push(format!("check 6: the pixel put next to a box in {file} was not found"));
+                                    }
+                                    g35_planted = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // G34 check 2 (j), once: a pixel put into the middle of BIG is found by the same
             // comparison (on a copy; nothing of it is written).
             if !unit_checked && c.preview().is_none() && c.real().phase() != Phase::Over && !pictures.items.iter().any(|i| matches!(i.what, What::WordBox("result_layer" | "name_layer"))) {
@@ -1909,6 +2286,28 @@ async fn main() {
         if g34_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g34_failed:?}") }
     )
     .unwrap();
+    if let Some(folder) = &opts.g35_before {
+        if !g35_planted {
+            g35_failed.push("check 6: the pixel next to a box was not tried".to_string());
+        }
+        writeln!(
+            summary,
+            "G35 check 6 against the earlier folder {:?}: {} pictures changed: {}; {} the same in every pixel",
+            folder.file_name().unwrap_or_default(),
+            g35_changed.len(),
+            g35_changed.join(" "),
+            g35_same.len()
+        )
+        .unwrap();
+    }
+    writeln!(
+        summary,
+        "G35 checks of the picture program (2.2{}; letters asked for that were not made while loading: {}): {}",
+        if opts.g35_before.is_some() { ", check 6 against the earlier folder" } else { "" },
+        digits.misses(),
+        if g35_failed.is_empty() { "all pass".to_string() } else { format!("FAILED: {g35_failed:?}") }
+    )
+    .unwrap();
     match &lowest_share {
         Some((share, file, word, b)) => writeln!(
             summary,
@@ -2013,10 +2412,11 @@ async fn main() {
         || !g24_failed.is_empty()
         || !g26_failed.is_empty()
         || !g34_failed.is_empty()
+        || !g35_failed.is_empty()
     {
         eprint!("{summary}");
         eprintln!(
-            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}, G34 checks failed {g34_failed:?}",
+            "pictures {next}/{}, empty {empty}, glyphs not baked {}, sheets the same {sheets_same}, G19 checks below a limit {g19_failed:?}, G22 checks failed {g22_failed:?}, G24 checks failed {g24_failed:?}, G26 checks failed {g26_failed:?}, G34 checks failed {g34_failed:?}, G35 checks failed {g35_failed:?}",
             scenes.len(),
             digits.misses()
         );
@@ -2109,5 +2509,27 @@ mod tests {
             assert!(exact(&full, &full, &full, Some((b, &full, &bad))).is_err(), "put back without the words of {n} bytes");
             assert!(exact(&bad, &bad, &bad, Some((b, &bad, &bad))).is_err(), "all of {n} bytes");
         }
+    }
+
+    /// G35 check 6 (i) can fail: a changed pixel in a box, or in the 1 px around it, is allowed;
+    /// one more pixel next to that, outside it, is found and named; a short picture is an error.
+    #[test]
+    fn g35_comparison_finds_a_pixel_next_to_a_box() {
+        let old = blank();
+        let b = (100.0, 200.0, 50.0, 20.0);
+        let put = |p: &mut Vec<u8>, x: usize, y: usize| p[(y * SCREEN_W as usize + x) * 4] = 9;
+        let mut now = old.clone();
+        put(&mut now, 120, 210);
+        put(&mut now, 99, 210);
+        let c = g35_changes(&now, &old, &[b], &[]).unwrap();
+        assert_eq!((c.changed, c.outside), (2, 0));
+        put(&mut now, 98, 210);
+        let c = g35_changes(&now, &old, &[b], &[("far".to_string(), (90.0, 205.0, 5.0, 10.0))]).unwrap();
+        assert_eq!((c.changed, c.outside, c.first, c.most, c.in_words), (3, 1, Some((98, 210, [0, 0, 0], [9, 0, 0])), 9, 0));
+        assert!(c.words.is_empty());
+        // The same pixel in the box of a word is still outside, and that word is named.
+        let c = g35_changes(&now, &old, &[b], &[("far".to_string(), (90.0, 205.0, 5.0, 10.0)), ("near".to_string(), (97.0, 205.0, 2.0, 10.0))]).unwrap();
+        assert_eq!((c.outside, c.in_words, c.words), (1, 1, vec!["near".to_string()]));
+        assert!(g35_changes(&now[4..], &old, &[b], &[]).is_err());
     }
 }
