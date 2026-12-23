@@ -94,7 +94,7 @@ pub const HANGUL_PLACES: &[(Place, &str)] = &[
 /// The 8 headings of the README (G0 section 2.3), in their order. Sub-headings (`###`) may stand
 /// between them.
 pub const README_HEADINGS: [&str; 8] = [
-    "# Gold Keeper and Frontline Swap",
+    "# One Button, Big Choices: Gold Keeper & Frontline Swap",
     "## What the two games are",
     "## Run it",
     "## Check it",

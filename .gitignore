@@ -3,5 +3,6 @@ target/
 **/target/
 
 # Editor and system caches
-.idea/
+.idea/.gitignore
+.idea/workspace.xml
 .DS_Store

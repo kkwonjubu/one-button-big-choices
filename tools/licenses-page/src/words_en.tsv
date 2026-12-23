@@ -4,7 +4,7 @@ back	Back to start
 intro	Gold Keeper and Frontline Swap are unofficial games. This page lists what is in the two web builds.
 mit	The code and text written for this repository are under the MIT License (LICENSE in the repository). That license does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; their terms are below.
 riot_ko	-
-air_line	HOLD
+air_line	The code, tests, pages and session notes were written in JetBrains Air sessions. Some of the words on the pages follow our earlier public version of the two games.
 h_art	1. Art
 art_ko	-
 art_groups	The pictures were made with AI image tools and image scripts, in three groups: a Higgsfield 2D output (OpenAI GPT Image 2.6), processed; frames rendered with Blender (bpy) scripts from 3D models made with Hyper3D Rodin 2.5 via Higgsfield; and images made with Blender (bpy) scripts and ImageMagick commands. The table names the way for each file.

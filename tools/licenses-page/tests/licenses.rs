@@ -300,9 +300,21 @@ fn check7_no_hold_and_no_placeholder() {
         assert!(!own.contains('{') && !own.contains('}'), "{}: a placeholder is left", lang.set());
         assert!(!own.contains("<script"), "no JavaScript");
     }
-    assert_eq!(word(Lang::En, "air_line"), "HOLD");
-    assert_eq!(word(Lang::Ko, "air_line"), "HOLD");
-    println!("check7: the word HOLD is on neither page (HOLDERS in license texts is another word); no {{ or }} outside the style and the license texts");
+    // G25 2.3: `air_line` is the line of the block of G25 2.3, two sentences; the README has the
+    // first sentence once and the second not at all; each page has the whole text of its language
+    // once (the Korean text from its word file).
+    let g25 = read("docs/spec/G25_readme_booth_licenses_words.md");
+    let air_en = g25.split_once("### 2.3 ").unwrap().1.split_once("```\n").unwrap().1.split_once("\n```").unwrap().0;
+    assert_eq!(word(Lang::En, "air_line"), air_en);
+    let (first, second) = air_en.split_once(". ").expect("two sentences");
+    let readme = read("README.md");
+    assert_eq!(readme.matches(&format!("{first}.")).count(), 1, "README: the first sentence of air_line once");
+    assert_eq!(readme.matches(second).count(), 0, "README: the second sentence of air_line not at all");
+    for lang in LANGS {
+        let text = word(lang, "air_line");
+        assert_eq!(unescape(&page(lang)).matches(text.as_str()).count(), 1, "{}: the air_line text once", lang.set());
+    }
+    println!("check7: the word HOLD is on neither page (HOLDERS in license texts is another word); no {{ or }} outside the style and the license texts; air_line is the line of G25 2.3, its first sentence once in the README and its second not there, its whole text once on each page");
 }
 
 #[test]
@@ -398,6 +410,11 @@ fn check10_the_two_word_files() {
         let at = table.iter().position(|(key, _)| *key == k).expect("a G30 row has its key in G16 section 3");
         table[at].1 = t;
     }
-    assert_eq!(en, table, "the English file is the table of G16 section 3, with the two rows of G30 2.3");
-    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of G16 section 3 with the rows sound_1 and loader_swap of G30 2.3", en.len());
+    // G25 2.3: the row `air_line` comes from the block of G25 2.3 (G16 section 3 holds HOLD there).
+    let g25 = read("docs/spec/G25_readme_booth_licenses_words.md");
+    let air = g25.split_once("### 2.3 ").unwrap().1.split_once("```\n").unwrap().1.split_once("\n```").unwrap().0;
+    let at = table.iter().position(|(key, _)| key == "air_line").expect("air_line in G16 section 3");
+    table[at].1 = air.to_string();
+    assert_eq!(en, table, "the English file is the table of G16 section 3, with the two rows of G30 2.3 and air_line of G25 2.3");
+    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of G16 section 3 with the rows sound_1 and loader_swap of G30 2.3 and air_line of G25 2.3", en.len());
 }

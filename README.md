@@ -1,8 +1,8 @@
-# Gold Keeper and Frontline Swap
+# One Button, Big Choices: Gold Keeper & Frontline Swap
 
 ## What the two games are
 
-Two short booth games for a phone or a laptop. Each game is played with one button, a match lasts 45 seconds, and a scoreboard follows both games on a second screen.
+Two short one-button games for the computer at a Cloud9 booth. A match lasts 45 seconds, and a second screen shows the scores. Each press is a choice: stay for more gold or leave, and who stands in front. They are a hackathon entry, not affiliated with Cloud9 or JetBrains.
 
 | Gold Keeper | Frontline Swap |
 |---|---|
@@ -22,10 +22,20 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36, 40, 41 and 42 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41 and 42 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39 and 41 |
-| The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
-| The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
+| The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18, 24 and 43 |
+| The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26, 27 and 43 |
+
+### Made for a booth
+
+| At a booth | What is here for it | Where to see it (parts are those of the session notes) |
+|---|---|---|
+| People wait in line | A match takes 45 seconds, and a second monitor shows today's best score, the one to beat. | `web_en/board.html`; parts 3, 9 and 16 |
+| Nobody has time to explain the rules | Each card on the menu plays a short clip of its game, with one line that says when to press. | `web_en/index.html`; parts 16 and 23 |
+| There may be no internet | Once the server is built, the booth computer serves every page and file itself. | `tools/booth-serve/`, `BOOTH.md`; part 18 |
+| One player leaves, the next one comes | After 20 seconds without input between matches, the game forgets the name and goes back to the menu; the scores stay. | `games/gold-keeper/tests/booth.rs`, `games/frontline-swap/tests/booth.rs`; part 14 |
+| A game crashes | The page tries to start it again after 5 seconds, at most 3 times in 2 minutes; scores already on the board stay. | `web/shared/shell.js`; part 15 |
 
 ## Run it
 
@@ -35,14 +45,11 @@ You need a desktop browser and Rust 1.100.0. From the top of the repository, sta
 cargo run --release --locked -p booth-serve
 ```
 
-Then open http://127.0.0.1:8080/ in the browser. The web files are committed, so nothing else is built. The first start compiles the server; here that took 1.5 s.
-
-To play, press Space, click or tap.
+Then open http://127.0.0.1:8080/ in a browser on the same computer; phones cannot reach it. To play, press Space, click or tap. The web files are committed; only the server is compiled, here in 1.5 s.
 
 - The Korean set: `cargo run --release --locked -p booth-serve -- 127.0.0.1:8080 web`.
 - A day at a booth: `BOOTH.md`.
 - Each game in a native window, for development: `cargo run --release --locked -p gold_keeper --bin gold_keeper` and `cargo run --release --locked -p frontline_swap --bin frontline_swap` (add `--features korean` for Korean words).
-- The preview clip frames and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`).
 
 ## Check it
 
@@ -57,13 +64,10 @@ Run these at the top of the repository:
 | The default seed of Frontline Swap | `cargo test --locked -p frontline_swap --test rules seed_rule -- --nocapture` | The rule gives 2287. This match was picked from 10,000: in it a scripted player that does nothing after the start walks 38.1% as far as one that plans its swaps. Over seeds 1 to 500 it is 68.6% |
 | The licenses pages | `cargo run --locked -p licenses-page -- check` | Both pages equal what the writer gives, and both notice files equal the toolchain's |
 | The whole repository | `cargo run --release --locked -p repo-check -- --words FILE` | `16 checks: 16 ok, 0 FAIL, 0 SKIPPED` |
+| The same, without the private word list | `cargo run --release --locked -p repo-check` | `0 FAIL, 1 SKIPPED`; `0 FAIL, 2 SKIPPED` (the second is the line for `docs/third-party.tsv`) where the crate sources or the toolchain files are not on the machine |
 | The booth soak, 10 minutes | `cargo test --release --locked -p booth-serve --test soak` | The last line starts with `soak: pass` |
 
-The reference file tests in the workspace runs compare each file with what the rules give, byte for byte.
-
-The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED. Its line for `docs/third-party.tsv` also says SKIPPED where the crate sources or the toolchain files are not on the machine.
-
-The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2287; tests keep both fixed.
+The reference file tests in the workspace runs compare each file with what the rules give, byte for byte. The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2287; tests keep both fixed. The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED.
 
 ## Build the web files
 
@@ -80,7 +84,7 @@ RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap
 cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web_en/frontline-swap/frontline_swap.wasm
 ```
 
-The two path remaps keep home folder paths out of the files. The other files of the web sets are not built: they are pages and scripts kept in the repository, copies of files under `materials/`, and the files listed in `docs/third-party.tsv`.
+The two path remaps keep home folder paths out of the files. The other files of the web sets are not built: they are pages and scripts kept in the repository, copies of files under `materials/`, and the files listed in `docs/third-party.tsv`. On a Mac with Apple silicon, the same toolchain version gives the same bytes in any folder.
 
 | File | SHA-256 |
 |---|---|
@@ -89,14 +93,14 @@ The two path remaps keep home folder paths out of the files. The other files of 
 | `web/frontline-swap/frontline_swap.wasm` | `4e97bb0bd641290cfa41b8628c820a9dd9c6b03a6ed6e9300505c983db39cd7c` |
 | `web_en/frontline-swap/frontline_swap.wasm` | `4d3c1371d91cb924123cd22683b4e0350e239edae2f1b76dd596f6926f9a88dc` |
 
-On a Mac with Apple silicon, the same toolchain version gives the same bytes in any folder.
-
 ## How it was built
 
 | Path | What it holds |
 |---|---|
 | `.gitignore` | The build folders and editor files git leaves out |
+| `.idea/` | The project files the IDE made for this folder |
 | `AGENTS.md` | The house rules for every change |
+| `AI_SHOWCASE.md` | How we used JetBrains Air: one step, four moments |
 | `BOOTH.md` | The guide for the people at the booth |
 | `Cargo.lock` | The exact versions of the Rust crates |
 | `Cargo.toml` | The workspace and its members |
@@ -115,7 +119,7 @@ The code, tests, pages and session notes were written in JetBrains Air sessions.
 
 Brought in unchanged:
 
-- the design specs in `docs/spec/`, written by the project team as requirements;
+- the design specs in `docs/spec/`, written as requirements with AI agents outside JetBrains Air;
 - the materials in `materials/`, with their license texts and provenance table in `materials/licenses/`;
 - the engine's browser files `gl.js` and `audio.js` and the Rust notice file `licenses-rust-std.html`, listed in `docs/third-party.tsv`;
 - the Korean word files that stand next to the sources, each byte-same to its file in `docs/spec/`:
@@ -127,11 +131,11 @@ Brought in unchanged:
 
 The English words on the screens come from the tables of the design specs; the English word files were written out from those tables.
 
-The rules, the screens and most of the words on them follow an earlier public version of the two games by the same team; the game pictures, sounds and font are the same files.
+The rules, the screens and most of the words on them follow our earlier public version of the two games, made with AI agents outside JetBrains tools in December 2026 during this hackathon; the font, 25 of 26 game pictures and 5 of 9 sounds are the same files.
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language) are in `materials/captures/`.
+The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language) are in `materials/captures/`. The preview clip frames and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`).
 
 The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 
@@ -139,10 +143,8 @@ The game art was made with AI image tools and image scripts; the loading covers 
 
 `LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; their terms are on the licenses pages.
 
-The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (English), linked from each menu page, list the pictures, sounds, font, Rust crates and browser files of the web builds with their license texts; `licenses-rust-std.html` next to each is the notice file of the Rust standard library, copied unchanged from the toolchain.
-
-The pages are written by `tools/licenses-page` (standard library only): `cargo run --locked -p licenses-page -- write` writes both pages, and `cargo run --locked -p licenses-page -- check` checks that the committed pages equal what it would write and that both copies of the notice file equal the toolchain's.
-
-`materials/licenses/` holds the license texts of the sound packs and the font; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere, with their SHA-256 and source.
+The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (English), linked from each menu page, list the pictures, sounds, font, Rust crates and browser files of the web builds with their license texts; `licenses-rust-std.html` next to each is the notice file of the Rust standard library, copied unchanged from the toolchain. The pages are written by `tools/licenses-page` (standard library only): `cargo run --locked -p licenses-page -- write` writes both; the command that checks them is under "Check it". `materials/licenses/` holds the license texts of the sound packs and the font; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere, with their SHA-256 and source.
 
 This game bundle isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+[JetBrains](https://www.jetbrains.com/) and JetBrains Air are trademarks of JetBrains s.r.o.

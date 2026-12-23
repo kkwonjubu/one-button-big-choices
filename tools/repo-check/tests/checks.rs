@@ -178,7 +178,7 @@ fn png(extra: &[u8]) -> Vec<u8> {
 fn readme(fx: &Fx) -> String {
     let sha = |p: &str| sha256(&std::fs::read(fx.dir.join(p)).unwrap());
     format!(
-        "# Gold Keeper and Frontline Swap\n\nTwo made-up games.\n\n## What the two games are\n\nA made-up line.\n\n## Run it\n\nOpen `web/index.html` with a server.\n\n## Check it\n\n| File | SHA-256 |\n|---|---|\n| `web/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web/frontline-swap/frontline_swap.wasm` | `{}` |\n| `web_en/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web_en/frontline-swap/frontline_swap.wasm` | `{}` |\n\nThe reference file `games/a/tests/data/a_autoplay.txt` (SHA-256 `{}`).\n\n## Build the web files\n\n```\n# build\ncargo build\ncp target/x.wasm web/gold-keeper/gold_keeper.wasm\n```\n\n## How it was built\n\nSee `docs/air-sessions/05.md`.\n\n## Materials\n\n{ART_LINE}\n\n## Licenses\n\n{RIOT}\n",
+        "# One Button, Big Choices: Gold Keeper & Frontline Swap\n\nTwo made-up games.\n\n## What the two games are\n\nA made-up line.\n\n## Run it\n\nOpen `web/index.html` with a server.\n\n## Check it\n\n| File | SHA-256 |\n|---|---|\n| `web/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web/frontline-swap/frontline_swap.wasm` | `{}` |\n| `web_en/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web_en/frontline-swap/frontline_swap.wasm` | `{}` |\n\nThe reference file `games/a/tests/data/a_autoplay.txt` (SHA-256 `{}`).\n\n## Build the web files\n\n```\n# build\ncargo build\ncp target/x.wasm web/gold-keeper/gold_keeper.wasm\n```\n\n## How it was built\n\nSee `docs/air-sessions/05.md`.\n\n## Materials\n\n{ART_LINE}\n\n## Licenses\n\n{RIOT}\n",
         sha("web/gold-keeper/gold_keeper.wasm"),
         sha("web/frontline-swap/frontline_swap.wasm"),
         sha("web_en/gold-keeper/gold_keeper.wasm"),

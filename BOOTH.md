@@ -6,7 +6,16 @@ This page is for the people at the booth. It needs no knowledge of the project.
 
 - One computer with Chrome or Edge, and one screen for play (a touch screen works too).
 - A second monitor for the scoreboard, if there is one.
-- No internet. Rust is needed once, to build the server: install it from rustup.rs before the day.
+- No internet on the day. Before the day, the computer needs internet once: install Rust from
+  rustup.rs, then do the step below.
+
+Once, with internet, open a terminal at the top of this repository and run:
+
+    cargo run --release --locked -p booth-serve
+
+It gets what the build needs and builds the server. When a line that starts with `Serving` shows,
+close the window. From then on the commands of section 2 work without internet. On another
+computer, do this step again.
 
 ## 2. Start
 
@@ -19,7 +28,7 @@ For the Korean set:
     cargo run --release --offline --locked -p booth-serve -- 127.0.0.1:8080 web
 
 A server is needed because browsers do not load WebAssembly from a `file://` address.
-Keep this window open all day; closing it stops the games. It prints one line for each request:
+Keep this window open all day; closing it stops the server. It prints one line for each request:
 
 - `200` and `206` are good.
 - `404` means a missing file. Tell the team.
@@ -42,6 +51,7 @@ the scores for each address, port included, so on a new port the scoreboard woul
   as two addresses: always type `127.0.0.1`.
 - Scores come only from this browser on this computer.
 - Switch off the computer's sleep and screen saver.
+- Keep other windows off both pages: a covered page can stop drawing until it shows again.
 
 ## 5. During the day
 
@@ -61,8 +71,8 @@ the scores for each address, port included, so on a new port the scoreboard woul
 
 If a game stops:
 
-- When the screen says `The game stopped`, it starts again by itself after a few seconds.
-  Nobody has to do anything.
+- When the screen says `The game stopped` and counts down, it tries to start again by itself. When
+  it says `Press Reload`, press that button.
 - When the picture stands still without any message and taps do nothing for 10 seconds, reload
   the page with the browser's own keys (Ctrl+R, on a Mac Cmd+R).
 - If that does not help, close that browser window and open the same address again in the same
