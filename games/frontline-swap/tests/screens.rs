@@ -364,11 +364,12 @@ fn g19_2_2_the_name_line_clears_every_column_and_number_and_the_band_lines() {
         }
         let gaps = start_band_gaps(&p, layout());
         report("G19 2.2", lang, &gaps);
-        for want in ["column BIG", "number above the column BIG", "column SMALL", "number above the column SMALL"] {
+        // G38 F4: the bars (with the HP in them) in place of the columns and their numbers.
+        for want in ["bar BIG", "bar SMALL"] {
             assert!(gaps.iter().any(|g| g.a == "name line box" && g.b == want && g.least == 6.0), "{want}");
         }
         let near: Vec<String> = gaps.iter().filter(|g| g.a == "name line box" && g.least == 6.0).map(|g| format!("{} {:.1}", g.b, g.gap)).collect();
-        println!("G19 2.2 {lang:?}: name line box {NAME_LINE_BOX:?} to the columns and numbers: {near:?}");
+        println!("G19 2.2 {lang:?}: name line box {NAME_LINE_BOX:?} to the bars: {near:?}");
         // The band words of G10a keep their sizes; the name line is drawn at 28 px (G24 2.1; it was 30).
         for (key, size) in [("start_1", if lang == Lang::Korean { 38.0 } else { 34.0 }), ("start_2", 28.0), ("start_line", 26.0), ("name_line", 28.0)] {
             assert_eq!(label(&p, key).unwrap().size, size, "{key}");
@@ -503,8 +504,11 @@ fn g22_2_2_the_result_screen_draws_no_word_number_or_button_of_the_match() {
             let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
             let hidden = result_hidden_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
             let kinds: Vec<What> = hidden.iter().map(|i| i.what).collect();
-            // Under the layer the match would show the numbers, the tags and the button.
-            for want in [What::G8(Part::Hp(Unit::Big)), What::G8(Part::Button), What::G8(Part::ButtonEdge), What::G8(Part::Arrow), What::Word("btn_swap"), What::Word("btn_hint")] {
+            // Under the layer the match would show the bars, the tags and the button (G38 F4: a
+            // unit that is down has no number, so its empty bar and field are looked at).
+            let has_hp = s.control.real().stands(Unit::Big);
+            let bar_want = if has_hp { What::G8(Part::Hp(Unit::Big)) } else { What::G8(Part::Field(Unit::Big)) };
+            for want in [bar_want, What::G8(Part::Bar(Unit::Big)), What::G8(Part::Button), What::G8(Part::ButtonEdge), What::G8(Part::Arrow), What::Word("btn_swap"), What::Word("btn_hint")] {
                 assert!(kinds.contains(&want), "{lang:?} {}: {want:?} in {kinds:?}", s.name);
             }
             assert!(!p.items.iter().any(|i| hidden_on_result(i.what)), "{lang:?} {}: nothing of {kinds:?} drawn", s.name);
@@ -562,7 +566,7 @@ fn g24_2_1_the_name_line_box_keeps_4_px_from_the_band_lines_and_6_px_from_the_co
             let band: Vec<&Gap> = gaps.iter().filter(|g| g.b == "name line box").collect();
             let columns: Vec<&Gap> = gaps.iter().filter(|g| g.a == "name line box").collect();
             assert_eq!(band.len(), 3, "{lang:?} {}: the three lines of the band", s.name);
-            assert_eq!(columns.len(), 4, "{lang:?} {}: two columns and two numbers", s.name);
+            assert_eq!(columns.len(), 2, "{lang:?} {}: two bars (G38 F4)", s.name);
             for g in &band {
                 assert!(g.least == 4.0 && !g.above && g.ok(), "{lang:?} {}: {}", s.name, g.line());
             }
@@ -576,7 +580,7 @@ fn g24_2_1_the_name_line_box_keeps_4_px_from_the_band_lines_and_6_px_from_the_co
             assert!(space.iter().all(|&d| d > 0.0), "{lang:?} {}: the words do not touch the edge: {space:?}", s.name);
             let least = |v: &[&Gap]| v.iter().map(|g| g.gap).fold(f64::INFINITY, f64::min);
             println!(
-                "G24 2.1 {lang:?} {}: box {NAME_LINE_BOX:?}, name_line {} px on base line {}, glyph box {:?}; band line to box at least {:.1} px; box to a column or its number at least {:.1} px; space inside the edge left {:.1}, top {:.1}, right {:.1}, bottom {:.1}",
+                "G24 2.1 {lang:?} {}: box {NAME_LINE_BOX:?}, name_line {} px on base line {}, glyph box {:?}; band line to box at least {:.1} px; box to a bar at least {:.1} px; space inside the edge left {:.1}, top {:.1}, right {:.1}, bottom {:.1}",
                 s.name,
                 l.size,
                 l.baseline,
@@ -1026,13 +1030,13 @@ fn g27_2_3_the_default_match_ends_without_a_ring_and_the_preview_has_no_fall() {
 
 /// The kind of a box of `ring_free_boxes`, for the smallest gap of each kind.
 fn kind_of(name: &str) -> &'static str {
-    ["unit", "column", "number above the column", "name tag", "word", "number"].into_iter().filter(|k| name.starts_with(k)).max_by_key(|k| k.len()).unwrap_or("other")
+    ["unit", "bar", "name tag", "word", "number"].into_iter().filter(|k| name.starts_with(k)).max_by_key(|k| k.len()).unwrap_or("other")
 }
 
 /// G34 2.1: what is wrong with the preview rings of a screen, by the places, sizes and
 /// opacities the game draws with: a ring in a grown box of the words or arrows of the button,
-/// or a ring that touches a unit as drawn, a column, the number above it, a name tag or a word
-/// outside the button. With the smallest gap of each kind and the smallest gap to the grown
+/// or a ring that touches a unit as drawn, a bar with the HP in it (G38 F4), a name tag or a
+/// word outside the button. With the smallest gap of each kind and the smallest gap to the grown
 /// boxes.
 fn ring_problems(p: &Pictures) -> (Vec<String>, Vec<(&'static str, f64, String)>) {
     let mut problems = Vec::new();
@@ -1094,13 +1098,13 @@ fn g34_2_1_the_preview_rings_leave_the_button_words_free_and_touch_nothing() {
             let g = grown(b, RING_BOX_GROW);
             println!("G34 2.1 {lang:?}: {name} box x {:.1}, y {:.1}, {:.1} x {:.1}; grown x {:.1}..{:.1}, y {:.1}..{:.1}", b.0, b.1, b.2, b.3, g.0, g.0 + g.2, g.1, g.1 + g.3);
         }
-        for kind in ["grown box", "unit", "column", "number above the column", "name tag", "word", "number"] {
+        for kind in ["grown box", "unit", "bar", "name tag", "word", "number"] {
             match least.iter().find(|l| l.0 == kind) {
                 Some((_, g, name, step)) => println!("G34 2.1 {lang:?}: the smallest gap of a ring to a {kind}: {g:.2} px ({name}, {step})"),
                 None => println!("G34 2.1 {lang:?}: no {kind} on the preview screens"),
             }
         }
-        for kind in ["grown box", "unit", "column", "number above the column", "name tag", "word"] {
+        for kind in ["grown box", "unit", "bar", "name tag", "word"] {
             assert!(least.iter().any(|l| l.0 == kind), "{lang:?}: a {kind} was measured");
         }
     }
@@ -1122,7 +1126,7 @@ fn g34_2_1_the_preview_rings_leave_the_button_words_free_and_touch_nothing() {
 
 #[test]
 fn g34_2_2_the_result_screen_draws_no_column() {
-    use frontline_swap::board::screen::{is_column, match_items, result_column_items};
+    use frontline_swap::board::screen::{is_bar, match_items, result_bar_items};
     let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
     let mut scenes: Vec<_> = word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())).collect();
     scenes.push(ring_moment().expect("the moment of G24 2.2").1);
@@ -1131,15 +1135,19 @@ fn g34_2_2_the_result_screen_draws_no_column() {
         let w = Words::of(lang);
         for s in &scenes {
             let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
-            // A screen of the match would draw both columns here, so the check can see them.
-            let columns = result_column_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            // A screen of the match would draw both bars here, so the check can see them: of a
+            // unit that stands its bar, field and fill, of a unit that is down its empty bar and
+            // field (G38 F4).
+            let columns = result_bar_items(&s.control, &s.look, &s.talk, art(), layout(), &w);
+            let stand: Vec<Unit> = Unit::BOTH.into_iter().filter(|&u| s.control.real().stands(u)).collect();
             for u in Unit::BOTH {
-                for part in [Part::Column(u), Part::Fill(u), Part::ColumnEdge(u)] {
+                let parts: &[Part] = if stand.contains(&u) { &[Part::Bar(u), Part::Field(u), Part::Fill(u)] } else { &[Part::Bar(u), Part::Field(u)] };
+                for &part in parts {
                     assert!(columns.iter().any(|i| i.what == What::G8(part)), "{lang:?} {}: {part:?} in a screen of the match", s.name);
                 }
             }
-            // The result screen draws none of them, nor any other part of a column.
-            assert!(!p.items.iter().any(|i| is_column(i.what)), "{lang:?} {}: no column drawn", s.name);
+            // The result screen draws none of them, nor any other part of a bar.
+            assert!(!p.items.iter().any(|i| is_bar(i.what)), "{lang:?} {}: no bar drawn", s.name);
             // The background, the units and the hunters stay under the layer.
             let layer = p.items.iter().position(|i| i.what == What::WordBox("result_layer")).unwrap();
             let under: Vec<What> = p.items[..layer].iter().map(|i| i.what).collect();
@@ -1149,25 +1157,26 @@ fn g34_2_2_the_result_screen_draws_no_column() {
                 assert!(under.contains(&want), "{lang:?} {}: {want:?} under the layer", s.name);
             }
             println!(
-                "G34 2.2 {lang:?} {}: a screen of the match would draw {} parts of the columns ({} columns); drawn on the result screen 0; hunters under the layer {}",
+                "G34 2.2 {lang:?} {}: standing {:?}; a screen of the match would draw {} parts of the bars ({} bars); drawn on the result screen 0; hunters under the layer {}",
                 s.name,
+                stand.iter().map(|u| u.name()).collect::<Vec<_>>(),
                 columns.len(),
-                columns.iter().filter(|i| matches!(i.what, What::G8(Part::Column(_)))).count(),
+                columns.iter().filter(|i| matches!(i.what, What::G8(Part::Bar(_)))).count(),
                 hunters.len()
             );
         }
     }
-    // In a match, in the preview and on the start band the columns stay.
+    // In a match, in the preview and on the start band the bars stay.
     let w = Words::of(Lang::English);
     let mut seen = 0;
     for s in word_scenes(DEFAULT_SEED).into_iter().filter(|s| s.control.preview().is_some() || s.control.real().phase() != Phase::Over) {
         let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
         for u in Unit::BOTH {
-            assert!(p.items.iter().any(|i| i.what == What::G8(Part::Column(u))), "{}: column {u:?}", s.name);
+            assert!(p.items.iter().any(|i| i.what == What::G8(Part::Bar(u))), "{}: bar {u:?}", s.name);
         }
         seen += 1;
     }
-    println!("G34 2.2: both columns drawn in {seen} scenes of the preview, the start band and a match");
+    println!("G34 2.2: both bars drawn in {seen} scenes of the preview, the start band and a match");
 }
 
 /// A box of a screen that `unit_down` of SMALL may not overlap, by its name.
@@ -1177,8 +1186,8 @@ fn down_others(p: &Pictures, drawn: &Label) -> Vec<(String, (f64, f64, f64, f64)
         .filter(|i| i.draw != Draw::Label(drawn.clone()))
         .filter_map(|i| {
             let name = match (i.what, &i.draw) {
-                (What::G8(Part::Column(Unit::Big)), _) => "the column of BIG".to_string(),
-                (What::G8(Part::Hp(u)), _) => format!("the number above the column of {}", u.name()),
+                (What::G8(Part::Bar(Unit::Big)), _) => "the bar of BIG".to_string(),
+                (What::G8(Part::Hp(u)), _) => format!("the number in the bar of {}", u.name()),
                 (What::TagPlate(u) | What::Tag(u), _) => format!("name tag {}", u.name()),
                 (What::WordBox("sign_took"), _) => "sign".to_string(),
                 (_, Draw::Label(l)) => format!("word {}", l.key),
@@ -1191,17 +1200,17 @@ fn down_others(p: &Pictures, drawn: &Label) -> Vec<(String, (f64, f64, f64, f64)
 }
 
 /// G34 2.4: what is wrong with words of `unit_down` of SMALL on a screen: an overlap with the
-/// column of BIG, the number above it, or any other word, number, name tag or sign (boxes that
-/// only share an edge, to within 0.01 px, do not overlap); a box not whole on the screen; a box
-/// that neither overlaps the column of SMALL from left to right nor shares an edge with it.
-/// `drawn` is the label of the screen that `words` stands in for. Also the gap to BIG's column.
+/// bar of BIG, the number in it, or any other word, number, name tag or sign (boxes that only
+/// share an edge, to within 0.01 px, do not overlap); a box not whole on the screen; with G38 F3,
+/// in place of the place by the column of SMALL, a box not whole in the bar of SMALL. `drawn` is
+/// the label of the screen that `words` stands in for. Also the gap to BIG's bar.
 fn down_problems(p: &Pictures, words: &Label, drawn: &Label) -> (Vec<String>, f64) {
     let b = words.glyph_box(layout()).expect("the box of the words");
     let mut problems = Vec::new();
     let mut big_gap = f64::INFINITY;
     for (name, o) in down_others(p, drawn) {
         let g = gap(b, o);
-        if name == "the column of BIG" {
+        if name == "the bar of BIG" {
             big_gap = g;
         }
         if g < -0.01 {
@@ -1212,13 +1221,12 @@ fn down_problems(p: &Pictures, words: &Label, drawn: &Label) -> (Vec<String>, f6
         problems.push(format!("not whole on the screen: {b:?}"));
     }
     let small = p.items.iter().find_map(|i| match (i.what, &i.draw) {
-        (What::G8(Part::Column(Unit::Small)), Draw::Shape(Shape::Rect { x, w, .. })) => Some((*x, *x + *w)),
+        (What::G8(Part::Bar(Unit::Small)), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((*x, *y, *w, *h)),
         _ => None,
     });
-    let (s0, s1) = small.expect("the column of SMALL");
-    let across = (s0 - (b.0 + b.2)).max(b.0 - s1);
-    if across > 0.01 {
-        problems.push(format!("{across:.2} px away from the column of SMALL from left to right"));
+    let (sx, sy, sw, sh) = small.expect("the bar of SMALL");
+    if b.0 < sx - 0.01 || b.0 + b.2 > sx + sw + 0.01 || b.1 < sy - 0.01 || b.1 + b.3 > sy + sh + 0.01 {
+        problems.push(format!("not whole in the bar of SMALL {:?}: {b:?}", (sx, sy, sw, sh)));
     }
     (problems, big_gap)
 }
@@ -1226,7 +1234,7 @@ fn down_problems(p: &Pictures, words: &Label, drawn: &Label) -> (Vec<String>, f6
 #[test]
 fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
     use frontline_swap::board::screen::down_label;
-    use frontline_swap::board::{column_box, down_size, View};
+    use frontline_swap::board::{bar_box, down_size, View};
     let started = std::time::Instant::now();
     let sets = Lang::BOTH.map(Words::of);
     #[derive(Default)]
@@ -1246,7 +1254,7 @@ fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
             matches += 1;
             let mut c = Control::new(seed);
             let (mut look, mut talk) = (Look::new(), Talk::new());
-            // The box of the words and the two columns at the step before, in each word set.
+            // The box of the words and the two bars at the step before, in each word set.
             let mut before: [Option<((f64, f64, f64, f64), (f64, f64, f64, f64), (f64, f64, f64, f64))>; 2] = [None, None];
             while c.real().phase() != Phase::Over {
                 autoplay_frame(&mut c, player);
@@ -1258,7 +1266,7 @@ fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
                     continue;
                 }
                 let v = View::of(&c);
-                let (s_col, b_col) = (column_box(m, v.places, Unit::Small), column_box(m, v.places, Unit::Big));
+                let (s_col, b_col) = (bar_box(v.places, Unit::Small), bar_box(v.places, Unit::Big));
                 for (k, w) in sets.iter().enumerate() {
                     let at = format!("{:?} seed {seed} {} clock {}", w.lang, player.name(), m.clock());
                     let p = screen(&c, &look, &talk, art(), layout(), w);
@@ -1279,7 +1287,7 @@ fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
                             s.farthest = (moved, at.clone());
                         }
                         if still {
-                            assert!(moved < 2.0, "{at}: the words move {moved:.2} px while both columns stand still");
+                            assert!(moved < 2.0, "{at}: the words move {moved:.2} px while both bars stand still");
                             if moved > s.farthest_still.0 {
                                 s.farthest_still = (moved, at.clone());
                             }
@@ -1291,8 +1299,10 @@ fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
                         }
                     }
                     before[k] = Some((b, s_col, b_col));
-                    // The same check with the words put back at the place of G10a.
-                    let g10a = Label::left("unit_down", words.text.clone(), words.size, v.places.x(Unit::Small) - down_size(Unit::Small).0 / 2.0 - 26.0, words.baseline, words.colour);
+                    // The same check with the words put back at the place of G10a: their pen
+                    // at the unit's x - half its block width - 26, their base line 28 px above
+                    // the top of the column of SMALL of G8 5.2 (120 px high on the ground at 440).
+                    let g10a = Label::left("unit_down", words.text.clone(), words.size, v.places.x(Unit::Small) - down_size(Unit::Small).0 / 2.0 - 26.0, 440.0 - 120.0 - 28.0, words.colour);
                     if !down_problems(&p, &g10a, &words).0.is_empty() {
                         s.g10a_found += 1;
                     }
@@ -1304,9 +1314,9 @@ fn g34_2_4_the_words_over_small_while_it_is_down_stay_clear() {
         let lang = sets[k].lang;
         assert!(s.steps > 0 && s.moving > 0 && s.both_down > 0, "{lang:?}: steps {}, in a change of places {}, both down {}", s.steps, s.moving, s.both_down);
         assert!(s.g10a_found > 0, "{lang:?}: the check finds the words at the place of G10a");
-        let (least, at) = s.least_still.clone().expect("a step with both columns still");
+        let (least, at) = s.least_still.clone().expect("a step with both bars still");
         println!(
-            "G34 2.4 {lang:?}: {matches} matches; {} steps with SMALL down looked at, {} of them in a change of places, {} with both units down; the smallest gap to the column of BIG while both columns stand still {least:.2} px ({at}); the farthest the words move in one step {:.2} px ({}), while both columns stand still {:.2} px ({}); with the words at the place of G10a the check fails at {} steps",
+            "G34 2.4 {lang:?}: {matches} matches; {} steps with SMALL down looked at, {} of them in a change of places, {} with both units down; the smallest gap to the bar of BIG while both bars stand still {least:.2} px ({at}); the farthest the words move in one step {:.2} px ({}), while both bars stand still {:.2} px ({}); with the words at the place of G10a the check fails at {} steps",
             s.steps,
             s.moving,
             s.both_down,
@@ -1756,28 +1766,30 @@ mod g37 {
     use super::{art, layout, opaque};
 
     use frontline_swap::board::screen::{check_scenes, down_label, gap, screen, union, Talk};
-    use frontline_swap::board::view::{picture_bounds, picture_hit_coming_in, preview_loop, Draw, Look, Pictures, What};
+    use frontline_swap::board::view::{picture_bounds, preview_loop, Draw, Look, Pictures, What};
     use frontline_swap::board::words::{word_plan, Label, Lang, Words};
-    use frontline_swap::board::{autoplay_frame, bounds, column_box, hp_text, mark_kind, step_for, text_quads, MarkKind, Part, Rgba, Shape, View, FONT_BYTES, SCREEN_H, SCREEN_W};
+    use frontline_swap::board::{
+        autoplay_frame, bar_box, bounds, hit_ink, hp_text, mark_kind, step_for, text_quads, MarkKind, Part, Rgba, Shape, View, FONT_BYTES, SCREEN_H, SCREEN_W, TAG_BODY,
+        TAG_POINT,
+    };
     use frontline_swap::control::{Control, Places, Press};
     use frontline_swap::{Autoplayer, HandSetUp, Hit, HitSize, Match, Phase, Unit, DEFAULT_SEED};
     use glyph_sheet::Layout;
 
     type Area = (f64, f64, f64, f64);
 
-    // The values of section 2 of the spec.
+    // The values of section 2 of the spec, with the places of G38 (F1 to F4) where G38 holds
+    // instead: the health number in the field of its bar, the number of a hit on its tag, both
+    // at 30 px in a match, in the preview and on the start band, and the plate of `will_fall`
+    // from y 213 to 253 by BIG's bar.
     const HP_SIZE: f64 = 30.0;
     const DAMAGE_SIZE: f64 = 30.0;
     const FALL_PLATE: Rgba = [205, 28, 28, 255];
     const FALL_PLATE_H: f64 = 40.0;
     const FALL_SIDE: f64 = 6.0;
+    const FALL_TOP: f64 = 213.0;
     const SIGN_ABOVE: f64 = 8.0;
-    // As before this step, in the preview and on the start band (G8 5.2 and 5.3, G9 section 5).
-    const EARLIER_HP_SIZE: f64 = 18.0;
-    const EARLIER_DAMAGE_SIZE: f64 = 22.0;
-    const HP_COLOUR: Rgba = [200, 200, 208, 255];
     const WHITE: Rgba = [255, 255, 255, 255];
-    const DAMAGE_PLATE: Rgba = [0, 0, 0, 153];
     /// Boxes that share only an edge, to within this, do not overlap.
     const EDGE: f64 = 0.01;
 
@@ -1884,19 +1896,25 @@ mod g37 {
         out
     }
 
-    /// The columns of a screen (their backs, which hold the fill, marks and edge).
-    fn columns(p: &Pictures) -> Vec<(Unit, Area)> {
+    /// G38 F1: the black fields of the bars of a screen, in which the health numbers stand.
+    fn fields(p: &Pictures) -> Vec<(Unit, Area)> {
         p.items
             .iter()
             .filter_map(|i| match (i.what, &i.draw) {
-                (What::G8(Part::Column(u)), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((u, (*x, *y, *w, *h))),
+                (What::G8(Part::Field(u)), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => Some((u, (*x, *y, *w, *h))),
                 _ => None,
             })
             .collect()
     }
 
-    /// The pictures of the units and the hunters (the non-transparent part of the frame as drawn)
-    /// and the blocks of the hits, with their place in the drawing order.
+    /// G38 F2: the box of the tag of hit `i` on a screen (all its shapes).
+    fn tag_box(p: &Pictures, i: usize) -> Option<Area> {
+        p.all(What::G8(Part::Hit(i))).into_iter().filter_map(|d| picture_bounds(layout(), d)).reduce(union)
+    }
+
+    /// The pictures of the units and the hunters (the non-transparent part of the frame as drawn),
+    /// with their place in the drawing order. (G38 F2: the tags of the hits, in place of their
+    /// blocks, are not pictures.)
     fn pictures_drawn(p: &Pictures) -> Vec<(usize, String, Area)> {
         p.items
             .iter()
@@ -1907,7 +1925,6 @@ mod g37 {
                     (What::Unit(u), Draw::Sprite(s)) => (format!("the picture of {}", u.name()), sprite(s)?),
                     (What::Hunter(n), Draw::Sprite(s)) => (format!("hunter {n}"), sprite(s)?),
                     (What::Outline(n), Draw::Sprite(s)) => (format!("the outline of hunter {n}"), sprite(s)?),
-                    (What::G8(Part::Hit(n)), Draw::Shape(Shape::Rect { x, y, w, h, .. })) => (format!("the block of hit {n}"), (*x, *y, *w, *h)),
                     _ => return None,
                 };
                 Some((k, n, b))
@@ -1928,18 +1945,10 @@ mod g37 {
         }
     }
 
-    /// The right edge of "38" at 30 px with its plate, from its pen: the widest number of a hit.
-    fn widest_damage() -> f64 {
-        let s = Shape::Text { text: "38".to_string(), size: DAMAGE_SIZE, x: 0.0, baseline: 0.0, centred: false, colour: WHITE };
-        let b = bounds(layout(), &s).expect("the box of 38");
-        b.0 + b.2 + 3.0
-    }
-
     /// What one step shows, for the counts of check 1.
     #[derive(Default)]
     struct Facts {
         changing: bool,
-        small_over_big: bool,
         hits: usize,
         down: bool,
         fall: Option<Unit>,
@@ -1961,14 +1970,14 @@ mod g37 {
         let mut bad = Vec::new();
         let mut f = Facts::default();
         let in_match = c.preview().is_none() && m.phase() == Phase::Walking;
-        let cols = columns(p);
+        let fields = fields(p);
 
-        // The health numbers: 30 px for a unit that stands in a match, else as before; colour and
-        // place as before.
+        // The health numbers (G38 F1 in place of the place and colour of G37 F1): white at 30
+        // px, centred in the field of the bar, its base line 23 px below the top of the field
+        // (24 below the top of the bar); none for a unit that is down (G38 F3).
         for u in Unit::BOTH {
-            let want = if in_match && m.stands(u) { HP_SIZE } else { EARLIER_HP_SIZE };
-            let Some(&(_, (cx, cy, _, _))) = cols.iter().find(|(c, _)| *c == u) else {
-                look.push(format!("no column of {}", u.name()));
+            let Some(&(_, (fx, fy, fw, _))) = fields.iter().find(|(c, _)| *c == u) else {
+                look.push(format!("no field of the bar of {}", u.name()));
                 continue;
             };
             let mut seen = 0;
@@ -1976,56 +1985,46 @@ mod g37 {
                 let Draw::Shape(s @ Shape::Text { text, size, x, baseline, centred, colour }) = &i.draw else { continue };
                 seen += 1;
                 let got = (text.clone(), *size, *x, *baseline, *centred, *colour);
-                let exp = (hp_text(m.hp(u)), want, cx + 15.0, cy - 6.0, true, HP_COLOUR);
+                let exp = (hp_text(m.hp(u)), HP_SIZE, fx + fw / 2.0, fy + 23.0, true, WHITE);
                 if got != exp {
                     look.push(format!("health number of {}: {got:?}, not {exp:?}", u.name()));
                 }
                 letters_of_text(s, &mut look);
             }
-            if seen == 0 {
-                look.push(format!("no health number of {}", u.name()));
+            if seen != usize::from(m.stands(u)) {
+                look.push(format!("{seen} health numbers of {}, which stands: {}", u.name(), m.stands(u)));
             }
         }
 
-        // The numbers of the hits: 30 px in a match, 22 px before it; colour, base line and
-        // plate as before; 1 px right of the left edge of the block, or farther left near the
-        // right edge only.
+        // The numbers of the hits (G38 F2 in place of the place, colour and plate of G37 F2):
+        // a minus and the number at 30 px, centred on the body of the tag, its base line 28 px
+        // below the top of the tag, black on the small and medium tags and white on the big
+        // one, with no plate.
         let hits = m.hits_in_view();
-        let room = widest_damage();
         for (i, hit) in hits.iter().enumerate() {
-            let Some(Draw::Shape(Shape::Rect { x: left, y: top, .. })) = p.find(What::G8(Part::Hit(i))) else {
-                look.push(format!("no block of hit {i}"));
+            let Some(tag) = tag_box(p, i) else {
+                look.push(format!("no tag of hit {i}"));
                 continue;
             };
             let Some(Draw::Shape(s @ Shape::Text { text, size, x, baseline, centred, colour })) = p.find(What::G8(Part::Damage(i))) else {
                 look.push(format!("no number of hit {i}"));
                 continue;
             };
-            let want = if in_match { DAMAGE_SIZE } else { EARLIER_DAMAGE_SIZE };
-            let got = (text.clone(), *size, *baseline, *centred, *colour);
-            let exp = ((hit.size.damage() / 10).to_string(), want, top - 6.0, false, WHITE);
+            let got = (text.clone(), *size, *x, *baseline, *centred, *colour);
+            let exp = (format!("-{}", hit.size.damage() / 10), DAMAGE_SIZE, tag.0 + TAG_POINT + TAG_BODY / 2.0, tag.1 + 28.0, true, hit_ink(hit.size));
             if got != exp {
                 look.push(format!("number of hit {i}: {got:?}, not {exp:?}"));
             }
-            let at = left + 1.0;
-            let shifted_ok = in_match && *x < at && at + room > SCREEN_W && *x >= SCREEN_W - room - 1.0 && *x + room <= SCREEN_W;
-            if *x != at && !shifted_ok {
-                look.push(format!("number of hit {i}: pen at x {x}, the block at {left}"));
-            }
             letters_of_text(s, &mut look);
-            if let Some(b) = bounds(layout(), s) {
-                let want = Shape::Rect { x: b.0 - 3.0, y: b.1 - 2.0, w: b.2 + 6.0, h: b.3 + 4.0, colour: DAMAGE_PLATE };
-                match p.find(What::DamagePlate(i)) {
-                    Some(Draw::Shape(plate)) if *plate == want => {}
-                    other => look.push(format!("plate of hit {i}: {other:?}, not {want:?}")),
-                }
+            if p.find(What::DamagePlate(i)).is_some() {
+                look.push(format!("a plate behind the number of hit {i}"));
             }
         }
 
         // `will_fall`: only in a match, at the same steps as before; white at 38 px (Korean 40)
-        // on the red plate, 40 px high, 6 px free left and right of the letters; the left edge 40
-        // px right of the left edge of the column of the unit in front at the front place, the
-        // lower edge 6 px above the top of that column.
+        // on the red plate, 40 px high, 6 px free left and right of the letters; G38 F3 in place
+        // of the place of G37 F3: from y 213 to 253, the left edge at the left end of BIG's bar at
+        // rest with BIG in front, 8 px right of its right end with SMALL in front.
         let front = m.front();
         let falls = in_match && m.stands(front) && hits.first().is_some_and(|h| mark_kind(m.hp(front), h.size.damage()) == MarkKind::Falls);
         let plate = p.find(What::WordBox("will_fall"));
@@ -2036,8 +2035,9 @@ mod g37 {
         match (falls, plate, word) {
             (false, None, None) => {}
             (true, Some(Draw::Shape(Shape::Rect { x, y, w: pw, h, colour })), Some(l)) => {
-                let (col_x, col_y, _, _) = column_box(m, Places::at_rest(front), front);
-                let exp = (col_x + 40.0, col_y - 6.0 - FALL_PLATE_H, FALL_PLATE_H, FALL_PLATE);
+                let big = bar_box(Places::at_rest(front), Unit::Big);
+                let left = if front == Unit::Big { big.0 } else { big.0 + big.2 + 8.0 };
+                let exp = (left, FALL_TOP, FALL_PLATE_H, FALL_PLATE);
                 if (*x, *y, *h, *colour) != exp {
                     look.push(format!("plate of will_fall: {:?}, not {exp:?}", (*x, *y, *h, *colour)));
                 }
@@ -2090,21 +2090,10 @@ mod g37 {
                 bad.push(format!("the sign ends {g:.2} px above the plate of will_fall (at least {SIGN_ABOVE})"));
             }
         }
+        // (G38: the rule of G37 2.3 for the things over the columns goes with the columns; what
+        // may lie over a bar is checked by G38 check 1.)
         for t in ts.iter().filter(|t| ours(t.kind)) {
             let mut least: Option<(f64, String)> = None;
-            for (u, col) in &cols {
-                let allowed = t.kind == Kind::Hp(Unit::Small) && *u == Unit::Big && f.changing;
-                if overlaps(t.area, *col) {
-                    if allowed {
-                        f.small_over_big = true;
-                        continue;
-                    }
-                    bad.push(format!("{} over the column of {}", name(t.kind), u.name()));
-                }
-                if !allowed && least.as_ref().is_none_or(|(l, _)| gap(t.area, *col) < *l) {
-                    least = Some((gap(t.area, *col), format!("the column of {}", u.name())));
-                }
-            }
             for o in ts.iter().filter(|o| never(o.kind) && o.kind != t.kind) {
                 if least.as_ref().is_none_or(|(l, _)| gap(t.area, o.area) < *l) {
                     least = Some((gap(t.area, o.area), name(o.kind)));
@@ -2119,10 +2108,8 @@ mod g37 {
                 f.least.push((group, g, format!("{} to {other}", name(t.kind))));
             }
         }
+        // G38 F2: a tag and its number are whole on the screen from the first step.
         for t in ts.iter().filter(|t| never(t.kind)) {
-            if matches!(t.kind, Kind::Damage(i) if picture_hit_coming_in(p, i)) {
-                continue;
-            }
             let b = t.area;
             if b.0 < 0.0 || b.1 < 0.0 || b.0 + b.2 > SCREEN_W || b.1 + b.3 > SCREEN_H {
                 bad.push(format!("{} not whole on the screen: {b:?}", name(t.kind)));
@@ -2174,7 +2161,6 @@ mod g37 {
         steps: usize,
         before: usize,
         changing: usize,
-        small_over_big: usize,
         two_hits: usize,
         down: usize,
         fall_big: usize,
@@ -2209,7 +2195,6 @@ mod g37 {
             }
             self.steps += 1;
             self.changing += usize::from(f.changing);
-            self.small_over_big += usize::from(f.small_over_big);
             self.two_hits += usize::from(f.hits >= 2);
             self.down += usize::from(f.down);
             self.fall_big += usize::from(f.fall == Some(Unit::Big));
@@ -2243,7 +2228,6 @@ mod g37 {
             self.steps += o.steps;
             self.before += o.before;
             self.changing += o.changing;
-            self.small_over_big += o.small_over_big;
             self.two_hits += o.two_hits;
             self.down += o.down;
             self.fall_big += o.fall_big;
@@ -2406,11 +2390,10 @@ mod g37 {
             }
             let (deep, deep_at) = s.pop_deepest.clone().unwrap_or((0.0, "-".to_string()));
             println!(
-                "G37 check 1 {lang:?}: {} matches; {} steps of a match looked at, {} of them in a change of places, at {} of those the health number of SMALL over the column of BIG; {} with two hits or more, {} with a unit down, {} with will_fall and BIG in front, {} with will_fall and SMALL in front; {} steps of the preview and the start band; a pop-up word over one of the three or unit_down of BIG at {} steps, the deepest {deep:.2} px ({deep_at})",
+                "G37 check 1 {lang:?}: {} matches; {} steps of a match looked at, {} of them in a change of places; {} with two hits or more, {} with a unit down, {} with will_fall and BIG in front, {} with will_fall and SMALL in front; {} steps of the preview and the start band; a pop-up word over one of the three or unit_down of BIG at {} steps, the deepest {deep:.2} px ({deep_at})",
                 jobs.len(),
                 s.steps,
                 s.changing,
-                s.small_over_big,
                 s.two_hits,
                 s.down,
                 s.fall_big,
@@ -2423,7 +2406,7 @@ mod g37 {
                 let deepest = s.cover_deepest[k].as_ref().map_or(String::new(), |(d, at)| format!("; the plate reaches at most {d:.2} px down into the box of the hunter ({at})"));
                 println!("G37 check 1 {lang:?}: the plate of will_fall over a big hunter with {front} in front: at {} steps, {most}{deepest}", s.cover_steps[k]);
             }
-            for (what, n) in [("in a change of places", s.changing), ("SMALL over the column of BIG", s.small_over_big), ("two hits", s.two_hits), ("a unit down", s.down), ("will_fall over BIG", s.fall_big), ("will_fall over SMALL", s.fall_small)] {
+            for (what, n) in [("in a change of places", s.changing), ("two hits", s.two_hits), ("a unit down", s.down), ("will_fall over BIG", s.fall_big), ("will_fall over SMALL", s.fall_small)] {
                 assert!(n > 0, "{lang:?}: no step {what}");
             }
         }
@@ -2597,7 +2580,8 @@ mod g37 {
     }
 
     /// The texts of the three things as the game draws them: `will_fall` from a screen of a
-    /// match, the health numbers 0 to 120 and the numbers of the hits 6, 16 and 38 at 30 px.
+    /// match, the health numbers 0 to 120 and the numbers of the hits -6, -16 and -38 (G38 F2)
+    /// at 30 px.
     fn g37_texts(w: &Words) -> Vec<(String, u16)> {
         let s = check_scenes(w, layout()).into_iter().find(|s| s.name == "sign_and_will_fall").expect("the scene of the sign and will_fall");
         let p = screen(&s.control, &s.look, &s.talk, art(), layout(), w);
@@ -2610,7 +2594,8 @@ mod g37 {
             })
             .expect("will_fall shows");
         let mut out = vec![fall];
-        out.extend((0..=120).chain([6, 16, 38]).map(|n: i32| (n.to_string(), step_for(HP_SIZE))));
+        out.extend((0..=120).map(|n: i32| (n.to_string(), step_for(HP_SIZE))));
+        out.extend([6, 16, 38].map(|n| (format!("-{n}"), step_for(DAMAGE_SIZE))));
         out
     }
 
@@ -2630,29 +2615,28 @@ mod g37 {
     #[test]
     fn g37_check3_no_letter_is_missing_and_none_comes_from_a_smaller_size() {
         let l = layout();
-        // What the letters cost (check 8), and the numbers of the hits at 30 px from their pen:
-        // 38 reaches farthest to the right.
-        let right: Vec<(&str, f64, f64)> = ["6", "16", "38"]
+        // What the letters cost (check 8), and the numbers of the hits at 30 px centred on the
+        // middle of the body of a tag (G38 F2): each lies inside the body, inside its edge.
+        use frontline_swap::board::{TAG_BODY, TAG_EDGE, TAG_POINT};
+        let middle = TAG_POINT + TAG_BODY / 2.0;
+        let right: Vec<(&str, f64, f64)> = ["-6", "-16", "-38"]
             .iter()
             .map(|t| {
-                let s = Shape::Text { text: t.to_string(), size: DAMAGE_SIZE, x: 0.0, baseline: 0.0, centred: false, colour: WHITE };
+                let s = Shape::Text { text: t.to_string(), size: DAMAGE_SIZE, x: middle, baseline: 0.0, centred: true, colour: WHITE };
                 let b = bounds(l, &s).expect("a box");
                 (*t, b.0, b.0 + b.2)
             })
             .collect();
         println!(
-            "G37 check 3: {} letters of the plan, with those that have no pixels, on {} sheet(s) of {:?}; at 30 px from the pen: {}; the widest with its plate {:.2} px",
+            "G37 check 3 with G38 F2: {} letters of the plan, with those that have no pixels, on {} sheet(s) of {:?}; at 30 px on a tag from its tip: {}; the body inside its edge from {:.2} to {:.2}",
             l.glyphs().len(),
             l.sheets().len(),
             l.sheets(),
             right.iter().map(|(t, a, b)| format!("{t}: x {a:.2} to {b:.2}")).collect::<Vec<_>>().join(", "),
-            widest_damage()
+            TAG_POINT,
+            TAG_POINT + TAG_BODY - TAG_EDGE
         );
-        assert!(right.iter().all(|(_, _, r)| *r <= right[2].2), "38 reaches farthest: {right:?}");
-        // The room the game keeps at the right edge for a number of a hit is that of 38 with its
-        // plate, to the next whole px.
-        let room = frontline_swap::board::DAMAGE_ROOM;
-        assert!(room >= widest_damage() && room < widest_damage() + 1.0 && room.fract() == 0.0, "room {room}, 38 with its plate {}", widest_damage());
+        assert!(right.iter().all(|(_, a, b)| *a >= TAG_POINT && *b <= TAG_POINT + TAG_BODY - TAG_EDGE), "the numbers on the body: {right:?}");
         // Section 2.4: no sheet wider or higher than 2048 px.
         for &(sw, sh) in l.sheets() {
             assert!(sw <= 2048 && sh <= 2048, "a sheet of {sw} x {sh}");
@@ -2672,6 +2656,1951 @@ mod g37 {
                 let found = missing_letters(&less, &texts);
                 assert!(!found.is_empty() && found.iter().all(|s| s.starts_with(&format!("{out_ch:?} of "))), "{:?}: {out_ch:?} at {out_step} px taken out: {found:?}", w.lang);
                 println!("G37 check 3 {:?}: {out_ch:?} at {out_step} px taken out: {} found, the first {}", w.lang, found.len(), found[0]);
+            }
+        }
+    }
+}
+
+// ---- G38 (docs/spec/G38_frontline_swap_health_bars.md): a bar over each head ----
+
+mod g38 {
+    use super::{art, layout};
+
+    use frontline_swap::board::screen::screen;
+    use frontline_swap::board::view::{Look, What};
+    use frontline_swap::board::screen::Talk;
+    use frontline_swap::board::words::{Lang, Words};
+    use frontline_swap::board::{board, bounds, hp_text, unit_colour, Board, Part, Rgba, Shape, View};
+    use frontline_swap::control::{Control, Places};
+    use frontline_swap::{HandSetUp, Hit, HitSize, Match, Unit, DEFAULT_SEED};
+
+    type Area = (f64, f64, f64, f64);
+
+    // The values of section 2 of the spec.
+    /// F1: 1.2 px for each HP, so 0.12 px for each tenth.
+    const PER_TENTH: f64 = 0.12;
+    const BAR_H: f64 = 26.0;
+    const NUMBER_SIZE: f64 = 30.0;
+    /// F1: the letters of the number are at least this far from both ends of the field.
+    const FIELD_GAP: f64 = 4.0;
+    const RED: Rgba = [235, 60, 60, 255];
+    const WHITE: Rgba = [255, 255, 255, 255];
+    /// Check 2: the length of the fill to within this.
+    const WITHIN: f64 = 0.01;
+    const SIZES: [HitSize; 3] = [HitSize::Small, HitSize::Medium, HitSize::Big];
+
+    fn rect_of(s: &Shape) -> Option<(Area, Rgba)> {
+        match *s {
+            Shape::Rect { x, y, w, h, colour } => Some(((x, y, w, h), colour)),
+            _ => None,
+        }
+    }
+
+    /// The one rectangle of a part on a board, if the board draws it once.
+    fn one_rect(b: &Board, part: Part) -> Result<(Area, Rgba), String> {
+        match b.all(part).as_slice() {
+            [s] => rect_of(s).ok_or_else(|| format!("{part:?} is not a rectangle: {s:?}")),
+            other => Err(format!("{part:?} drawn {} times", other.len())),
+        }
+    }
+
+    /// A match set up by hand at clock 600 with `front` in front, `hp` (BIG first) and a hit of
+    /// `size` 30 steps away, if any.
+    fn set_up(front: Unit, hp: [i32; 2], size: Option<HitSize>) -> Match {
+        let hits = size.map_or(Vec::new(), |size| vec![Hit { clock: 630, size }]);
+        Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front, hp, hits })
+    }
+
+    fn board_at_rest(m: &Match) -> Board {
+        board(View { m, places: Places::at_rest(m.front()), preview_steps: None })
+    }
+
+    /// Whether `will_fall` shows on a screen of a match set up by hand, in a word set.
+    fn will_fall_shows(m: &Match, w: &Words) -> bool {
+        let c = Control::with_match(m.clone(), false);
+        let p = screen(&c, &Look::given(1000, [None, None], [None, None]), &Talk::given(1000, &[], false), art(), layout(), w);
+        p.items.iter().any(|i| i.what == What::Word("will_fall") || i.what == What::WordBox("will_fall"))
+    }
+
+    /// Check 2 on one board for `unit` with `hp`: the fill, the number and its gaps to the
+    /// ends of the field, and the red part of the nearest hit. The gaps (left, right) of a unit
+    /// that stands, and whether the red part is the whole fill.
+    fn bar_truth(b: &Board, m: &Match, unit: Unit) -> Result<(Option<(f64, f64)>, bool), String> {
+        let hp = m.hp(unit);
+        let ((bx, by, bw, bh), _) = one_rect(b, Part::Bar(unit))?;
+        if (bh - BAR_H).abs() > WITHIN {
+            return Err(format!("the bar is {bh} px high"));
+        }
+        let ((fx, _, fw, _), field_colour) = one_rect(b, Part::Field(unit))?;
+        if field_colour != [0, 0, 0, 255] || fx < bx || fx + fw > bx + bw {
+            return Err(format!("the field {:?} in the bar {:?}", (fx, fw, field_colour), (bx, bw)));
+        }
+        let start = fx + fw;
+        let ((lx, _, lw, _), _) = one_rect(b, Part::Lost(unit))?;
+        let full = f64::from(unit.full_hp()) * PER_TENTH;
+        if (lx - start).abs() > WITHIN || (lw - full).abs() > WITHIN {
+            return Err(format!("the dark part from x {lx:.2}, {lw:.2} px long, not from {start:.2}, {full:.2} px"));
+        }
+        if !m.stands(unit) {
+            let left: Vec<Part> = [Part::Fill(unit), Part::Hp(unit), Part::Mark(unit), Part::MarkEdge(unit)].into_iter().filter(|p| b.find(*p).is_some()).collect();
+            return if left.is_empty() { Ok((None, false)) } else { Err(format!("a unit that is down has {left:?}")) };
+        }
+        let ((x, y, len, h), colour) = one_rect(b, Part::Fill(unit))?;
+        let want = f64::from(hp) * PER_TENTH;
+        if (len - want).abs() > WITHIN || (x - start).abs() > WITHIN || colour != unit_colour(unit) || y < by || y + h > by + bh {
+            return Err(format!("the fill {:?}, not {want:.2} px from x {start:.2} in {:?}", (x, y, len, h, colour), unit_colour(unit)));
+        }
+        let number = match b.all(Part::Hp(unit)).as_slice() {
+            [s @ Shape::Text { text, size, colour, .. }] if *text == hp_text(hp) && *size == NUMBER_SIZE && *colour == WHITE => *s,
+            other => return Err(format!("the number {other:?}, not {:?} at {NUMBER_SIZE} px in white", hp_text(hp))),
+        };
+        let g = bounds(layout(), number).ok_or("the number has no letters")?;
+        let gaps = (g.0 - fx, start - (g.0 + g.2));
+        if gaps.0 < FIELD_GAP || gaps.1 < FIELD_GAP {
+            return Err(format!("the number {:?} {:.2} px from the left end of the field and {:.2} px from the start of the fill (at least {FIELD_GAP})", hp_text(hp), gaps.0, gaps.1));
+        }
+        let marks = b.all(Part::Mark(unit));
+        let edges = b.all(Part::MarkEdge(unit));
+        let hit = m.hits_in_view().first().copied();
+        let marked = unit == m.front() && hit.is_some();
+        if !marked {
+            return if marks.is_empty() && edges.is_empty() { Ok((Some(gaps), false)) } else { Err(format!("a mark {marks:?} {edges:?} on a unit with no hit to take")) };
+        }
+        let damage = f64::from(hit.expect("a hit").size.damage()) * PER_TENTH;
+        let ((mx, my, mw, mh), mc) = match marks.as_slice() {
+            [s] => rect_of(s).ok_or("the red part is not a rectangle")?,
+            other => return Err(format!("{} red parts", other.len())),
+        };
+        let want = damage.min(len);
+        if (mw - want).abs() > WITHIN || (mx + mw - (x + len)).abs() > WITHIN || mc != RED || my < by || my + mh > by + bh {
+            return Err(format!("the red part {:?}, not {want:.2} px ending at {:.2} in {RED:?}", (mx, mw, mc), x + len));
+        }
+        match edges.as_slice() {
+            [s] => match rect_of(s) {
+                Some(((ex, _, ew, _), WHITE)) if (ex - mx).abs() <= WITHIN && ew > 0.0 && ew <= mw + WITHIN => {}
+                other => return Err(format!("the white edge of the red part {other:?}")),
+            },
+            other => return Err(format!("{} white edges", other.len())),
+        }
+        Ok((Some(gaps), (mw - len).abs() <= WITHIN))
+    }
+
+    /// Check 2: for every HP from 0 to full in tenths and every size of hit (and none), each unit
+    /// in front and behind.
+    #[test]
+    fn g38_check2_the_bar_tells_the_truth() {
+        let sets = Lang::BOTH.map(Words::of);
+        let mut least: [[Option<(f64, String)>; 2]; 2] = Default::default();
+        let (mut cases, mut whole, mut problems) = (0, 0, Vec::new());
+        for unit in Unit::BOTH {
+            for front in Unit::BOTH {
+                for size in std::iter::once(None).chain(SIZES.map(Some)) {
+                    for hp in 1..=unit.full_hp() {
+                        let mut hps = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+                        hps[usize::from(unit == Unit::Small)] = hp;
+                        let m = set_up(front, hps, size);
+                        let at = format!("{} at {hp} tenths, {} in front, hit {size:?}", unit.name(), front.name());
+                        cases += 1;
+                        let (gaps, all) = match bar_truth(&board_at_rest(&m), &m, unit) {
+                            Ok(r) => r,
+                            Err(why) => {
+                                if problems.len() < 20 {
+                                    problems.push(format!("{at}: {why}"));
+                                }
+                                continue;
+                            }
+                        };
+                        if let Some((l, r)) = gaps {
+                            for (side, g) in [l, r].into_iter().enumerate() {
+                                let slot = &mut least[usize::from(unit == Unit::Small)][side];
+                                if slot.as_ref().is_none_or(|(s, _)| g < *s) {
+                                    *slot = Some((g, format!("{:?}", hp_text(hp))));
+                                }
+                            }
+                        }
+                        // The red part is the whole fill exactly when landing that hit makes the
+                        // unit fall in the rules, and `will_fall` shows at the same steps.
+                        if unit == front && size.is_some() {
+                            let mut after = m.clone();
+                            while after.clock() < 631 {
+                                after.step();
+                            }
+                            let fell = after.falls().iter().any(|f| f.unit == unit);
+                            whole += usize::from(all);
+                            if all != fell {
+                                problems.push(format!("{at}: the red part is the whole fill {all}, the unit falls {fell}"));
+                            }
+                        }
+                        for w in &sets {
+                            let shows = will_fall_shows(&m, w);
+                            if shows != (unit == front && all) {
+                                problems.push(format!("{at} {:?}: will_fall shows {shows}, the red part is the whole fill on the unit in front {}", w.lang, unit == front && all));
+                            }
+                        }
+                    }
+                }
+            }
+            // HP 0: the unit is down after a small hit; its bar stays, empty, with no number.
+            let mut hps = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+            hps[usize::from(unit == Unit::Small)] = 1;
+            let mut m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: unit, hp: hps, hits: vec![Hit { clock: 601, size: HitSize::Small }, Hit { clock: 700, size: HitSize::Big }] });
+            while m.stands(unit) {
+                m.step();
+            }
+            cases += 1;
+            if let Err(why) = bar_truth(&board_at_rest(&m), &m, unit) {
+                problems.push(format!("{} at 0, down: {why}", unit.name()));
+            }
+        }
+        assert!(problems.is_empty(), "{} problems, the first: {problems:#?}", problems.len());
+        for (k, unit) in Unit::BOTH.iter().enumerate() {
+            let side = |s: usize| least[k][s].clone().map_or("-".to_string(), |(g, t)| format!("{g:.2} px at {t}"));
+            println!("G38 check 2: {}: the smallest gap of the number to the left end of the field {}, to the start of the fill {}", unit.name(), side(0), side(1));
+        }
+        println!("G38 check 2: {cases} cases (each unit from 0 to full HP in tenths, in front and behind, with each size of hit and with none); the red part is the whole fill at {whole} of them, each time exactly when the rules make the unit fall, and will_fall shows at those and no others in both word sets");
+    }
+
+    fn union(a: Area, b: Area) -> Area {
+        let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+        (x0, y0, (a.0 + a.2).max(b.0 + b.2) - x0, (a.1 + a.3).max(b.1 + b.3) - y0)
+    }
+
+    /// The box of all shapes of a part on a board.
+    fn box_of(b: &Board, part: Part) -> Option<Area> {
+        b.all(part).into_iter().filter_map(|s| bounds(layout(), s)).reduce(union)
+    }
+
+    /// F2: the colour of the body of a tag and of its number, by the size of the hit.
+    fn tag_colours(size: HitSize) -> (Rgba, Rgba) {
+        match size {
+            HitSize::Small => ([230, 210, 80, 255], [0, 0, 0, 255]),
+            HitSize::Medium => ([240, 140, 50, 255], [0, 0, 0, 255]),
+            HitSize::Big => ([205, 28, 28, 255], WHITE),
+        }
+    }
+
+    /// F2 on one board with one hit in view, `steps` away: what is wrong with its tag, and the
+    /// box of the tag.
+    fn tag_truth(b: &Board, m: &Match, size: HitSize, steps: u32) -> Result<Area, String> {
+        let (body, ink) = tag_colours(size);
+        let shapes = b.all(Part::Hit(0));
+        let tag = box_of(b, Part::Hit(0)).ok_or("no tag")?;
+        let dark = |c: &Rgba| c[3] == 255 && c[..3].iter().all(|&v| v <= 40);
+        let colours: Vec<Rgba> = shapes
+            .iter()
+            .map(|s| match s {
+                Shape::Rect { colour, .. } | Shape::Triangle { colour, .. } => *colour,
+                other => [0, 0, 0, if matches!(other, Shape::Text { .. }) { 1 } else { 0 }],
+            })
+            .collect();
+        if !colours.contains(&body) || colours.iter().any(|c| *c != body && !dark(c)) || !colours.iter().any(dark) {
+            return Err(format!("the colours of the tag {colours:?}, not the body {body:?} with a thin dark edge"));
+        }
+        // A point to the left: a triangle whose one corner is the left end of the tag.
+        let pointed = shapes.iter().any(|s| match *s {
+            Shape::Triangle { a, b: p, c, .. } => {
+                let mut xs = [a.0, p.0, c.0];
+                xs.sort_by(f64::total_cmp);
+                (xs[0] - tag.0).abs() < WITHIN && xs[1] > xs[0] + 1.0
+            }
+            _ => false,
+        });
+        if !pointed {
+            return Err("no point to the left".to_string());
+        }
+        let left = frontline_swap::board::hit_left(m.front(), steps);
+        let want = left.min(960.0 - tag.2);
+        if (tag.0 - want).abs() > WITHIN {
+            return Err(format!("the tip at x {:.2}, not {want:.2} (hit_left {left:.2}, the tag {:.2} px wide)", tag.0, tag.2));
+        }
+        if tag.1 < 341.0 || tag.0 < 0.0 || tag.0 + tag.2 > 960.0 + WITHIN {
+            return Err(format!("the tag {tag:?} not whole on the screen below y 341"));
+        }
+        let button = box_of(b, Part::Button).ok_or("no button")?;
+        if tag.1 + tag.3 > button.1 {
+            return Err(format!("the tag {tag:?} reaches the SWAP button {button:?}"));
+        }
+        let text = format!("-{}", size.damage() / 10);
+        let number = match b.all(Part::Damage(0)).as_slice() {
+            [s @ Shape::Text { text: t, size: px, colour, .. }] if *t == text && *px == 30.0 && *colour == ink => *s,
+            other => return Err(format!("the number {other:?}, not {text:?} at 30 px in {ink:?}")),
+        };
+        let g = bounds(layout(), number).ok_or("the number has no letters")?;
+        if g.0 < tag.0 || g.1 < tag.1 || g.0 + g.2 > tag.0 + tag.2 || g.1 + g.3 > tag.1 + tag.3 {
+            return Err(format!("the number {g:?} not inside the tag {tag:?}"));
+        }
+        Ok(tag)
+    }
+
+    /// F2: every hit in view has a tag in place of its block, at each step from 96 to 0, with
+    /// either unit in front; the hunter limits of F2 hold on the picture board, and the tags are
+    /// drawn after the bars.
+    #[test]
+    fn g38_f2_every_hit_has_a_tag_that_waits_at_the_right_edge() {
+        use frontline_swap::board::view::{picture_board, Draw};
+        let mut heights: Vec<(HitSize, Area)> = Vec::new();
+        let mut problems = Vec::new();
+        let mut cases = 0;
+        // The steps at which the tag waits at the right edge, for each unit in front and size.
+        let mut waiting: Vec<(Unit, HitSize, usize)> = Vec::new();
+        let mut least_hunter: Option<(f64, String)> = None;
+        for front in Unit::BOTH {
+            for size in SIZES {
+                waiting.push((front, size, 0));
+                for steps in (0..=96u32).rev() {
+                    let m = Match::by_hand(HandSetUp {
+                        seed: DEFAULT_SEED,
+                        clock: 600,
+                        front,
+                        hp: [Unit::Big.full_hp(), Unit::Small.full_hp()],
+                        hits: vec![Hit { clock: 600 + steps, size }],
+                    });
+                    let at = format!("{size:?} hit {steps} steps away, {} in front", front.name());
+                    cases += 1;
+                    let b = board_at_rest(&m);
+                    let tag = match tag_truth(&b, &m, size, steps) {
+                        Ok(t) => t,
+                        Err(why) => {
+                            if problems.len() < 20 {
+                                problems.push(format!("{at}: {why}"));
+                            }
+                            continue;
+                        }
+                    };
+                    if let Some(w) = waiting.last_mut() {
+                        w.2 += usize::from(frontline_swap::board::hit_left(front, steps) > tag.0 + WITHIN);
+                    }
+                    match heights.iter().find(|(s, _)| *s == size) {
+                        Some((_, t)) if (t.1 - tag.1).abs() > WITHIN || (t.3 - tag.3).abs() > WITHIN => problems.push(format!("{at}: the tag at y {:.2}, {:.2} high, not {:.2}, {:.2}", tag.1, tag.3, t.1, t.3)),
+                        Some(_) => {}
+                        None => heights.push((size, tag)),
+                    }
+                    // On the picture board: the tags after the bars, and the hunter limits.
+                    let p = picture_board(View { m: &m, places: Places::at_rest(front), preview_steps: None }, &Look::given(1000, [None, None], [None, None]), art(), layout());
+                    let last_bar = p.items.iter().rposition(|i| matches!(i.what, What::G8(Part::Bar(_) | Part::Hp(_) | Part::Fill(_) | Part::Field(_) | Part::Lost(_))));
+                    let first_tag = p.items.iter().position(|i| matches!(i.what, What::G8(Part::Hit(_) | Part::Damage(_))));
+                    if !matches!((last_bar, first_tag), (Some(a), Some(t)) if t > a) {
+                        problems.push(format!("{at}: the tag is not drawn after the bars ({last_bar:?}, {first_tag:?})"));
+                    }
+                    let hunter = match p.find(What::Hunter(0)) {
+                        Some(Draw::Sprite(s)) => art().clip(s.clip).and_then(|d| super::opaque().on_screen(s, d)),
+                        _ => None,
+                    };
+                    let Some(h) = hunter else {
+                        problems.push(format!("{at}: no hunter"));
+                        continue;
+                    };
+                    let across = tag.0 < h.0 + h.2 && h.0 < tag.0 + tag.2;
+                    let (limit, what) = if size == HitSize::Small { (h.1, "its top") } else { (h.1 + h.3 / 3.0, "the end of its upper third") };
+                    let bottom = tag.1 + tag.3;
+                    let clear = if size == HitSize::Small { bottom <= limit + WITHIN } else { bottom <= h.1 + WITHIN || tag.1 >= limit - WITHIN };
+                    if across && !clear {
+                        problems.push(format!("{at}: the tag {tag:?} and the hunter {h:?} ({what} at y {limit:.2})"));
+                    }
+                    let g = if size == HitSize::Small { limit - bottom } else { tag.1 - limit };
+                    if least_hunter.as_ref().is_none_or(|(l, _)| g < *l) {
+                        least_hunter = Some((g, at.clone()));
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{} problems, the first: {problems:#?}", problems.len());
+        assert_eq!(heights.len(), 3);
+        for (size, t) in &heights {
+            println!("G38 F2: a {size:?} tag {:.2} x {:.2} px from y {:.2} to {:.2} at every step", t.2, t.3, t.1, t.1 + t.3);
+        }
+        let (g, at) = least_hunter.expect("a hunter");
+        // The waiting at the right edge came in each case that is counted apart.
+        assert_eq!(waiting.len(), 6);
+        for (front, size, n) in &waiting {
+            println!("G38 F2: a {size:?} hit, {} in front: the tag waits at the right edge at {n} of the steps 96 to 0", front.name());
+            assert!(*n > 0, "a {size:?} hit, {} in front: the tag never waits at the right edge", front.name());
+        }
+        let total: usize = waiting.iter().map(|w| w.2).sum();
+        println!("G38 F2: {cases} cases (3 sizes, steps 96 to 0, either unit in front); the tag waits at the right edge at {total} of them; the smallest room to the hunter limit {g:.2} px ({at})");
+    }
+
+    /// The box of a rectangle or triangle item of a screen, and its colour.
+    fn shape_box(d: &frontline_swap::board::view::Draw) -> Option<(Area, Rgba)> {
+        match d {
+            frontline_swap::board::view::Draw::Shape(s @ (Shape::Rect { colour, .. } | Shape::Triangle { colour, .. })) => bounds(layout(), s).map(|b| (b, *colour)),
+            _ => None,
+        }
+    }
+
+    /// F3 on one screen with `will_fall` showing: what is wrong with its plate and point. Gives
+    /// the box of the plate, the box of the point and the end of the point.
+    fn will_fall_truth(p: &frontline_swap::board::view::Pictures, m: &Match) -> Result<(Area, Area, (f64, f64)), String> {
+        use frontline_swap::board::bar_box;
+        let plate = match p.items.iter().filter(|i| i.what == What::WordBox("will_fall")).filter_map(|i| shape_box(&i.draw)).collect::<Vec<_>>().as_slice() {
+            [(b, c)] if *c == [205, 28, 28, 255] => *b,
+            other => return Err(format!("the plate {other:?}")),
+        };
+        if (plate.1 - 213.0).abs() > WITHIN || (plate.1 + plate.3 - 253.0).abs() > WITHIN {
+            return Err(format!("the plate from y {:.2} to {:.2}, not 213 to 253", plate.1, plate.1 + plate.3));
+        }
+        let front = m.front();
+        let rest = Places::at_rest(front);
+        let big = bar_box(rest, Unit::Big);
+        match front {
+            Unit::Big if (plate.0 - big.0).abs() > WITHIN => return Err(format!("the plate begins at x {:.2}, not at the left end of BIG's bar {:.2}", plate.0, big.0)),
+            Unit::Small if plate.0 < big.0 + big.2 + 6.0 - WITHIN => return Err(format!("the plate begins at x {:.2}, less than 6 px right of BIG's bar {:.2}", plate.0, big.0 + big.2)),
+            _ => {}
+        }
+        let point = match p.items.iter().filter(|i| i.what == What::WordBox("will_fall_point")).collect::<Vec<_>>().as_slice() {
+            [i] => match &i.draw {
+                frontline_swap::board::view::Draw::Shape(Shape::Triangle { a, b, c, colour }) if *colour == [205, 28, 28, 255] => {
+                    let mut corners = [*a, *b, *c];
+                    corners.sort_by(|u, v| u.1.total_cmp(&v.1));
+                    let bx = bounds(layout(), &Shape::Triangle { a: *a, b: *b, c: *c, colour: *colour }).expect("a box");
+                    (corners[2], [corners[0], corners[1]], bx)
+                }
+                other => return Err(format!("the point {other:?}")),
+            },
+            other => return Err(format!("{} points", other.len())),
+        };
+        let ((tx, ty), base, pb) = point;
+        // The base of the point lies inside the lower edge of the plate, from its left end to its
+        // right end.
+        let (left, right) = (plate.0, plate.0 + plate.2);
+        if base.iter().any(|q| (q.1 - (plate.1 + plate.3)).abs() > WITHIN || q.0 < left - WITHIN || q.0 > right + WITHIN) {
+            return Err(format!("the base of the point {base:?} not inside the lower edge of the plate from x {left:.2} to {right:.2} at y {:.2}", plate.1 + plate.3));
+        }
+        let bar = bar_box(rest, front);
+        if (ty - (plate.1 + plate.3 + 10.0)).abs() > WITHIN || (pb.1 - (plate.1 + plate.3)).abs() > WITHIN || tx <= bar.0 || tx >= bar.0 + bar.2 {
+            return Err(format!("the point {pb:?} with its tip at ({tx:.2}, {ty:.2}), not 10 px down from the plate into the bar {bar:?}"));
+        }
+        let sign_bottom = frontline_swap::board::screen::SIGN_TOP + 104.0;
+        if plate.1 - sign_bottom < 8.0 {
+            return Err(format!("the plate {:.2} px below the sign", plate.1 - sign_bottom));
+        }
+        Ok((plate, pb, (tx, ty)))
+    }
+
+    /// F3: `will_fall` on its plate from y 213 to 253 by BIG's bar, with a point down into the bar
+    /// of the unit in front, at a fixed place, also while the units change places; `unit_down` in
+    /// white in the bar of a unit that is down, moving with it.
+    #[test]
+    fn g38_f3_will_fall_and_unit_down_by_the_bars() {
+        use frontline_swap::board::bar_box;
+        use frontline_swap::board::view::Draw;
+        let mut problems = Vec::new();
+        for w in Lang::BOTH.map(Words::of) {
+            for first in Unit::BOTH {
+                // Both units at 10 HP, so the big hit 40 steps away fells either: will_fall shows
+                // at rest, and from the press on, with the other unit in front, all through the
+                // change of places.
+                let m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: first, hp: [100, 100], hits: vec![Hit { clock: 640, size: HitSize::Big }] });
+                let mut c = Control::with_match(m.clone(), false);
+                let mut places: [Vec<Area>; 2] = Default::default();
+                let (mut changing, mut nearer_at_rest) = (0, 0);
+                for k in 0..30 {
+                    let p = screen(&c, &Look::given(1000, [None, None], [None, None]), &Talk::given(1000, &[], false), art(), layout(), &w);
+                    let mm = c.real();
+                    let front = mm.front();
+                    let v = frontline_swap::board::View::of(&c);
+                    let at_rest = Unit::BOTH.iter().all(|&u| (v.places.x(u) - Places::at_rest(front).x(u)).abs() <= 0.01);
+                    match will_fall_truth(&p, mm) {
+                        Ok((plate, point, tip)) => {
+                            places[usize::from(front == Unit::Small)].push(union(plate, point));
+                            // At rest the end of the point is nearer to the unit in front than to
+                            // the other unit; the same distance to both fails too.
+                            if at_rest {
+                                let (to_front, to_other) = ((tip.0 - v.places.x(front)).abs(), (tip.0 - v.places.x(front.other())).abs());
+                                if to_front < to_other {
+                                    nearer_at_rest += 1;
+                                } else {
+                                    problems.push(format!("{:?} {} first, frame {k}, {} in front: the end of the point at x {:.2} is {to_front:.2} px from it and {to_other:.2} px from {}", w.lang, first.name(), front.name(), tip.0, front.other().name()));
+                                }
+                            }
+                        }
+                        Err(why) => problems.push(format!("{:?} {} first, frame {k}, {} in front: {why}", w.lang, first.name(), front.name())),
+                    }
+                    changing += usize::from(!at_rest);
+                    let press = if k == 0 { vec![frontline_swap::control::Press::Space] } else { Vec::new() };
+                    c.frame(1.0 / 60.0, &press);
+                }
+                for (k, front) in Unit::BOTH.iter().enumerate() {
+                    if places[k].windows(2).any(|a| a[0] != a[1]) {
+                        problems.push(format!("{:?} {} first: will_fall with {} in front moves: {:?}", w.lang, first.name(), front.name(), places[k]));
+                    }
+                    if let Some(b) = places[k].first() {
+                        println!("G38 F3 {:?}: {} first: will_fall with {} in front, with its point in {b:?} at {} frames", w.lang, first.name(), front.name(), places[k].len());
+                    }
+                }
+                if changing < 5 || places.iter().any(Vec::is_empty) {
+                    problems.push(format!("{:?} {} first: {changing} frames in a change of places, will_fall with each unit in front {:?} frames", w.lang, first.name(), places.each_ref().map(Vec::len)));
+                }
+                // The limit of the end of the point was met at rest with each unit in front.
+                if nearer_at_rest == 0 {
+                    problems.push(format!("{:?} {} first: no frame at rest with will_fall", w.lang, first.name()));
+                }
+                println!("G38 F3 {:?}: {} first: at {nearer_at_rest} frames at rest the end of the point is nearer to the unit in front, at {changing} in a change of places not asked", w.lang, first.name());
+            }
+            // `unit_down` of each unit, at every step it is down, in the bar of that unit.
+            for unit in Unit::BOTH {
+                let mut hps = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+                hps[usize::from(unit == Unit::Small)] = 1;
+                let mut m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: unit, hp: hps, hits: vec![Hit { clock: 601, size: HitSize::Small }] });
+                while m.stands(unit) {
+                    m.step();
+                }
+                let mut c = Control::with_match(m, false);
+                let (mut steps, mut offsets, mut least) = (0, Vec::new(), f64::INFINITY);
+                while c.real().down_time(unit) > 0 && steps < 400 {
+                    let p = screen(&c, &Look::given(1000, [None, None], [None, None]), &Talk::given(1000, &[], false), art(), layout(), &w);
+                    let bar = bar_box(frontline_swap::board::View::of(&c).places, unit);
+                    let words = p.items.iter().filter_map(|i| match (&i.draw, i.what) {
+                        (Draw::Label(l), What::Word("unit_down")) => Some(l.clone()),
+                        _ => None,
+                    });
+                    let mine: Vec<_> = words.filter(|l| l.glyph_box(layout()).is_some_and(|b| b.1 >= bar.1 - 30.0 && b.1 <= bar.1 + bar.3)).collect();
+                    match mine.as_slice() {
+                        [l] => {
+                            let b = l.glyph_box(layout()).expect("a box");
+                            let sides = [b.0 - bar.0, bar.0 + bar.2 - (b.0 + b.2), b.1 - bar.1, bar.1 + bar.3 - (b.1 + b.3)];
+                            least = sides.iter().copied().fold(least, f64::min);
+                            if l.colour != WHITE || l.size != 22.0 || sides.iter().any(|&s| s < 2.0) {
+                                problems.push(format!("{:?} {} down: unit_down {b:?} in {:?} at {} px, {:?} from the bar {bar:?}", w.lang, unit.name(), l.colour, l.size, sides));
+                            }
+                            offsets.push(((b.0 + b.2 / 2.0 - bar.0 - bar.2 / 2.0) * 100.0).round());
+                        }
+                        other => problems.push(format!("{:?} {} down: {} words of unit_down in its bar", w.lang, unit.name(), other.len())),
+                    }
+                    steps += 1;
+                    c.frame(1.0 / 60.0, &[]);
+                }
+                offsets.dedup();
+                // The unit was down at one step at least.
+                if steps == 0 {
+                    problems.push(format!("{:?} {} down: no step at which it is down", w.lang, unit.name()));
+                }
+                if offsets.len() > 3 {
+                    problems.push(format!("{:?} {} down: unit_down does not move with the bar: {offsets:?}", w.lang, unit.name()));
+                }
+                println!("G38 F3 {:?}: unit_down of {} at {steps} steps, at least {least:.2} px inside the bar at each side", w.lang, unit.name());
+            }
+        }
+        assert!(problems.is_empty(), "{} problems, the first: {:#?}", problems.len(), &problems[..problems.len().min(12)]);
+    }
+
+    /// F4: the preview and the start band have the same bars and tags as a match, with no plate
+    /// and no word of the band over them, and the name line box keeps 6 px from every bar; the
+    /// result screen draws no bar and no tag, while a screen of the match would draw the bars
+    /// there (for a unit that is down, its empty bar and field); no hit is in view at the end.
+    #[test]
+    fn g38_f4_the_preview_and_the_start_band_have_the_bars_and_the_result_screen_none() {
+        use frontline_swap::board::screen::{bar_boxes, gap, is_bar, result_hidden_items, start_band_gaps};
+        use frontline_swap::board::view::{picture_bounds, preview_loop, Draw, Pictures};
+        let mut problems = Vec::new();
+        let tag_of = |p: &Pictures, i: usize| p.all(What::G8(Part::Hit(i))).into_iter().filter_map(|d| picture_bounds(layout(), d)).reduce(union);
+        // Bars and tags as in a match: both bars, a tag with its number at 30 px for every hit in
+        // view, no plate, and no word of the band or frame over a bar or a tag.
+        let same = |p: &Pictures, m: &Match, at: &str, problems: &mut Vec<String>| {
+            let bars = bar_boxes(p, layout());
+            if bars.len() != 2 {
+                problems.push(format!("{at}: {} bars", bars.len()));
+            }
+            // At full light (G8 5.5): every part of a bar and of a tag after the dark layer.
+            if let Some(shade) = p.items.iter().position(|i| i.what == What::G8(Part::PreviewShade)) {
+                let under = p.items[..shade].iter().filter(|i| is_bar(i.what) || matches!(i.what, What::G8(Part::Hit(_) | Part::Damage(_)))).count();
+                if under > 0 {
+                    problems.push(format!("{at}: {under} parts of bars and tags under the dark layer"));
+                }
+            }
+            let mut marks: Vec<(String, Area)> = bars.iter().map(|(u, b)| (format!("the bar of {}", u.name()), *b)).collect();
+            for (i, hit) in m.hits_in_view().iter().enumerate() {
+                match (tag_of(p, i), p.find(What::G8(Part::Damage(i)))) {
+                    (Some(t), Some(Draw::Shape(Shape::Text { text, size, .. }))) if *text == format!("-{}", hit.size.damage() / 10) && *size == 30.0 => marks.push((format!("the tag of hit {i}"), t)),
+                    other => problems.push(format!("{at}: hit {i}: {other:?}")),
+                }
+                if p.find(What::DamagePlate(i)).is_some() {
+                    problems.push(format!("{at}: a plate behind the number of hit {i}"));
+                }
+            }
+            for item in p.items.iter().filter(|i| matches!(i.what, What::Word(_) | What::WordBox(_))) {
+                let Some(b) = picture_bounds(layout(), &item.draw) else { continue };
+                if item.what == What::WordBox("preview_frame") {
+                    continue;
+                }
+                for (name, m) in &marks {
+                    if gap(b, *m) < 0.0 {
+                        problems.push(format!("{at}: {:?} over {name}", item.what));
+                    }
+                }
+            }
+        };
+        let mut seen = [0usize; 4];
+        for w in Lang::BOTH.map(Words::of) {
+            for s in preview_loop() {
+                let p = screen(&s.control, &s.look, &s.talk, art(), layout(), &w);
+                let m = frontline_swap::board::View::of(&s.control).m;
+                seen[0] += usize::from(!m.hits_in_view().is_empty());
+                same(&p, m, &format!("{:?} preview {}", w.lang, s.name), &mut problems);
+            }
+            let mut bands: Vec<_> = super::page_scenes(DEFAULT_SEED).into_iter().filter(|s| s.name == "start_band_name_line").collect();
+            bands.extend(super::games_scenes(DEFAULT_SEED).into_iter().filter(|s| s.name == "games_start_band"));
+            for s in &bands {
+                let (p, _) = super::page_screen(&s.page, &s.look, &s.talk, art(), layout(), &w);
+                same(&p, s.page.control().real(), &format!("{:?} {}", w.lang, s.name), &mut problems);
+                let to_bars: Vec<_> = start_band_gaps(&p, layout()).into_iter().filter(|g| g.a == "name line box" && g.b.starts_with("bar ")).collect();
+                if to_bars.len() != 2 || to_bars.iter().any(|g| g.gap < 6.0) {
+                    problems.push(format!("{:?} {}: the name line box to the bars: {:?}", w.lang, s.name, to_bars.iter().map(|g| (g.b.clone(), g.gap)).collect::<Vec<_>>()));
+                }
+                seen[1] += 1;
+            }
+            // The result screens: none drawn; a screen of the match would draw both bars, and the
+            // tags of the hits in view.
+            let names = ["result_crossing", "result_other", "result_nobody", "result_none"];
+            let mut results: Vec<(String, Control, Look, Talk)> =
+                super::word_scenes(DEFAULT_SEED).into_iter().filter(|s| names.contains(&s.name.as_str())).map(|s| (s.name, s.control, s.look, s.talk)).collect();
+            let ring = super::ring_moment().expect("the moment of G24 2.2").1;
+            results.push((ring.name, ring.control, ring.look, ring.talk));
+            for (name, control, look, talk) in &results {
+                let s = (name, control, look, talk);
+                let p = screen(s.1, s.2, s.3, art(), layout(), &w);
+                let drawn: Vec<What> = p.items.iter().map(|i| i.what).filter(|&wh| is_bar(wh) || matches!(wh, What::G8(Part::Hit(_) | Part::Damage(_)) | What::WordBox("will_fall_point"))).collect();
+                if !drawn.is_empty() {
+                    problems.push(format!("{:?} {}: the result screen draws {drawn:?}", w.lang, s.0));
+                }
+                let hidden: Vec<What> = result_hidden_items(s.1, s.2, s.3, art(), layout(), &w).iter().map(|i| i.what).collect();
+                let m = s.1.real();
+                for u in Unit::BOTH {
+                    for part in [Part::Bar(u), Part::Field(u)] {
+                        if !hidden.contains(&What::G8(part)) {
+                            problems.push(format!("{:?} {}: {part:?} would not be drawn", w.lang, s.0));
+                        }
+                    }
+                }
+                // Every hit lands before the clock reaches the end (the rules), so no hit is in
+                // view when the result screen comes, and no tag would be drawn there.
+                if !m.hits_in_view().is_empty() {
+                    problems.push(format!("{:?} {}: {} hits in view at the end", w.lang, s.0, m.hits_in_view().len()));
+                }
+                let down = Unit::BOTH.iter().filter(|&&u| !m.stands(u)).count();
+                seen[2] += 1;
+                seen[3] += down;
+            }
+        }
+        assert!(problems.is_empty(), "{} problems, the first: {:#?}", problems.len(), &problems[..problems.len().min(12)]);
+        assert!(seen.iter().all(|&n| n > 0), "steps of the preview with a hit, start bands, result screens, units down under them: {seen:?}");
+        println!(
+            "G38 F4: in both word sets, {} steps of the preview with a hit in view, {} start bands, {} result screens with both bars and fields that a screen of the match would draw ({} of them of a unit that is down) and no hit in view: as the spec says",
+            seen[0], seen[1], seen[2], seen[3]
+        );
+    }
+}
+
+// ---- G38 checks 1, 3 and 4: the bars, the tags and the words of every screen of whole
+// matches, of the preview and of the start band, and of the hardest cases, as the game draws
+// them, against the lines of "What may overlap"; and their letters ----
+
+mod g38_screens {
+    use super::{art, layout, opaque};
+    use std::sync::OnceLock;
+
+    use frontline_swap::board::screen::{bar_boxes, down_label, gap, page_scenes, page_screen, preview_ring_bands, ring_gap, screen, start_band_gaps, union, Talk};
+    use frontline_swap::board::view::{art_dir, load_art, picture_bounds, preview_loop, Draw, Look, Pictures, Sprite, What};
+    use frontline_swap::board::words::{Label, Lang, Words};
+    use frontline_swap::board::{autoplay_frame, bar_box, bounds, Part, Shape, View, GROUND_Y, SCREEN_H, SCREEN_W};
+    use frontline_swap::control::{Control, Places, Press};
+    use frontline_swap::{Autoplayer, HandSetUp, Hit, HitSize, Match, Phase, Unit, DEFAULT_SEED, VIEW_STEPS};
+
+    type Area = (f64, f64, f64, f64);
+
+    /// Boxes that share only an edge, to within this, do not overlap.
+    const EDGE: f64 = 0.01;
+    // The limits of the spec.
+    const SIGN_ABOVE: f64 = 8.0;
+    const NAME_BOX_GAP: f64 = 6.0;
+    const WASTED_GAP: f64 = 6.0;
+    /// F3: `unit_down` at least this far from each end of its bar.
+    const DOWN_SIDE: f64 = 2.0;
+    /// F1: the letters of the number at least this far from both ends of the field.
+    const FIELD_GAP: f64 = 4.0;
+    /// The plate of `will_fall` may cover the top of the outline of a hunter by this much.
+    const OUTLINE_COVER: f64 = 1.0;
+    /// A unit stands still when it moves by less than this in a step.
+    const STILL: f64 = 0.1;
+    /// F1: the lower edge of each bar at least this far above the head of its own unit.
+    const HEAD_GAP: f64 = 4.0;
+
+    /// Where the end of the point of `will_fall` lies, by its distance to the places of the two
+    /// units.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Side {
+        Front,
+        Same,
+        Other,
+    }
+
+    /// One thing of "What may overlap" on a screen.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Kind {
+        Bar(Unit),
+        Tag(usize),
+        Plate,
+        Point,
+        Sign,
+        NameTag(Unit),
+        Button,
+        Down(Unit),
+        /// A pop-up word, by its place among the pop-up words of the screen.
+        Pop(usize),
+        Wasted,
+    }
+
+    fn name(k: Kind) -> String {
+        match k {
+            Kind::Bar(u) => format!("the bar of {}", u.name()),
+            Kind::Tag(i) => format!("the tag of hit {i}"),
+            Kind::Plate => "the plate of will_fall".to_string(),
+            Kind::Point => "the point of will_fall".to_string(),
+            Kind::Sign => "the sign".to_string(),
+            Kind::NameTag(u) => format!("the name tag of {}", u.name()),
+            Kind::Button => "the SWAP button".to_string(),
+            Kind::Down(u) => format!("unit_down of {}", u.name()),
+            Kind::Pop(k) => format!("pop-up word {k}"),
+            Kind::Wasted => "pop_wasted".to_string(),
+        }
+    }
+
+    /// The things of the first line: none overlaps another.
+    fn never(k: Kind) -> bool {
+        matches!(k, Kind::Bar(_) | Kind::Tag(_) | Kind::Plate | Kind::Point | Kind::Sign | Kind::NameTag(_) | Kind::Button)
+    }
+
+    fn overlaps(a: Area, b: Area) -> bool {
+        gap(a, b) < -EDGE
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct Thing {
+        kind: Kind,
+        area: Area,
+        /// The place of its last item in the drawing order.
+        last: usize,
+    }
+
+    fn downs(c: &Control, w: &Words) -> Vec<(Unit, Label)> {
+        let v = View::of(c);
+        Unit::BOTH.iter().filter_map(|&u| down_label(&v, layout(), w, u).map(|l| (u, l))).collect()
+    }
+
+    /// The kind of an item, but the pop-up words.
+    fn kind_of(what: What, draw: &Draw, downs: &[(Unit, Label)]) -> Option<Kind> {
+        Some(match (what, draw) {
+            (What::G8(Part::Bar(u) | Part::Field(u) | Part::Lost(u) | Part::Fill(u) | Part::Mark(u) | Part::MarkEdge(u) | Part::Hp(u)), _) => Kind::Bar(u),
+            (What::G8(Part::Hit(i) | Part::Damage(i)), _) => Kind::Tag(i),
+            (What::Word("will_fall") | What::WordBox("will_fall"), _) => Kind::Plate,
+            (What::WordBox("will_fall_point"), _) => Kind::Point,
+            (What::Word("sign_took") | What::WordBox("sign_took"), _) => Kind::Sign,
+            (What::TagPlate(u) | What::Tag(u), _) => Kind::NameTag(u),
+            (What::G8(Part::Button | Part::ButtonEdge | Part::Arrow) | What::Word("btn_swap"), _) => Kind::Button,
+            (What::Word("unit_down"), Draw::Label(l)) => Kind::Down(downs.iter().find(|(_, d)| d == l).map(|(u, _)| *u)?),
+            (What::Word("pop_wasted"), _) => Kind::Wasted,
+            _ => return None,
+        })
+    }
+
+    /// The things of a screen, each once, with the box of all its items. The screen draws
+    /// `unit_down` for the units that are down in the order of `Unit::BOTH`: the n-th is that of
+    /// the n-th unit that is down (also when a test has moved it).
+    fn things(p: &Pictures, downs: &[(Unit, Label)]) -> Vec<Thing> {
+        let mut out: Vec<Thing> = Vec::new();
+        let mut pops = 0;
+        let mut down = 0;
+        for (k, i) in p.items.iter().enumerate() {
+            let kind = match i.what {
+                What::Word("pop_both" | "pop_fell" | "pop_back") => {
+                    pops += 1;
+                    Kind::Pop(pops)
+                }
+                What::Word("unit_down") => {
+                    down += 1;
+                    match downs.get(down - 1) {
+                        Some((u, _)) => Kind::Down(*u),
+                        None => continue,
+                    }
+                }
+                _ => match kind_of(i.what, &i.draw, downs) {
+                    Some(kind) => kind,
+                    None => continue,
+                },
+            };
+            let Some(b) = picture_bounds(layout(), &i.draw) else { continue };
+            match out.iter_mut().find(|t| t.kind == kind) {
+                Some(t) => {
+                    t.area = union(t.area, b);
+                    t.last = k;
+                }
+                None => out.push(Thing { kind, area: b, last: k }),
+            }
+        }
+        out
+    }
+
+    /// For each clip, each frame and each row of its cell: the first x and the last x + 1 of
+    /// the pixels that are not see-through, from the sheets as read.
+    fn rows() -> &'static Vec<Vec<Vec<Option<(usize, usize)>>>> {
+        static ROWS: OnceLock<Vec<Vec<Vec<Option<(usize, usize)>>>>> = OnceLock::new();
+        ROWS.get_or_init(|| {
+            let loaded = load_art(&art_dir());
+            let clips = loaded.art.clips.as_ref().expect("every clip loads");
+            clips
+                .iter()
+                .zip(&loaded.clip_images)
+                .map(|(data, sheet)| {
+                    let width = usize::from(sheet.width);
+                    (0..u64::from(data.n))
+                        .map(|k| {
+                            let (sx, sy, cw, ch) = data.source(k);
+                            let (sx, sy, cw, ch) = (sx as usize, sy as usize, cw as usize, ch as usize);
+                            (0..ch)
+                                .map(|y| {
+                                    let mut xs = (0..cw).filter(|&x| sheet.bytes.get(((sy + y) * width + sx + x) * 4 + 3).is_some_and(|&a| a > 0));
+                                    let first = xs.next()?;
+                                    Some((first, xs.last().unwrap_or(first) + 1))
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+    }
+
+    /// The least gap between a box and the part of a sprite that is not see-through, row by row
+    /// of the frame as drawn, over the rows within `near` px above or below the box (none when
+    /// no such row has a pixel).
+    fn row_gap(s: &Sprite, b: Area, near: f64) -> Option<f64> {
+        let frames = rows().get(s.clip.index())?;
+        let frame = frames.get(s.frame as usize % frames.len())?;
+        let (sx, sy) = (s.dest.2 / s.source.2, s.dest.3 / s.source.3);
+        let mut least: Option<f64> = None;
+        for (y, span) in frame.iter().enumerate() {
+            let Some((x0, x1)) = *span else { continue };
+            let row = (s.dest.0 + x0 as f64 * sx, s.dest.1 + y as f64 * sy, (x1 - x0) as f64 * sx, sy);
+            if row.1 + row.3 < b.1 - near || row.1 > b.1 + b.3 + near {
+                continue;
+            }
+            let g = gap(row, b);
+            least = Some(least.map_or(g, |l: f64| l.min(g)));
+        }
+        least
+    }
+
+    /// What one screen shows, for the counts.
+    #[derive(Default)]
+    struct Facts {
+        in_match: bool,
+        changing: bool,
+        hits: usize,
+        down: bool,
+        both_down: bool,
+        fall: Option<Unit>,
+        still: bool,
+        /// A pop-up word over `will_fall`: how deep.
+        pop_over_fall: Option<f64>,
+        /// The plate or the point of `will_fall` over the outline of a hunter: how deep.
+        outline_cover: Option<f64>,
+        /// In a change of places with `will_fall`: the unit to which the end of its point is
+        /// nearer.
+        point_side: Option<Side>,
+        /// The height of the lower edge of the bar of BIG and of SMALL over the ground.
+        heights: [Option<f64>; 2],
+        least: Vec<(&'static str, f64, String)>,
+    }
+
+    impl Facts {
+        fn least(&mut self, group: &'static str, g: f64, what: String) {
+            match self.least.iter_mut().find(|(k, ..)| *k == group) {
+                Some(l) if g < l.1 => *l = (group, g, what),
+                Some(_) => {}
+                None => self.least.push((group, g, what)),
+            }
+        }
+    }
+
+    /// The rectangle of the bar of a unit as drawn.
+    fn bar_rect(p: &Pictures, u: Unit) -> Option<Area> {
+        p.items.iter().find_map(|i| match (i.what, &i.draw) {
+            (What::G8(Part::Bar(x)), Draw::Shape(Shape::Rect { x: bx, y, w, h, .. })) if x == u => Some((*bx, *y, *w, *h)),
+            _ => None,
+        })
+    }
+
+    /// F1: how far the lower edge of the bar of a unit lies above the highest pixel of the
+    /// picture of that unit that is not see-through, as drawn on this screen.
+    fn own_head_gap(p: &Pictures, u: Unit) -> Option<f64> {
+        let bar = bar_rect(p, u)?;
+        let head = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+            (What::Unit(x), Draw::Sprite(s)) if x == u => art().clip(s.clip).and_then(|d| opaque().on_screen(s, d)),
+            _ => None,
+        })?;
+        Some(head.1 - (bar.1 + bar.3))
+    }
+
+    /// The end of the point of `will_fall`: its lowest corner.
+    fn point_tip(p: &Pictures) -> Option<(f64, f64)> {
+        match p.find(What::WordBox("will_fall_point")) {
+            Some(Draw::Shape(Shape::Triangle { a, b, c, .. })) => Some([*a, *b, *c].into_iter().fold(*a, |t, q| if q.1 > t.1 { q } else { t })),
+            _ => None,
+        }
+    }
+
+    /// Check 1 on one screen. `still`: both units moved by less than 0.1 px since the step
+    /// before. `name_box`: the screen is a start band with the name line.
+    fn check(p: &Pictures, c: &Control, w: &Words, still: bool) -> (Vec<String>, Facts) {
+        let v = View::of(c);
+        let m = v.m;
+        let mut bad = Vec::new();
+        let mut f = Facts { in_match: c.preview().is_none() && m.phase() == Phase::Walking, ..Facts::default() };
+        let downs = downs(c, w);
+        bad.extend(downs_drawn(p, &downs));
+        let ts = things(p, &downs);
+        let get = |k: Kind| ts.iter().find(|t| t.kind == k);
+        let front = m.front();
+        let at_rest = Places::at_rest(front);
+        f.changing = Unit::BOTH.iter().any(|&u| (v.places.x(u) - at_rest.x(u)).abs() > EDGE);
+        f.hits = m.hits_in_view().len();
+        f.down = !m.both_stand();
+        f.both_down = Unit::BOTH.iter().all(|&u| !m.stands(u));
+        f.fall = get(Kind::Plate).map(|_| front);
+        f.still = still && m.both_stand();
+
+        // Never: the things of the first line overlap each other.
+        for (k, a) in ts.iter().enumerate() {
+            for b in &ts[k + 1..] {
+                if never(a.kind) && never(b.kind) && overlaps(a.area, b.area) {
+                    bad.push(format!("{} overlaps {} by {:.2} px", name(a.kind), name(b.kind), -gap(a.area, b.area)));
+                }
+            }
+        }
+        for t in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_) | Kind::Tag(_) | Kind::Plate | Kind::Point)) {
+            let group = match t.kind {
+                Kind::Bar(_) => "bar",
+                Kind::Tag(_) => "tag",
+                Kind::Plate => "plate of will_fall",
+                _ => "point of will_fall",
+            };
+            for o in ts.iter().filter(|o| never(o.kind) && o.kind != t.kind) {
+                // The plate and its point share their edge by design.
+                if matches!((t.kind, o.kind), (Kind::Plate, Kind::Point) | (Kind::Point, Kind::Plate)) {
+                    continue;
+                }
+                f.least(group, gap(t.area, o.area), format!("{} to {}", name(t.kind), name(o.kind)));
+            }
+        }
+        // `unit_down` in the bar of its own unit, at least 2 px from each end, and over none of
+        // the others.
+        for (u, _) in &downs {
+            let Some(d) = get(Kind::Down(*u)) else {
+                bad.push(format!("unit_down of {} has no letters", u.name()));
+                continue;
+            };
+            let Some(bar) = get(Kind::Bar(*u)) else {
+                bad.push(format!("no bar of {}, which is down", u.name()));
+                continue;
+            };
+            let (left, right) = (d.area.0 - bar.area.0, bar.area.0 + bar.area.2 - (d.area.0 + d.area.2));
+            if left < DOWN_SIDE {
+                bad.push(format!("unit_down of {} {left:.2} px from the left end of its bar and field (at least {DOWN_SIDE})", u.name()));
+            }
+            if right < DOWN_SIDE {
+                bad.push(format!("unit_down of {} {right:.2} px from the right end of its bar (at least {DOWN_SIDE})", u.name()));
+            }
+            if d.area.1 < bar.area.1 - EDGE || d.area.1 + d.area.3 > bar.area.1 + bar.area.3 + EDGE {
+                bad.push(format!("unit_down of {} not whole in its bar: {:?} in {:?}", u.name(), d.area, bar.area));
+            }
+            f.least("unit_down", left.min(right), format!("unit_down of {} to the ends of its bar", u.name()));
+            for o in ts.iter().filter(|o| (never(o.kind) && o.kind != Kind::Bar(*u)) || matches!(o.kind, Kind::Down(x) if x != *u)) {
+                if overlaps(d.area, o.area) {
+                    bad.push(format!("unit_down of {} overlaps {} by {:.2} px", u.name(), name(o.kind), -gap(d.area, o.area)));
+                }
+            }
+        }
+        // The sign at least 8 px above the plate, and not touching a bar.
+        if let Some(sign) = get(Kind::Sign) {
+            if let Some(plate) = get(Kind::Plate) {
+                let g = plate.area.1 - (sign.area.1 + sign.area.3);
+                f.least("sign", g, "the plate of will_fall to the sign above it".to_string());
+                if g < SIGN_ABOVE {
+                    bad.push(format!("the sign ends {g:.2} px above the plate of will_fall (at least {SIGN_ABOVE})"));
+                }
+            }
+            for bar in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_))) {
+                let g = gap(sign.area, bar.area);
+                f.least("sign", g, format!("the sign to {}", name(bar.kind)));
+                if g <= EDGE {
+                    bad.push(format!("the sign touches {} ({g:.2} px)", name(bar.kind)));
+                }
+            }
+        }
+        // The pictures of the units and the hunters (and the outlines of the hunters).
+        let mut pictures: Vec<(usize, What, &Sprite, Area)> = Vec::new();
+        for (k, i) in p.items.iter().enumerate() {
+            if let (What::Unit(_) | What::Hunter(_) | What::Outline(_), Draw::Sprite(s)) = (i.what, &i.draw) {
+                if let Some(b) = art().clip(s.clip).and_then(|d| opaque().on_screen(s, d)) {
+                    pictures.push((k, i.what, s, b));
+                }
+            }
+        }
+        let picture_name = |w: What| match w {
+            What::Unit(u) => format!("the picture of {}", u.name()),
+            What::Hunter(n) => format!("hunter {n}"),
+            What::Outline(n) => format!("the outline of hunter {n}"),
+            _ => format!("{w:?}"),
+        };
+        // `will_fall` over no picture of a unit or a hunter; over the outline of a hunter by
+        // at most 1 px.
+        for fall in ts.iter().filter(|t| matches!(t.kind, Kind::Plate | Kind::Point)) {
+            for (_, what, _, b) in &pictures {
+                if !overlaps(fall.area, *b) {
+                    continue;
+                }
+                if let What::Outline(_) = what {
+                    let depth = fall.area.1 + fall.area.3 - b.1;
+                    f.outline_cover = Some(f.outline_cover.map_or(depth, |d: f64| d.max(depth)));
+                    if depth > OUTLINE_COVER + EDGE || fall.area.1 > b.1 {
+                        bad.push(format!("{} covers {} by {depth:.2} px from its top (at most {OUTLINE_COVER})", name(fall.kind), picture_name(*what)));
+                    }
+                } else {
+                    bad.push(format!("{} over {} by {:.2} px", name(fall.kind), picture_name(*what), -gap(fall.area, *b)));
+                }
+            }
+        }
+        // No picture over a bar, a tag or a word.
+        let mut drawn: Vec<(usize, String, Area)> = ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_) | Kind::Tag(_))).map(|t| (t.last, name(t.kind), t.area)).collect();
+        for (k, i) in p.items.iter().enumerate() {
+            if let What::Word(key) | What::WordBox(key) = i.what {
+                if let Some(b) = picture_bounds(layout(), &i.draw) {
+                    drawn.push((k, format!("the word {key}"), b));
+                }
+            }
+        }
+        for (k, what, _, b) in &pictures {
+            for (j, n, a) in &drawn {
+                if k > j && overlaps(*b, *a) {
+                    bad.push(format!("{} drawn over {n}", picture_name(*what)));
+                }
+            }
+        }
+        // While both stand and stand still: no bar over a part of a unit picture that is not
+        // see-through, row by row.
+        if f.still {
+            for (_, what, s, _) in pictures.iter().filter(|(_, w, ..)| matches!(w, What::Unit(_))) {
+                for bar in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_))) {
+                    if let Some(g) = row_gap(s, bar.area, 30.0) {
+                        f.least("bar to a unit picture, row by row, at rest", g, format!("{} to {}", name(bar.kind), picture_name(*what)));
+                        if g < -EDGE {
+                            bad.push(format!("{} over {} row by row by {:.2} px", name(bar.kind), picture_name(*what), -g));
+                        }
+                    }
+                }
+            }
+        }
+        // F1: at every step each bar at least 4 px above the head of its own unit as drawn, at
+        // one height over the ground (also while its unit is down), and the bar of BIG the higher.
+        for u in Unit::BOTH {
+            if let Some(g) = own_head_gap(p, u) {
+                let group = if u == Unit::Big { "bar of BIG above the head of BIG" } else { "bar of SMALL above the head of SMALL" };
+                f.least(group, g, format!("{} standing: {}", u.name(), m.stands(u)));
+                if g < HEAD_GAP {
+                    bad.push(format!("the bar of {} ends {g:.2} px above the head of its own unit (at least {HEAD_GAP})", u.name()));
+                }
+            }
+            f.heights[usize::from(u == Unit::Small)] = bar_rect(p, u).map(|b| GROUND_Y - (b.1 + b.3));
+        }
+        if let [Some(big), Some(small)] = f.heights {
+            if big <= small {
+                bad.push(format!("the bar of BIG {big:.2} px over the ground, not higher than the bar of SMALL at {small:.2} px"));
+            }
+        }
+        // The pop-up words: over no bar (and so over no unit_down); over will_fall allowed.
+        for pop in ts.iter().filter(|t| matches!(t.kind, Kind::Pop(_))) {
+            for o in &ts {
+                if !overlaps(pop.area, o.area) {
+                    continue;
+                }
+                match o.kind {
+                    Kind::Bar(_) | Kind::Down(_) => bad.push(format!("{} over {}", name(pop.kind), name(o.kind))),
+                    Kind::Plate | Kind::Point => {
+                        let depth = -gap(pop.area, o.area);
+                        f.pop_over_fall = Some(f.pop_over_fall.map_or(depth, |d: f64| d.max(depth)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // `pop_wasted` at least 6 px from both bars.
+        if let Some(wasted) = get(Kind::Wasted) {
+            for bar in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_))) {
+                let g = gap(wasted.area, bar.area);
+                f.least("pop_wasted", g, format!("pop_wasted to {}", name(bar.kind)));
+                if g < WASTED_GAP {
+                    bad.push(format!("pop_wasted {g:.2} px from {} (at least {WASTED_GAP})", name(bar.kind)));
+                }
+            }
+        }
+        // Each bar, tag and word whole on the screen.
+        let whole = |b: Area| b.0 >= -EDGE && b.1 >= -EDGE && b.0 + b.2 <= SCREEN_W + EDGE && b.1 + b.3 <= SCREEN_H + EDGE;
+        for t in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_) | Kind::Tag(_))) {
+            if !whole(t.area) {
+                bad.push(format!("{} not whole on the screen: {:?}", name(t.kind), t.area));
+            }
+        }
+        for i in &p.items {
+            if let What::Word(key) | What::WordBox(key) = i.what {
+                if let Some(b) = picture_bounds(layout(), &i.draw).filter(|b| !whole(*b)) {
+                    bad.push(format!("the word {key} not whole on the screen: {b:?}"));
+                }
+            }
+        }
+        // The end of the point of `will_fall` between the ends of the bar of the unit in front,
+        // at rest.
+        if let Some(tip) = point_tip(p) {
+            let bar = bar_box(at_rest, front);
+            let g = (tip.0 - bar.0).min(bar.0 + bar.2 - tip.0);
+            f.least("end of the point of will_fall", g, format!("to the nearer end of the bar of {} at rest", front.name()));
+            if g < 0.0 {
+                bad.push(format!("the end of the point of will_fall at x {:.2}, beside the bar of {} from {:.2} to {:.2}", tip.0, front.name(), bar.0, bar.0 + bar.2));
+            }
+            // With both units at their places at rest (also when one is down), the end of the
+            // point nearer to the unit in front than to the other; the same distance fails too.
+            // While they change places this is no limit: only counted.
+            let (to_front, to_other) = ((tip.0 - v.places.x(front)).abs(), (tip.0 - v.places.x(front.other())).abs());
+            let side = if (to_front - to_other).abs() <= EDGE {
+                Side::Same
+            } else if to_front < to_other {
+                Side::Front
+            } else {
+                Side::Other
+            };
+            if f.changing {
+                f.point_side = Some(side);
+            } else {
+                f.least("end of the point of will_fall nearer to the unit in front", to_other - to_front, format!("{} in front", front.name()));
+                if side != Side::Front {
+                    bad.push(format!("will_fall points at x {:.2}, {to_front:.2} px from {} in front and {to_other:.2} px from {}", tip.0, front.name(), front.other().name()));
+                }
+            }
+        }
+        // No ring of the preview touches a bar.
+        for ring in preview_ring_bands(p) {
+            for bar in ts.iter().filter(|t| matches!(t.kind, Kind::Bar(_))) {
+                let g = ring_gap(&ring, bar.area);
+                f.least("ring of the preview", g, format!("a ring to {}", name(bar.kind)));
+                if g <= 0.0 {
+                    bad.push(format!("a ring of the preview touches {} ({g:.2} px)", name(bar.kind)));
+                }
+            }
+        }
+        // The name line box of the start band at least 6 px from every bar.
+        for g in start_band_gaps(p, layout()).into_iter().filter(|g| g.a == "name line box" && g.b.starts_with("bar ")) {
+            f.least("name line box", g.gap, format!("the name line box to the {}", g.b));
+            if g.gap < NAME_BOX_GAP {
+                bad.push(format!("the name line box {:.2} px from the {} (at least {NAME_BOX_GAP})", g.gap, g.b));
+            }
+        }
+        // F1: the letters of each number at least 4 px from both ends of its field.
+        for u in Unit::BOTH {
+            let field = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+                (What::G8(Part::Field(x)), Draw::Shape(Shape::Rect { x: fx, w: fw, .. })) if x == u => Some((*fx, *fw)),
+                _ => None,
+            });
+            let number = p.items.iter().find_map(|i| match (i.what, &i.draw) {
+                (What::G8(Part::Hp(x)), Draw::Shape(s @ Shape::Text { .. })) if x == u => Some(s),
+                _ => None,
+            });
+            let (Some((fx, fw)), Some(s)) = (field, number) else { continue };
+            let Some(g) = bounds(layout(), s) else { continue };
+            let text = match s {
+                Shape::Text { text, .. } => text.as_str(),
+                _ => "",
+            };
+            let (left, right) = (g.0 - fx, fx + fw - (g.0 + g.2));
+            f.least("number in its field", left.min(right), format!("{text} of {}", u.name()));
+            if left < FIELD_GAP {
+                bad.push(format!("the number {text} of {} {left:.2} px from the left end of its field (at least {FIELD_GAP})", u.name()));
+            }
+            if right < FIELD_GAP {
+                bad.push(format!("the number {text} of {} {right:.2} px from the start of the fill (at least {FIELD_GAP})", u.name()));
+            }
+        }
+        (bad, f)
+    }
+
+    /// The counts of check 1 in one word set.
+    #[derive(Default)]
+    struct Seen {
+        steps: usize,
+        before: usize,
+        changing: usize,
+        down: usize,
+        both_down: usize,
+        two_hits: usize,
+        fall: [usize; 2],
+        still: usize,
+        pop_steps: usize,
+        pop_deepest: Option<(f64, String)>,
+        outline_deepest: Option<(f64, String)>,
+        /// Steps of a match in a change of places with `will_fall`, by where the end of its point
+        /// lies: nearer to the unit in front, at the same distance, nearer to the other unit.
+        point_sides: [usize; 3],
+        /// The run of steps, one after the other, at which the end is nearer to the other unit:
+        /// the one going on and the longest, with where it ended.
+        run: usize,
+        longest_run: Option<(usize, String)>,
+        /// The least and the greatest height of the bar of BIG and of SMALL over the ground.
+        heights: [Option<(f64, f64)>; 2],
+        least: Vec<(&'static str, f64, String)>,
+        first: Vec<String>,
+        problems: usize,
+    }
+
+    fn widen(r: &mut Option<(f64, f64)>, lo: f64, hi: f64) {
+        *r = Some(r.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+    }
+
+    fn deeper(a: &mut Option<(f64, String)>, d: f64, at: &str) {
+        if a.as_ref().is_none_or(|(l, _)| d > *l) {
+            *a = Some((d, at.to_string()));
+        }
+    }
+
+    impl Seen {
+        fn add(&mut self, at: &str, bad: Vec<String>, f: Facts) {
+            for s in bad {
+                self.problems += 1;
+                let kind: String = s.chars().take_while(|c| *c != ':' && !c.is_ascii_digit()).collect();
+                if self.first.len() < 40 && !self.first.iter().any(|p| p.starts_with(&kind)) {
+                    self.first.push(format!("{s} ({at})"));
+                }
+            }
+            for (group, g, what) in f.least {
+                let what = format!("{what} ({at})");
+                match self.least.iter_mut().find(|(k, ..)| *k == group) {
+                    Some(l) if g < l.1 => *l = (group, g, what),
+                    Some(_) => {}
+                    None => self.least.push((group, g, what)),
+                }
+            }
+            if let Some(d) = f.outline_cover {
+                deeper(&mut self.outline_deepest, d, at);
+            }
+            if let Some(d) = f.pop_over_fall {
+                self.pop_steps += 1;
+                deeper(&mut self.pop_deepest, d, at);
+            }
+            for (k, h) in f.heights.iter().enumerate() {
+                if let Some(h) = *h {
+                    widen(&mut self.heights[k], h, h);
+                }
+            }
+            if !f.in_match {
+                self.before += 1;
+                self.run = 0;
+                return;
+            }
+            match f.point_side {
+                Some(Side::Other) => {
+                    self.point_sides[2] += 1;
+                    self.run += 1;
+                    if self.longest_run.as_ref().is_none_or(|(l, _)| self.run > *l) {
+                        self.longest_run = Some((self.run, at.to_string()));
+                    }
+                }
+                Some(side) => {
+                    self.point_sides[usize::from(side == Side::Same)] += 1;
+                    self.run = 0;
+                }
+                None => self.run = 0,
+            }
+            self.steps += 1;
+            self.changing += usize::from(f.changing);
+            self.down += usize::from(f.down);
+            self.both_down += usize::from(f.both_down);
+            self.two_hits += usize::from(f.hits >= 2);
+            self.still += usize::from(f.still);
+            if let Some(u) = f.fall {
+                self.fall[usize::from(u == Unit::Small)] += 1;
+            }
+        }
+
+        fn merge(&mut self, o: Seen) {
+            self.steps += o.steps;
+            self.before += o.before;
+            self.changing += o.changing;
+            self.down += o.down;
+            self.both_down += o.both_down;
+            self.two_hits += o.two_hits;
+            self.still += o.still;
+            self.pop_steps += o.pop_steps;
+            for k in 0..2 {
+                self.fall[k] += o.fall[k];
+            }
+            if let Some((d, at)) = o.pop_deepest {
+                deeper(&mut self.pop_deepest, d, &at);
+            }
+            if let Some((d, at)) = o.outline_deepest {
+                deeper(&mut self.outline_deepest, d, &at);
+            }
+            for k in 0..3 {
+                self.point_sides[k] += o.point_sides[k];
+            }
+            if let Some((n, at)) = o.longest_run {
+                if self.longest_run.as_ref().is_none_or(|(l, _)| n > *l) {
+                    self.longest_run = Some((n, at));
+                }
+            }
+            for k in 0..2 {
+                if let Some((lo, hi)) = o.heights[k] {
+                    widen(&mut self.heights[k], lo, hi);
+                }
+            }
+            for (group, g, what) in o.least {
+                match self.least.iter_mut().find(|(k, ..)| *k == group) {
+                    Some(l) if g < l.1 => *l = (group, g, what),
+                    Some(_) => {}
+                    None => self.least.push((group, g, what)),
+                }
+            }
+            self.problems += o.problems;
+            for s in o.first {
+                let kind: String = s.chars().take_while(|c| *c != ':' && !c.is_ascii_digit()).collect();
+                if self.first.len() < 40 && !self.first.iter().any(|p| p.starts_with(&kind)) {
+                    self.first.push(s);
+                }
+            }
+        }
+    }
+
+    fn xs(c: &Control) -> [f64; 2] {
+        let v = View::of(c);
+        Unit::BOTH.map(|u| v.places.x(u))
+    }
+
+    fn is_still(before: Option<[f64; 2]>, now: [f64; 2]) -> bool {
+        before.is_some_and(|b| (0..2).all(|k| (b[k] - now[k]).abs() < STILL))
+    }
+
+    /// One whole match of `player` on `seed`, then the start band after it, in both word sets.
+    fn one_match(seed: u64, player: Autoplayer, sets: &[Words; 2]) -> [Seen; 2] {
+        let mut seen: [Seen; 2] = Default::default();
+        let mut c = Control::new(seed);
+        let (mut look, mut talk) = (Look::new(), Talk::new());
+        let mut before: Option<[f64; 2]> = None;
+        while c.real().phase() != Phase::Over {
+            autoplay_frame(&mut c, player);
+            look.frame(1.0 / 60.0, &c);
+            talk.frame(&look, &c);
+            if c.preview().is_some() || c.real().phase() != Phase::Walking {
+                continue;
+            }
+            let now = xs(&c);
+            let still = is_still(before, now);
+            before = Some(now);
+            for (k, w) in sets.iter().enumerate() {
+                let p = screen(&c, &look, &talk, art(), layout(), w);
+                let (bad, f) = check(&p, &c, w, still);
+                seen[k].add(&format!("seed {seed} {} clock {}", player.name(), c.real().clock()), bad, f);
+            }
+        }
+        c.frame(1.5, &[]);
+        look.frame(1.5, &c);
+        talk.frame(&look, &c);
+        c.frame(1.0 / 60.0, &[Press::Pointer]);
+        look.frame(1.0 / 60.0, &c);
+        talk.frame(&look, &c);
+        assert_eq!((c.preview().is_none(), c.real().phase()), (true, Phase::Ready), "seed {seed} {}: the start band after the match", player.name());
+        for (k, w) in sets.iter().enumerate() {
+            let p = screen(&c, &look, &talk, art(), layout(), w);
+            let (bad, f) = check(&p, &c, w, true);
+            seen[k].add(&format!("seed {seed} {} start band after the match", player.name()), bad, f);
+        }
+        seen
+    }
+
+    /// The screen with the items of `pick` moved by (dx, dy), for this test only.
+    fn moved(p: &Pictures, pick: &dyn Fn(What, &Draw) -> bool, dx: f64, dy: f64) -> Pictures {
+        let mut q = p.clone();
+        for i in &mut q.items {
+            if !pick(i.what, &i.draw) {
+                continue;
+            }
+            match &mut i.draw {
+                Draw::Shape(Shape::Text { x, baseline, .. }) => {
+                    *x += dx;
+                    *baseline += dy;
+                }
+                Draw::Shape(Shape::Rect { x, y, .. } | Shape::Edge { x, y, .. } | Shape::Circle { x, y, .. } | Shape::Ring { x, y, .. }) => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Draw::Shape(Shape::Triangle { a, b, c, .. }) => {
+                    for q in [a, b, c] {
+                        q.0 += dx;
+                        q.1 += dy;
+                    }
+                }
+                Draw::Label(l) => {
+                    l.x += dx;
+                    l.baseline += dy;
+                }
+                _ => {}
+            }
+        }
+        q
+    }
+
+    /// Moves every item of one thing.
+    fn moved_kind(p: &Pictures, c: &Control, w: &Words, kind: Kind, dx: f64, dy: f64) -> Pictures {
+        let downs = downs(c, w);
+        moved(p, &|what, draw| kind_of(what, draw, &downs) == Some(kind), dx, dy)
+    }
+
+    /// The screen has a `unit_down` for each unit that is down, and no other.
+    fn downs_drawn(p: &Pictures, downs: &[(Unit, Label)]) -> Option<String> {
+        let n = p.items.iter().filter(|i| i.what == What::Word("unit_down")).count();
+        (n != downs.len()).then(|| format!("{n} words unit_down for {} units down", downs.len()))
+    }
+
+    fn area(p: &Pictures, c: &Control, w: &Words, kind: Kind) -> Area {
+        things(p, &downs(c, w)).into_iter().find(|t| t.kind == kind).unwrap_or_else(|| panic!("{} shows", name(kind))).area
+    }
+
+    fn given(m: Match, sign: bool) -> (Control, Look, Talk) {
+        let look = if sign { Look::given(1000, [Some(988), None], [Some(988), None]) } else { Look::given(1000, [None, None], [None, None]) };
+        (Control::with_match(m, false), look, Talk::given(1000, &[], false))
+    }
+
+    /// BIG in front with 30 HP, SMALL behind at full health, two big hits 30 and 69 steps away,
+    /// and the sign of a big hit that BIG blocked 12 ticks before.
+    fn two_hits_and_the_sign() -> (Control, Look, Talk) {
+        let m = Match::by_hand(HandSetUp {
+            seed: DEFAULT_SEED,
+            clock: 600,
+            front: Unit::Big,
+            hp: [300, Unit::Small.full_hp()],
+            hits: vec![Hit { clock: 630, size: HitSize::Big }, Hit { clock: 669, size: HitSize::Big }],
+        });
+        given(m, true)
+    }
+
+    /// Both at full health, BIG in front, one small hit as far away as the view shows: its tag
+    /// waits at the right edge.
+    fn one_tag_at_the_edge() -> (Control, Look, Talk) {
+        let m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: Unit::Big, hp: [Unit::Big.full_hp(), Unit::Small.full_hp()], hits: vec![Hit { clock: 600 + VIEW_STEPS, size: HitSize::Small }] });
+        given(m, false)
+    }
+
+    /// `unit` in front with 1 tenth and a big hit at the next step, stepped until it is down.
+    fn down(unit: Unit) -> (Control, Look, Talk) {
+        let mut hp = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+        hp[usize::from(unit == Unit::Small)] = 1;
+        let mut m = Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front: unit, hp, hits: vec![Hit { clock: 600, size: HitSize::Big }] });
+        while m.stands(unit) {
+            m.step();
+        }
+        given(m, false)
+    }
+
+    /// A screen of a check scene with `pop_wasted`, in a word set.
+    fn with_wasted(w: &Words) -> (Pictures, Control) {
+        use frontline_swap::board::screen::check_scenes;
+        check_scenes(w, layout())
+            .into_iter()
+            .find_map(|s| {
+                let p = screen(&s.control, &s.look, &s.talk, art(), layout(), w);
+                p.find(What::Word("pop_wasted")).is_some().then_some((p, s.control))
+            })
+            .expect("a check scene shows pop_wasted")
+    }
+
+    /// The move that brings box `a` to `to` px from box `b` along the axis on which they are
+    /// apart the most, and no farther than `to` on the other.
+    fn bring(a: Area, b: Area, to: f64) -> (f64, f64) {
+        let across = (b.0 - (a.0 + a.2)).max(a.0 - (b.0 + b.2));
+        let down = (b.1 - (a.1 + a.3)).max(a.1 - (b.1 + b.3));
+        let toward = |gap: f64, before: bool| if gap > to { (gap - to) * if before { 1.0 } else { -1.0 } } else { 0.0 };
+        let dx = toward(across, a.0 + a.2 <= b.0);
+        let dy = toward(down, a.1 + a.3 <= b.1);
+        (dx, dy)
+    }
+
+    fn expect_one(at: &str, lang: Lang, bad: &[String], want: &str) {
+        assert!(bad.len() == 1 && bad[0].starts_with(want), "{lang:?} {at}: found {bad:?}, not one line that starts with {want:?}");
+        println!("G38 check 1 {lang:?}: {at}: found by that limit alone: {}", bad[0]);
+    }
+
+    #[test]
+    fn g38_check1_bars_tags_and_words_in_whole_matches_the_preview_and_the_start_band() {
+        let started = std::time::Instant::now();
+        let sets = Lang::BOTH.map(Words::of);
+        let jobs: Vec<(u64, Autoplayer)> = std::iter::once(DEFAULT_SEED).chain(1..=60).flat_map(|s| frontline_swap::autoplay::ALL.map(|p| (s, p))).collect();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4);
+        let chunk = jobs.len().div_ceil(threads);
+        let words = &sets;
+        let results: Vec<Vec<[Seen; 2]>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = jobs.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(|&(s, p)| one_match(s, p, words)).collect::<Vec<_>>())).collect();
+            handles.into_iter().map(|h| h.join().expect("a thread of check 1")).collect()
+        });
+        let mut seen: [Seen; 2] = Default::default();
+        for job in results.into_iter().flatten() {
+            for (k, s) in job.into_iter().enumerate() {
+                seen[k].merge(s);
+            }
+        }
+        // One loop of the preview, every step.
+        let mut before: Option<[f64; 2]> = None;
+        for s in preview_loop() {
+            let now = xs(&s.control);
+            let still = is_still(before, now);
+            before = Some(now);
+            for (k, w) in sets.iter().enumerate() {
+                let p = screen(&s.control, &s.look, &s.talk, art(), layout(), w);
+                let (bad, f) = check(&p, &s.control, w, still);
+                seen[k].add(&format!("preview {}", s.name), bad, f);
+            }
+        }
+        // The start band after a match with the name WWWWWWWW, with its name line.
+        let band = page_scenes(DEFAULT_SEED).into_iter().find(|s| s.name == "start_band_name_line").expect("the start band with the name line");
+        assert_eq!(band.page.name(), Some("WWWWWWWW"));
+        for (k, w) in sets.iter().enumerate() {
+            let (p, _) = page_screen(&band.page, &band.look, &band.talk, art(), layout(), w);
+            assert_eq!(start_band_gaps(&p, layout()).iter().filter(|g| g.a == "name line box" && g.b.starts_with("bar ")).count(), 2, "{:?}: the name line box and both bars", w.lang);
+            let (bad, f) = check(&p, band.page.control(), w, true);
+            seen[k].add("the start band with the name line WWWWWWWW", bad, f);
+        }
+        let secs = started.elapsed().as_secs_f64();
+        for (k, s) in seen.iter().enumerate() {
+            let lang = sets[k].lang;
+            for line in &s.first {
+                println!("G38 check 1 {lang:?}: {line}");
+            }
+            assert_eq!(s.problems, 0, "{lang:?}: {} problems, the first of each kind above", s.problems);
+            let mut least = s.least.clone();
+            least.sort_by(|a, b| a.1.total_cmp(&b.1));
+            for (group, g, what) in &least {
+                println!("G38 check 1 {lang:?}: the smallest gap of the {group}: {g:.2} px, {what}");
+            }
+            let pop = s.pop_deepest.clone().map_or("-".to_string(), |(d, at)| format!("the deepest {d:.2} px ({at})"));
+            let outline = s.outline_deepest.clone().map_or("never".to_string(), |(d, at)| format!("at most {d:.2} px ({at})"));
+            println!(
+                "G38 check 1 {lang:?}: {} matches; {} steps of a match looked at, {} of them in a change of places, {} with a unit down, {} with both down, {} with two hits or more, {} with will_fall and BIG in front, {} with will_fall and SMALL in front, {} with both standing still; {} screens of the preview and the start band; a pop-up word over will_fall at {} screens, {pop}; will_fall over the outline of a hunter: {outline}",
+                jobs.len(),
+                s.steps,
+                s.changing,
+                s.down,
+                s.both_down,
+                s.two_hits,
+                s.fall[0],
+                s.fall[1],
+                s.still,
+                s.before,
+                s.pop_steps
+            );
+            for (what, n) in [("in a change of places", s.changing), ("with a unit down", s.down), ("with both down", s.both_down), ("with two hits", s.two_hits), ("with will_fall and BIG in front", s.fall[0]), ("with will_fall and SMALL in front", s.fall[1]), ("standing still", s.still)] {
+                assert!(n > 0, "{lang:?}: no step {what}");
+            }
+            // F1: the bar of each unit at one height over the ground at every step; the smallest
+            // gap over the head of its own unit.
+            for (k, u) in Unit::BOTH.iter().enumerate() {
+                let (lo, hi) = s.heights[k].unwrap_or_else(|| panic!("{lang:?}: no bar of {}", u.name()));
+                println!("G38 F1 in check 1 {lang:?}: the lower edge of the bar of {} from {lo:.2} to {hi:.2} px over the ground at every step", u.name());
+                assert!(hi - lo <= EDGE, "{lang:?}: the bar of {} at more than one height over the ground: {lo:.2} to {hi:.2}", u.name());
+                let group = if *u == Unit::Big { "bar of BIG above the head of BIG" } else { "bar of SMALL above the head of SMALL" };
+                let (_, g, at) = s.least.iter().find(|(k, ..)| *k == group).unwrap_or_else(|| panic!("{lang:?}: {group} never measured"));
+                println!("G38 F1 in check 1 {lang:?}: the smallest gap from the bar of {} to the head of {} {g:.2} px ({at})", u.name(), u.name());
+            }
+            // (0) of 253m.go: in a change of places with will_fall, where the end of the point lies.
+            let run = s.longest_run.clone().map_or("none".to_string(), |(n, at)| format!("{n} steps, ending at {at}"));
+            println!(
+                "G38 check 1 {lang:?}: {} matches: steps in a change of places with will_fall {}: the end of the point nearer to the unit in front at {}, at the same distance at {}, nearer to the other unit at {}; the longest run of the last: {run}",
+                jobs.len(),
+                s.point_sides.iter().sum::<usize>(),
+                s.point_sides[0],
+                s.point_sides[1],
+                s.point_sides[2]
+            );
+        }
+
+        for w in &sets {
+            let lang = w.lang;
+            // The check can fail: a bar, a tag, will_fall and unit_down each moved onto its
+            // neighbour.
+            let (c, look, talk) = two_hits_and_the_sign();
+            let p = screen(&c, &look, &talk, art(), layout(), w);
+            let (bad, _) = check(&p, &c, w, true);
+            assert!(bad.is_empty(), "{lang:?}: two hits and the sign: {bad:?}");
+            let (dc, dlook, dtalk) = down(Unit::Small);
+            let dp = screen(&dc, &dlook, &dtalk, art(), layout(), w);
+            let (bad, _) = check(&dp, &dc, w, true);
+            assert!(bad.is_empty(), "{lang:?}: SMALL down: {bad:?}");
+            let cases: [(&Pictures, &Control, Kind, Kind); 4] = [
+                (&p, &c, Kind::Bar(Unit::Big), Kind::Bar(Unit::Small)),
+                (&p, &c, Kind::Tag(0), Kind::Tag(1)),
+                (&p, &c, Kind::Plate, Kind::Bar(Unit::Big)),
+                (&dp, &dc, Kind::Down(Unit::Small), Kind::Bar(Unit::Big)),
+            ];
+            for (p, c, what, onto) in cases {
+                let (a, b) = (area(p, c, w, what), area(p, c, w, onto));
+                let q = moved_kind(p, c, w, what, b.0 - a.0, b.1 - a.1);
+                let (bad, _) = check(&q, c, w, true);
+                let found: Vec<&String> = bad.iter().filter(|s| s.contains(" overlaps ") && s.contains(&name(what)) && s.contains(&name(onto))).collect();
+                assert!(!found.is_empty(), "{lang:?}: {} moved onto {} is not found: {bad:?}", name(what), name(onto));
+                println!("G38 check 1 {lang:?}: {} moved onto {}: found: {}", name(what), name(onto), found[0]);
+            }
+
+            // It fails by one limit alone in each of these cases.
+            // The plate of will_fall 7 px below the sign.
+            let sign = area(&p, &c, w, Kind::Sign);
+            let plate = area(&p, &c, w, Kind::Plate);
+            let q = moved_kind(&p, &c, w, Kind::Plate, 0.0, sign.1 + sign.3 + 7.0 - plate.1);
+            expect_one("the plate of will_fall 7 px below the sign", lang, &check(&q, &c, w, true).0, "the sign ends 7.00 px above the plate of will_fall");
+            // The point at its earlier place, its end 20 px right of the left end of the plate,
+            // with BIG in front: nearer to SMALL.
+            let tip = point_tip(&p).unwrap_or_else(|| panic!("{lang:?}: the point shows"));
+            let q = moved_kind(&p, &c, w, Kind::Point, plate.0 + 20.0 - tip.0, 0.0);
+            expect_one("the end of the point at its earlier place, 20 px right of the left end of the plate, BIG in front", lang, &check(&q, &c, w, true).0, "will_fall points at x");
+            // SMALL in front, a hit 96 steps away (its hunter far to the right): a slanted point
+            // with its base at the left end of the plate, as wide as the point, and its end over
+            // the bar of SMALL, halfway from the left end of that bar to the middle between the
+            // two places: nearer to BIG.
+            let (sc, slook, stalk) = given(hand(Unit::Small, [Unit::Big.full_hp(), 100], vec![Hit { clock: 600 + VIEW_STEPS, size: HitSize::Big }]), false);
+            let sp = screen(&sc, &slook, &stalk, art(), layout(), w);
+            let (bad, _) = check(&sp, &sc, w, true);
+            assert!(bad.is_empty(), "{lang:?}: will_fall with SMALL in front: {bad:?}");
+            let splate = area(&sp, &sc, w, Kind::Plate);
+            let stip = point_tip(&sp).unwrap_or_else(|| panic!("{lang:?}: the point shows with SMALL in front"));
+            let rest = Places::at_rest(Unit::Small);
+            let sbar = bar_box(rest, Unit::Small);
+            let middle = (rest.x(Unit::Big) + rest.x(Unit::Small)) / 2.0;
+            assert!(sbar.0 < middle, "{lang:?}: no place over the bar of SMALL nearer to BIG");
+            let end = sbar.0 + (middle - sbar.0) / 2.0;
+            let width = frontline_swap::board::screen::WILL_FALL_POINT_W;
+            let mut q = sp.clone();
+            for i in q.items.iter_mut().filter(|i| i.what == What::WordBox("will_fall_point")) {
+                if let Draw::Shape(Shape::Triangle { a, b, c: cc, .. }) = &mut i.draw {
+                    let base = splate.1 + splate.3;
+                    (*a, *b, *cc) = ((splate.0, base), (splate.0 + width, base), (end, stip.1));
+                }
+            }
+            expect_one(&format!("a slanted point with its base in the plate and its end at x {end:.2} over the bar of SMALL, SMALL in front"), lang, &check(&q, &sc, w, true).0, "will_fall points at x");
+            // The end of the point 1 px right of the bar of BIG, BIG in front, a hit 96 steps away:
+            // beside the bar, and still nearer to BIG than to SMALL.
+            let (fc, flook, ftalk) = given(hand(Unit::Big, [300, Unit::Small.full_hp()], vec![Hit { clock: 600 + VIEW_STEPS, size: HitSize::Big }]), false);
+            let fp = screen(&fc, &flook, &ftalk, art(), layout(), w);
+            let (bad, _) = check(&fp, &fc, w, true);
+            assert!(bad.is_empty(), "{lang:?}: will_fall with BIG in front and the hit 96 steps away: {bad:?}");
+            let ftip = point_tip(&fp).unwrap_or_else(|| panic!("{lang:?}: the point shows"));
+            let bar = bar_box(Places::at_rest(Unit::Big), Unit::Big);
+            let q = moved_kind(&fp, &fc, w, Kind::Point, bar.0 + bar.2 + 1.0 - ftip.0, 0.0);
+            expect_one("the end of the point of will_fall 1 px right of the bar of BIG", lang, &check(&q, &fc, w, true).0, "the end of the point of will_fall at x");
+            // A bar 3 px above the head of its own unit, with nothing overlapping: the first of
+            // these units and scenes at which the bar moved down so is found by this limit alone.
+            let small_front = given(hand(Unit::Small, [Unit::Big.full_hp(), Unit::Small.full_hp()], vec![]), false);
+            let mut shown: Option<String> = None;
+            'scenes: for (scene, (hc, hlook, htalk)) in [("BIG in front", two_hits_and_the_sign()), ("SMALL in front", small_front)] {
+                let hp = screen(&hc, &hlook, &htalk, art(), layout(), w);
+                for u in Unit::BOTH {
+                    let g = own_head_gap(&hp, u).unwrap_or_else(|| panic!("{lang:?}: the bar and the picture of {}", u.name()));
+                    let q = moved_kind(&hp, &hc, w, Kind::Bar(u), 0.0, g - 3.0);
+                    let bad = check(&q, &hc, w, true).0;
+                    let want = format!("the bar of {} ends 3.00 px above the head of its own unit", u.name());
+                    println!("G38 check 1 {lang:?}: {scene}, the bar of {} moved down by {:.2} px to 3 px above its unit: {bad:?}", u.name(), g - 3.0);
+                    if bad.len() == 1 && bad[0].starts_with(&want) {
+                        let label = format!("the bar of {} 3 px above the head of its own unit, {scene}", u.name());
+                        expect_one(&label, lang, &bad, &want);
+                        shown = Some(label);
+                        break 'scenes;
+                    }
+                }
+            }
+            assert!(shown.is_some(), "{lang:?}: no copy with a bar 3 px above its own unit found by that limit alone");
+            // unit_down 1 px from the left end of its bar and field.
+            let d = area(&dp, &dc, w, Kind::Down(Unit::Small));
+            let sb = area(&dp, &dc, w, Kind::Bar(Unit::Small));
+            let q = moved_kind(&dp, &dc, w, Kind::Down(Unit::Small), sb.0 + 1.0 - d.0, 0.0);
+            expect_one("unit_down of SMALL 1 px from the left end of its bar and field", lang, &check(&q, &dc, w, true).0, "unit_down of SMALL 1.00 px from the left end");
+            // A tag cut by 1 px at x 960; the number 120 of BIG 3 px from the start of the fill
+            // and 3 px from the left end of its field.
+            let (tc, tlook, ttalk) = one_tag_at_the_edge();
+            let tp = screen(&tc, &tlook, &ttalk, art(), layout(), w);
+            let (bad, _) = check(&tp, &tc, w, true);
+            assert!(bad.is_empty(), "{lang:?}: one tag at the edge: {bad:?}");
+            let t = area(&tp, &tc, w, Kind::Tag(0));
+            assert!((t.0 + t.2 - SCREEN_W).abs() <= EDGE, "{lang:?}: the tag waits at the right edge: {t:?}");
+            let q = moved_kind(&tp, &tc, w, Kind::Tag(0), 1.0, 0.0);
+            expect_one("a tag cut by 1 px at x 960", lang, &check(&q, &tc, w, true).0, "the tag of hit 0 not whole on the screen");
+            let Some(Draw::Shape(number @ Shape::Text { text, .. })) = tp.find(What::G8(Part::Hp(Unit::Big))) else { panic!("{lang:?}: the number of BIG") };
+            assert_eq!(text, "120");
+            let g = bounds(layout(), number).expect("the letters of 120");
+            let Some(Draw::Shape(Shape::Rect { x: fx, w: fw, .. })) = tp.find(What::G8(Part::Field(Unit::Big))) else { panic!("{lang:?}: the field of BIG") };
+            let hp_only = |what: What, _: &Draw| what == What::G8(Part::Hp(Unit::Big));
+            let q = moved(&tp, &hp_only, fx + fw - 3.0 - (g.0 + g.2), 0.0);
+            expect_one("120 of BIG 3 px from the start of the fill", lang, &check(&q, &tc, w, true).0, "the number 120 of BIG 3.00 px from the start of the fill");
+            let q = moved(&tp, &hp_only, fx + 3.0 - g.0, 0.0);
+            expect_one("120 of BIG 3 px from the left end of its field", lang, &check(&q, &tc, w, true).0, "the number 120 of BIG 3.00 px from the left end of its field");
+            // A bar 5 px from the name line box.
+            let (bp, _) = page_screen(&band.page, &band.look, &band.talk, art(), layout(), w);
+            let near = start_band_gaps(&bp, layout()).into_iter().filter(|g| g.a == "name line box" && g.b.starts_with("bar ")).min_by(|a, b| a.gap.total_cmp(&b.gap)).expect("a bar near the name line box");
+            let unit = if near.b == "bar BIG" { Unit::Big } else { Unit::Small };
+            let name_box = frontline_swap::board::keypad::NAME_LINE_BOX;
+            let ub = bar_boxes(&bp, layout()).into_iter().find(|(u, _)| *u == unit).expect("the bar").1;
+            let (dx, dy) = bring(ub, name_box, 5.0);
+            let q = moved_kind(&bp, band.page.control(), w, Kind::Bar(unit), dx, dy);
+            expect_one(&format!("the {} 5 px from the name line box", near.b), lang, &check(&q, band.page.control(), w, true).0, "the name line box 5.00 px from the bar");
+            // pop_wasted 5 px from a bar.
+            let (wp, wc) = with_wasted(w);
+            let (bad, _) = check(&wp, &wc, w, true);
+            assert!(bad.is_empty(), "{lang:?}: the scene with pop_wasted: {bad:?}");
+            let wa = area(&wp, &wc, w, Kind::Wasted);
+            let nearest = bar_boxes(&wp, layout()).into_iter().min_by(|a, b| gap(wa, a.1).total_cmp(&gap(wa, b.1))).expect("a bar");
+            let (dx, dy) = bring(wa, nearest.1, 5.0);
+            let q = moved_kind(&wp, &wc, w, Kind::Wasted, dx, dy);
+            expect_one(&format!("pop_wasted 5 px from the bar of {}", nearest.0.name()), lang, &check(&q, &wc, w, true).0, "pop_wasted 5.00 px from the bar");
+        }
+        println!("G38 check 1: the test took {secs:.1} s ({threads} threads) for the matches, the start bands and the preview");
+    }
+
+    /// What a case of check 3 must show at one of its steps at least, from the rules, the screen
+    /// and its things.
+    type Moment = Box<dyn Fn(&Match, &Pictures, &[Thing]) -> bool>;
+
+    /// One hard case of check 3: set up by hand, looked at for `steps` frames of 1/60 s after
+    /// its start (and at its start), each screen by the lines of check 1.
+    struct Case {
+        name: &'static str,
+        start: (Control, Look, Talk),
+        steps: usize,
+        moment: Moment,
+    }
+
+    fn hand(front: Unit, hp: [i32; 2], hits: Vec<Hit>) -> Match {
+        Match::by_hand(HandSetUp { seed: DEFAULT_SEED, clock: 600, front, hp, hits })
+    }
+
+    fn texts_of(p: &Pictures, u: Unit) -> Option<String> {
+        p.items.iter().find_map(|i| match (i.what, &i.draw) {
+            (What::G8(Part::Hp(x)), Draw::Shape(Shape::Text { text, .. })) if x == u => Some(text.clone()),
+            _ => None,
+        })
+    }
+
+    fn has(ts: &[Thing], k: Kind) -> bool {
+        ts.iter().any(|t| t.kind == k)
+    }
+
+    /// The screen draws the health number of each unit that stands with the text of the rules.
+    fn numbers_drawn(m: &Match, p: &Pictures) -> bool {
+        Unit::BOTH.iter().filter(|&&u| m.stands(u)).all(|&u| texts_of(p, u) == Some(frontline_swap::board::hp_text(m.hp(u))))
+    }
+
+    fn cases() -> Vec<Case> {
+        let full = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+        let both_down = {
+            let mut m = hand(Unit::Big, [1, 1], vec![Hit { clock: 600, size: HitSize::Big }, Hit { clock: 640, size: HitSize::Big }]);
+            while m.stands(Unit::Big) || m.stands(Unit::Small) {
+                m.step();
+            }
+            m
+        };
+        vec![
+            Case {
+                name: "three digits for BIG, one for SMALL",
+                start: given(hand(Unit::Big, [full[0], 90], vec![]), false),
+                steps: 0,
+                moment: Box::new(|m, p, _| hp_digits(m) == (3, 1) && numbers_drawn(m, p)),
+            },
+            Case { name: "one digit for BIG", start: given(hand(Unit::Big, [90, full[1]], vec![]), false), steps: 0, moment: Box::new(|m, p, _| hp_digits(m).0 == 1 && numbers_drawn(m, p)) },
+            Case {
+                name: "HP of 1 tenth on both, a small hit coming",
+                start: given(hand(Unit::Big, [1, 1], vec![Hit { clock: 630, size: HitSize::Small }]), false),
+                steps: 20,
+                moment: Box::new(|m, p, ts| m.hp(Unit::Big) == 1 && m.hp(Unit::Small) == 1 && numbers_drawn(m, p) && has(ts, Kind::Plate)),
+            },
+            Case {
+                name: "two tags 39 steps apart",
+                start: given(hand(Unit::Big, full, vec![Hit { clock: 640, size: HitSize::Small }, Hit { clock: 679, size: HitSize::Big }]), false),
+                steps: 45,
+                moment: Box::new(|_, _, ts| has(ts, Kind::Tag(0)) && has(ts, Kind::Tag(1))),
+            },
+            Case { name: "will_fall with BIG in front and the sign", start: two_hits_and_the_sign(), steps: 10, moment: Box::new(|m, _, ts| m.front() == Unit::Big && has(ts, Kind::Plate) && has(ts, Kind::Sign)) },
+            Case {
+                name: "will_fall with SMALL in front",
+                start: given(hand(Unit::Small, [full[0], 100], vec![Hit { clock: 630, size: HitSize::Big }]), false),
+                steps: 10,
+                moment: Box::new(|m, _, ts| m.front() == Unit::Small && has(ts, Kind::Plate)),
+            },
+            Case { name: "BIG down", start: down(Unit::Big), steps: 30, moment: Box::new(|_, _, ts| has(ts, Kind::Down(Unit::Big))) },
+            Case { name: "SMALL down", start: down(Unit::Small), steps: 30, moment: Box::new(|_, _, ts| has(ts, Kind::Down(Unit::Small))) },
+            Case { name: "both down", start: given(both_down, false), steps: 30, moment: Box::new(|_, _, ts| has(ts, Kind::Down(Unit::Big)) && has(ts, Kind::Down(Unit::Small))) },
+            a_second_tag_comes(45),
+        ]
+    }
+
+    /// Two tags 39 steps apart, the second coming into view some steps after the start: the
+    /// first hit 90 steps away, the second 129, which comes into view (96 steps away) at frame
+    /// 33 after the start. Looked at for `steps` frames after its start.
+    fn a_second_tag_comes(steps: usize) -> Case {
+        let full = [Unit::Big.full_hp(), Unit::Small.full_hp()];
+        Case {
+            name: "a second tag comes into view, 39 steps after the first",
+            start: given(hand(Unit::Big, full, vec![Hit { clock: 690, size: HitSize::Small }, Hit { clock: 729, size: HitSize::Big }]), false),
+            steps,
+            moment: Box::new(|_, _, ts| has(ts, Kind::Tag(0)) && has(ts, Kind::Tag(1))),
+        }
+    }
+
+    /// The text of `run_case` when the moment of a case never came.
+    const NEVER_SHOWN: &str = "the moment of the case is never shown";
+
+    /// The number of digits of the health numbers of BIG and SMALL as the rules give them.
+    fn hp_digits(m: &Match) -> (usize, usize) {
+        let d = |u: Unit| frontline_swap::board::hp_text(m.hp(u)).len();
+        (d(Unit::Big), d(Unit::Small))
+    }
+
+    /// Runs a case in a word set: the number of frames that show its moment and the first of
+    /// them, or what went wrong.
+    fn run_case(case: &Case, w: &Words) -> Result<(usize, usize), String> {
+        let (mut c, mut look, mut talk) = (case.start.0.clone(), case.start.1.clone(), case.start.2.clone());
+        let mut shown = 0;
+        let mut first: Option<usize> = None;
+        let mut before: Option<[f64; 2]> = None;
+        for k in 0..=case.steps {
+            let now = xs(&c);
+            let still = is_still(before, now);
+            before = Some(now);
+            let p = screen(&c, &look, &talk, art(), layout(), w);
+            let (bad, _) = check(&p, &c, w, still);
+            if !bad.is_empty() {
+                return Err(format!("frame {k}: {bad:?}"));
+            }
+            if (case.moment)(c.real(), &p, &things(&p, &downs(&c, w))) {
+                shown += 1;
+                first.get_or_insert(k);
+            }
+            if k == 0 {
+                if let (Some(a), Some(b)) = (texts_of(&p, Unit::Big), texts_of(&p, Unit::Small)) {
+                    println!("G38 check 3 {:?}: {}: the health numbers {a:?} and {b:?}", w.lang, case.name);
+                }
+            }
+            c.frame(1.0 / 60.0, &[]);
+            look.frame(1.0 / 60.0, &c);
+            talk.frame(&look, &c);
+        }
+        match first {
+            Some(k) => Ok((shown, k)),
+            None => Err(format!("{NEVER_SHOWN} in {} frames", case.steps + 1)),
+        }
+    }
+
+    #[test]
+    fn g38_check3_the_hardest_cases_keep_the_limits() {
+        for w in Lang::BOTH.map(Words::of) {
+            for case in cases() {
+                match run_case(&case, &w) {
+                    Ok((n, k)) => println!("G38 check 3 {:?}: {}: {} frames looked at, the moment at {n} of them from frame {k} on, no limit broken", w.lang, case.name, case.steps + 1),
+                    Err(why) => panic!("{:?}: {}: {why}", w.lang, case.name),
+                }
+            }
+            // A screen without one of the numbers that a moment asks for is found: the moment is
+            // not shown on it.
+            for case in cases().iter().filter(|c| c.name.starts_with("three digits") || c.name.starts_with("one digit") || c.name.starts_with("HP of 1 tenth")) {
+                let (c, look, talk) = &case.start;
+                let p = screen(c, look, talk, art(), layout(), &w);
+                let ts = things(&p, &downs(c, &w));
+                assert!((case.moment)(c.real(), &p, &ts), "{:?}: {}: the moment at its start", w.lang, case.name);
+                for u in Unit::BOTH {
+                    let mut q = p.clone();
+                    q.items.retain(|i| i.what != What::G8(Part::Hp(u)));
+                    let ts = things(&q, &downs(c, &w));
+                    assert!(!(case.moment)(c.real(), &q, &ts), "{:?}: {}: a screen without the number of {} is not found", w.lang, case.name, u.name());
+                    println!("G38 check 3 {:?}: {}: a copy of the screen without the number of {}: found, the moment is not shown", w.lang, case.name, u.name());
+                }
+            }
+            // A case cut off before its moment is found, because the moment was never shown and
+            // for no other reason: the second tag comes into view only at frame 33.
+            let (_, first) = run_case(&a_second_tag_comes(45), &w).unwrap_or_else(|why| panic!("{:?}: the second tag: {why}", w.lang));
+            assert!(first > 0, "{:?}: the moment of the second tag comes at the start", w.lang);
+            let cut = a_second_tag_comes(first - 1);
+            let found = run_case(&cut, &w).expect_err("the case cut off before its moment is found");
+            assert!(found.starts_with(NEVER_SHOWN), "{:?}: the cut case fails for another reason: {found}", w.lang);
+            println!("G38 check 3 {:?}: {}, cut off after frame {} (the moment from frame {first} on): found: {found}", w.lang, cut.name, first - 1);
+        }
+    }
+
+    /// The letters of the texts that the glyph sheets of `l` do not hold, each with its letter.
+    fn missing_letters(l: &glyph_sheet::Layout, shapes: &[Shape], labels: &[Label]) -> Vec<String> {
+        let mut out = Vec::new();
+        for s in shapes {
+            let Shape::Text { text, .. } = s else { continue };
+            match frontline_swap::board::text_quads(l, s) {
+                Some((step, _, missing)) => out.extend(missing.into_iter().map(|ch| format!("{ch:?} of {text:?} at {step} px"))),
+                None => out.push(format!("{text:?}: no letters")),
+            }
+        }
+        for lab in labels {
+            out.extend(lab.quads(l).1.into_iter().map(|ch| format!("{ch:?} of {:?} at {} px", lab.text, lab.step)));
+        }
+        out
+    }
+
+    #[test]
+    fn g38_check4_no_letter_is_missing_in_the_numbers_the_tags_and_the_words_of_f3() {
+        use frontline_swap::board::words::word_plan;
+        use frontline_swap::board::{step_for, FONT_BYTES};
+        let at = |text: String| Shape::Text { text, size: 30.0, x: 100.0, baseline: 100.0, centred: true, colour: [255, 255, 255, 255] };
+        let mut shapes: Vec<Shape> = (0..=120).map(|n: i32| at(n.to_string())).collect();
+        shapes.extend(["-6", "-16", "-38"].map(|t| at(t.to_string())));
+        for w in Lang::BOTH.map(Words::of) {
+            // The words of F3 as the screens draw them: will_fall, and unit_down at every second
+            // of a unit that is down.
+            let mut labels: Vec<Label> = Vec::new();
+            let (c, look, talk) = two_hits_and_the_sign();
+            let p = screen(&c, &look, &talk, art(), layout(), &w);
+            labels.extend(p.items.iter().filter_map(|i| match (i.what, &i.draw) {
+                (What::Word("will_fall"), Draw::Label(l)) => Some(l.clone()),
+                _ => None,
+            }));
+            let (mut c, mut look, mut talk) = down(Unit::Small);
+            while !c.real().stands(Unit::Small) {
+                let p = screen(&c, &look, &talk, art(), layout(), &w);
+                for i in &p.items {
+                    if let (What::Word("unit_down"), Draw::Label(l)) = (i.what, &i.draw) {
+                        if !labels.iter().any(|x| x.text == l.text) {
+                            labels.push(l.clone());
+                        }
+                    }
+                }
+                c.frame(1.0 / 60.0, &[]);
+                look.frame(1.0 / 60.0, &c);
+                talk.frame(&look, &c);
+            }
+            assert!(labels.len() >= 2, "{:?}: will_fall and unit_down: {:?}", w.lang, labels.iter().map(|l| &l.text).collect::<Vec<_>>());
+            let missing = missing_letters(layout(), &shapes, &labels);
+            assert!(missing.is_empty(), "{:?}: {missing:?}", w.lang);
+            println!(
+                "G38 check 4 {:?}: {} numbers and tag texts at 30 px (from the letters of {} px) and the words {:?}: no letter missing",
+                w.lang,
+                shapes.len(),
+                step_for(30.0),
+                labels.iter().map(|l| (l.text.as_str(), l.step)).collect::<Vec<_>>()
+            );
+            // For this test only: the minus, a digit, a letter of will_fall and one of unit_down
+            // taken out, one by one.
+            let letter = |l: &Label| l.text.chars().find(|c| !c.is_whitespace() && !c.is_ascii_digit()).expect("a letter");
+            let fall = &labels[0];
+            let downs: Vec<&Label> = labels[1..].iter().collect();
+            for (out_step, out_ch) in [(step_for(30.0), '-'), (step_for(30.0), '7'), (fall.step, letter(fall)), (downs[0].step, letter(downs[0]))] {
+                let plan: Vec<(u16, Vec<char>)> = word_plan().into_iter().map(|(s, chars)| (s, chars.into_iter().filter(|c| (s, *c) != (out_step, out_ch)).collect())).collect();
+                let less = glyph_sheet::build(FONT_BYTES, &plan).expect("the sheets without it").layout;
+                let found = missing_letters(&less, &shapes, &labels);
+                assert!(!found.is_empty() && found.iter().all(|s| s.starts_with(&format!("{out_ch:?} of "))), "{:?}: {out_ch:?} at {out_step} px taken out: {found:?}", w.lang);
+                println!("G38 check 4 {:?}: {out_ch:?} at {out_step} px taken out: {} found, the first {}", w.lang, found.len(), found[0]);
             }
         }
     }

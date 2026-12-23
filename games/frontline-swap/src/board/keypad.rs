@@ -38,9 +38,9 @@ pub const NAME_BASELINE: f64 = 136.0;
 /// The name line of the start band: its box and its words (G19 2.2, in place of the box
 /// y 222..262 and the base line 250 of G10b section 3). The box is also its tap area. G24 2.1:
 /// the box starts 3 px lower (it was y 196..232) and is 34 px high, so that it keeps at least
-/// 4 px from every line of the band and 6 px from every column and number; its left and right
-/// edges stay. The words are drawn at 28 px (they were 30) on the base line 224 (it was 223), so
-/// that they lie inside the box without touching its edge.
+/// 4 px from every line of the band and 6 px from every bar (G38 F4, in place of every column
+/// and number); its left and right edges stay. The words are drawn at 28 px (they were 30) on
+/// the base line 224 (it was 223), so that they lie inside the box without touching its edge.
 pub const NAME_LINE_BOX: (f64, f64, f64, f64) = (180.0, 199.0, 600.0, 34.0);
 pub const NAME_LINE_SIZE: f64 = 28.0;
 pub const NAME_LINE_BASELINE: f64 = 224.0;

@@ -703,7 +703,7 @@ mod tests {
     }
 
     /// G36 check 9: in the part of the match there is one press, at clock 1434; one hit lands, at
-    /// clock 1456, 380 on BIG in front with no crossing on (the screen shows 38 over it), and BIG
+    /// clock 1456, 380 on BIG in front with no crossing on (the tag of the hit shows -38), and BIG
     /// stands after it; nobody is down in any frame, and SMALL is in front in the frame at 1432.
     #[test]
     fn g36_check9_the_part_holds_one_press_and_big_takes_the_big_hit() {
@@ -727,7 +727,7 @@ mod tests {
         assert_eq!(at(1432).front(), Unit::Small, "SMALL in front in the frame at 1432");
         assert_eq!(at(1456).front(), Unit::Big, "BIG in front in the frame at 1456");
         // The screen shows a tenth: in the frame at 1454 the nearest hit is the one of 1456, and
-        // the number over it is 38.
+        // the number on its tag is -38.
         let i_1454 = (0..c.frames).find(|&i| c.clock_of(i) == 1454).unwrap() as usize;
         let nearest = screens[i_1454].page.control().real().hits_in_view().first().map(|h| (h.clock, h.size.damage()));
         assert_eq!(nearest, Some((1456, 380)), "the nearest hit in the frame at 1454");
@@ -739,7 +739,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(shown, ["38"], "the number over the hit of 1456 in the frame at 1454");
+        assert_eq!(shown, ["-38"], "the number on the tag of the hit of 1456 in the frame at 1454");
         for i in 0..c.frames {
             let r = screens[i as usize].page.control().real();
             assert!(r.both_stand(), "frame {} at clock {}: somebody is down", i + 1, c.clock_of(i));
@@ -748,7 +748,7 @@ mod tests {
             }
         }
         println!(
-            "G36 check 9: presses in the part {presses:?}; hits in the part {landed:?}; the number over that hit in the frame at 1454: {shown:?}; BIG hp {} at 1456 and {} at 1458; SMALL in front at 1432; both stand in all {} frames",
+            "G36 check 9: presses in the part {presses:?}; hits in the part {landed:?}; the number on the tag of that hit in the frame at 1454: {shown:?}; BIG hp {} at 1456 and {} at 1458; SMALL in front at 1432; both stand in all {} frames",
             at(1456).hp(Unit::Big),
             at(1458).hp(Unit::Big),
             c.frames

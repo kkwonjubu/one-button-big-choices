@@ -677,7 +677,8 @@ pub fn hunter_scale(size: HitSize, run: &ClipData) -> f64 {
     hunter_height(size) / run.cell.1
 }
 
-/// The ground point x of a hunter behind a hit block with this left edge.
+/// The ground point x of the hunter of a hit whose left edge is at `hit_left`: 26 px (the width
+/// of the block of a hit before G38 F2) and 0.30 of its run cell right of that edge.
 pub fn hunter_x(hit_left: f64, s: f64, run: &ClipData) -> f64 {
     hit_left + 26.0 + 0.30 * run.cell.0 * s
 }
@@ -715,11 +716,6 @@ pub const SHADE_RINGS: [(f64, f64, f64); 3] = [(1.0, 7.0, 0.39), (0.72, 5.0, 0.4
 /// The halo: orange, about 13% in the middle, 0 at the edge.
 pub const HALO: Rgba = [255, 128, 48, 255];
 pub const HALO_SHARE: f64 = 0.13;
-/// Hit blocks are 70% opaque.
-pub const HIT_SHARE: f64 = 0.70;
-/// The plate behind the damage digits: black 60%.
-pub const PLATE: Rgba = [0, 0, 0, 255];
-pub const PLATE_SHARE: f64 = 0.60;
 /// The ring of a blocked big hit.
 pub const BLOCK_RING: Rgba = [255, 217, 0, 255];
 /// The name tags: 22 px, black, base line 483, plate y 464..488.
@@ -737,7 +733,7 @@ pub enum Owner {
 /// What a picture item is, for the tests and the checks of the pictures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
-    /// A shape of the G8 board, as it is (hit blocks at 70%).
+    /// A shape of the G8 board, as it is (the tags of the hits opaque, G38 F2).
     G8(Part),
     Layer(Layer),
     Halo(Owner),
@@ -747,6 +743,8 @@ pub enum What {
     Tag(Unit),
     Outline(usize),
     Hunter(usize),
+    /// The plate behind the number of a hit of G9 section 5. Not drawn since G38 F2 (the number
+    /// stands on its tag); kept as a name for the file checks of G9 check 7.
     DamagePlate(usize),
     BlockRing(Unit),
     /// A line of words (G10a), by its key.
@@ -756,7 +754,7 @@ pub enum What {
 }
 
 impl What {
-    /// Panels, columns, numbers and name tags: they must lie inside the screen.
+    /// Panels, bars, tags, numbers and name tags: they must lie inside the screen.
     pub fn must_be_inside(self) -> bool {
         match self {
             What::G8(p) => p.must_be_inside(),
@@ -840,19 +838,28 @@ impl Opaque {
     }
 }
 
-/// The height share of a unit (G19 2.8): the lowest height of the non-transparent part of its
-/// `*_walk` and `*_stand` frames drawn at s_u, with that frame, over the full column height.
+/// The height of a unit as drawn (G19 2.8, as G38 F1 gives it in numbers in place of the share
+/// of the full column height): the lowest height of the non-transparent part of its `*_walk`
+/// and `*_stand` frames drawn at s_u, with that frame, and the least height it must have.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeightShare {
     pub unit: Unit,
     pub clip: Clip,
     pub frame: u64,
     pub lowest: f64,
-    pub column: f64,
-    pub share: f64,
+    pub least: f64,
 }
 
-/// The height share of both units, BIG first.
+/// G38 F1: the least height of the lowest walk or stand picture of a unit, 126 px for BIG and
+/// 84 px for SMALL (0.7 of the columns of 180 and 120 px of G19 2.8).
+pub fn least_height(unit: Unit) -> f64 {
+    match unit {
+        Unit::Big => 126.0,
+        Unit::Small => 84.0,
+    }
+}
+
+/// The height of both units as drawn, BIG first.
 pub fn height_shares(opaque: &Opaque) -> Vec<HeightShare> {
     Unit::BOTH
         .iter()
@@ -868,14 +875,10 @@ pub fn height_shares(opaque: &Opaque) -> Vec<HeightShare> {
                 }
             }
             let (clip, frame, lowest) = low.expect("the walk and stand clips have frames");
-            let column = board::px(unit.full_hp());
-            HeightShare { unit, clip, frame, lowest, column, share: lowest / column }
+            HeightShare { unit, clip, frame, lowest, least: least_height(unit) }
         })
         .collect()
 }
-
-/// The least share of the full column height that every unit frame reaches (G19 2.8).
-pub const HEIGHT_SHARE: f64 = 0.7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Draw {
@@ -971,7 +974,7 @@ pub fn boxes_meet(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
 
 /// The picture board of one frame: a pure function of the rules state, the two drawn places,
 /// the view clock with its marks, what loaded, and the glyph layout (for the widths of the
-/// name tags and the plates).
+/// name tags and their plates).
 pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictures {
     let g8 = board::board(v);
     let mut p = Pictures::default();
@@ -1008,7 +1011,8 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
         copy(&mut p, part);
     }
 
-    // Section 4: the units, the one further left first, each with its column.
+    // Section 4: the units, the one further left first; their bars come after the hunters
+    // (G38 F1).
     let mut units = [m.behind(), m.front()];
     units.sort_by(|a, b| v.places.x(*a).total_cmp(&v.places.x(*b)));
     for unit in units {
@@ -1031,17 +1035,6 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
                 What::Tag(unit),
                 Draw::Shape(Shape::Text { text: name.to_string(), size: TAG_SIZE, x, baseline: 483.0, centred: true, colour: TAG_TEXT }),
             );
-        }
-        for part in [Part::Column(unit), Part::Fill(unit), Part::Mark(unit), Part::ColumnEdge(unit), Part::Hp(unit)] {
-            copy(&mut p, part);
-        }
-    }
-    // G19 2.8: no unit picture covers a number. While the units pass each other, the picture of
-    // the unit drawn second can reach the number above the column of the first; that number is
-    // then drawn once more, over it.
-    if let (Some(Draw::Sprite(s)), Some(hp)) = (p.find(What::Unit(units[1])), g8.find(Part::Hp(units[0]))) {
-        if bounds(layout, hp).is_some_and(|b| boxes_meet(s.dest, b)) {
-            copy(&mut p, Part::Hp(units[0]));
         }
     }
 
@@ -1066,21 +1059,18 @@ pub fn picture_board(v: View, look: &Look, art: &Art, layout: &Layout) -> Pictur
             }
         }
         p.push(What::Hunter(i), Draw::Sprite(Sprite::at(data, c, frame, (x, GROUND_Y), s, light, false)));
-        for item in g8.items.iter().filter(|it| it.part == Part::Hit(i)) {
-            let mut shape = item.shape.clone();
-            if let Shape::Rect { colour, .. } = &mut shape {
-                *colour = at(*colour, HIT_SHARE);
-            }
-            p.push(What::G8(Part::Hit(i)), Draw::Shape(shape));
+    }
+
+    // G38 F1: the bars, after all units and all hunters.
+    for unit in units {
+        for part in [Part::Bar(unit), Part::Field(unit), Part::Lost(unit), Part::Fill(unit), Part::Mark(unit), Part::MarkEdge(unit), Part::Hp(unit)] {
+            copy(&mut p, part);
         }
-        if outline {
-            if let Some((bx, by, bw, bh)) = g8.find(Part::Damage(i)).and_then(|d| bounds(layout, d)) {
-                p.push(
-                    What::DamagePlate(i),
-                    Draw::Shape(Shape::Rect { x: bx - 3.0, y: by - 2.0, w: bw + 6.0, h: bh + 4.0, colour: at(PLATE, PLATE_SHARE) }),
-                );
-            }
-        }
+    }
+
+    // G38 F2: the tag of every hit in view with its number, after the bars, nearest first.
+    for i in 0..m.hits_in_view().len() {
+        copy(&mut p, Part::Hit(i));
         copy(&mut p, Part::Damage(i));
     }
 
@@ -1113,18 +1103,12 @@ pub fn picture_bounds(layout: &Layout, draw: &Draw) -> Option<(f64, f64, f64, f6
     }
 }
 
-/// Whether the hit `i` of a picture board is still coming in at the right edge (G19 2.6).
-pub fn picture_hit_coming_in(p: &Pictures, i: usize) -> bool {
-    matches!(p.find(What::G8(Part::Hit(i))), Some(Draw::Shape(Shape::Rect { x, w, .. })) if board::coming_in(*x, *w))
-}
-
-/// The items that must lie inside the screen and do not, with their boxes. The damage number
-/// of a hit and its plate count from the step its block is fully inside x 0..960 (G19 2.6).
+/// The items that must lie inside the screen and do not, with their boxes. With G38 F2 the tag
+/// of a hit and its number count from the first step (in place of G19 2.6).
 pub fn outside_pictures(layout: &Layout, p: &Pictures) -> Vec<(What, (f64, f64, f64, f64))> {
     p.items
         .iter()
         .filter(|i| i.what.must_be_inside())
-        .filter(|i| !matches!(i.what, What::G8(Part::Damage(k)) | What::DamagePlate(k) if picture_hit_coming_in(p, k)))
         .filter_map(|i| picture_bounds(layout, &i.draw).map(|b| (i.what, b)))
         .filter(|(_, b)| !board::inside(*b))
         .collect()

@@ -10,7 +10,7 @@ use frontline_swap::board::view::{
     art_dir, background_check_distances, background_pictures, fall_frame, frame_of, ground_shift, height_shares, hunter_height,
     hunter_pose, hunter_scale, hunter_x, layer_tiles, load_art, outside_pictures, picture_board, unit_halo_t, unit_pose,
     unit_shade_w, view_glyph_sheets, view_plan, view_scenes, Art, BackgroundMeasure, Clip, Draw, Layer, Look, Opaque, Owner,
-    Pictures, Pose, Sprite, What, HEIGHT_SHARE, OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, UNIT_SCALE, UNIT_SCALE_DEN, UNIT_SCALE_NUM, WARM,
+    Pictures, Pose, Sprite, What, OUTLINE_MOVES, RUN_PX_PER_STEP, STRUCK, UNIT_SCALE, UNIT_SCALE_DEN, UNIT_SCALE_NUM, WARM,
 };
 use frontline_swap::board::{self, block_size, hit_left, shield_x, Part, Shape, View, BACKGROUND, WHITE};
 use frontline_swap::control::{Control, Places, Press, BACK_X, FRONT_X};
@@ -268,26 +268,28 @@ fn check2_colours_order_tags_and_rings() {
     let p = pictures(&m, &look);
     assert_eq!(unit_sprite(&p, Unit::Small).colour, STRUCK);
     assert_eq!(unit_sprite(&p, Unit::Big).colour, WARM);
-    // The unit further left (SMALL behind at 300) first, each with its column.
+    // The unit further left (SMALL behind at 300) first; G38 F1: the bars after all units and
+    // hunters, the one further left first; G38 F2: the tags with their numbers after the bars.
     let order: Vec<usize> = [
         What::Halo(Owner::Unit(Unit::Small)),
         What::Shade(Owner::Unit(Unit::Small)),
         What::Unit(Unit::Small),
         What::TagPlate(Unit::Small),
         What::Tag(Unit::Small),
-        What::G8(Part::Column(Unit::Small)),
-        What::G8(Part::Hp(Unit::Small)),
         What::Halo(Owner::Unit(Unit::Big)),
         What::Unit(Unit::Big),
-        What::G8(Part::Hp(Unit::Big)),
         What::Halo(Owner::Hunter(0)),
         What::Shade(Owner::Hunter(0)),
         What::Outline(0),
         What::Hunter(0),
-        What::G8(Part::Hit(0)),
-        What::DamagePlate(0),
-        What::G8(Part::Damage(0)),
         What::Hunter(1),
+        What::G8(Part::Bar(Unit::Small)),
+        What::G8(Part::Hp(Unit::Small)),
+        What::G8(Part::Bar(Unit::Big)),
+        What::G8(Part::Hp(Unit::Big)),
+        What::G8(Part::Hit(0)),
+        What::G8(Part::Damage(0)),
+        What::G8(Part::Hit(1)),
         What::BlockRing(Unit::Big),
         What::G8(Part::Distance),
     ]
@@ -305,12 +307,13 @@ fn check2_colours_order_tags_and_rings() {
         assert!((o.dest.0 - hunter.dest.0 - dx).abs() < 1e-9 && (o.dest.1 - hunter.dest.1 - dy).abs() < 1e-9, "moved by ({dx}, {dy})");
         assert_eq!((o.clip, o.frame, o.source), (hunter.clip, hunter.frame, hunter.source));
     }
-    // The hit block at 70%; the plate 3 px wider each side and 2 px at top and bottom.
-    let Some(Draw::Shape(Shape::Rect { colour, .. })) = p.find(What::G8(Part::Hit(0))) else { panic!() };
-    assert_eq!(colour[3], (0.7f64 * 255.0).round() as u8);
-    let Some(Draw::Shape(digits)) = p.find(What::G8(Part::Damage(0))) else { panic!() };
-    let b = board::bounds(layout(), digits).unwrap();
-    assert_eq!(p.find(What::DamagePlate(0)), Some(&Draw::Shape(Shape::Rect { x: b.0 - 3.0, y: b.1 - 2.0, w: b.2 + 6.0, h: b.3 + 4.0, colour: [0, 0, 0, 153] })));
+    // G38 F2: the tag of a hit is opaque and drawn as on the plain board, its number stands on
+    // it, and there is no plate behind the number.
+    let g8 = board::board(View { m: &m, places: Places::at_rest(m.front()), preview_steps: None });
+    let tag: Vec<&Draw> = p.all(What::G8(Part::Hit(0)));
+    assert_eq!(tag, g8.all(Part::Hit(0)).into_iter().map(|s| Draw::Shape(s.clone())).collect::<Vec<_>>().iter().collect::<Vec<_>>());
+    assert!(tag.iter().all(|d| matches!(d, Draw::Shape(Shape::Rect { colour, .. } | Shape::Triangle { colour, .. }) if colour[3] == 255)));
+    assert!(p.find(What::DamagePlate(0)).is_none());
     // The name tags.
     for unit in Unit::BOTH {
         let Some(Draw::Shape(Shape::Rect { x, y, w, h, colour })) = p.find(What::TagPlate(unit)) else { panic!() };
@@ -329,10 +332,13 @@ fn check2_colours_order_tags_and_rings() {
     assert_eq!(*colour, [255, 217, 0, (16.0f64 / 36.0 * 255.0).round() as u8]);
     assert!(Look::given(136, [None; 2], [Some(100), None]).blocked_ago(Unit::Big) == Some(36));
     assert!(pictures(&m, &Look::given(136, [None; 2], [Some(100), None])).find(What::BlockRing(Unit::Big)).is_none(), "gone after 36 ticks");
-    // A down unit has no tag; the G8 columns, panels and numbers stay as they are.
+    // A down unit has no tag; the G8 bars, panels and numbers stay as they are.
     let g8 = board::board(View { m: &m, places: Places::at_rest(m.front()), preview_steps: None });
     for item in &g8.items {
-        if matches!(item.part, Part::Column(_) | Part::Fill(_) | Part::Mark(_) | Part::ColumnEdge(_) | Part::Hp(_) | Part::Damage(_) | Part::Distance | Part::TimeBar | Part::Time | Part::Button | Part::Arrow) {
+        if matches!(
+            item.part,
+            Part::Bar(_) | Part::Field(_) | Part::Lost(_) | Part::Fill(_) | Part::Mark(_) | Part::MarkEdge(_) | Part::Hp(_) | Part::Damage(_) | Part::Distance | Part::TimeBar | Part::Time | Part::Button | Part::Arrow
+        ) {
             assert!(p.all(What::G8(item.part)).contains(&&Draw::Shape(item.shape.clone())), "{:?} as in G8", item.part);
         }
     }
@@ -632,7 +638,7 @@ fn check8_scenes_and_what_must_lie_inside() {
     }
     let plan = view_plan();
     println!("check 8: one plan {:?}", plan.iter().map(|(s, c)| format!("{s}:{}", c.iter().collect::<String>())).collect::<Vec<_>>());
-    assert_eq!(plan.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![19, 24, 30]);
+    assert_eq!(plan.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![24, 30]);
 }
 
 // ---- Check 9 ----
@@ -749,17 +755,16 @@ fn g19_2_8_the_height_share_of_each_unit_at_s_u() {
     let shares = height_shares(&opaque);
     for s in &shares {
         println!(
-            "G19 2.8: {} at s_u {UNIT_SCALE}: lowest non-transparent height of its walk and stand frames {:.1} px ({:?} frame {}), full column {} px, share {:.3} (at least {HEIGHT_SHARE})",
+            "G19 2.8 with G38 F1: {} at s_u {UNIT_SCALE}: lowest non-transparent height of its walk and stand frames {:.1} px ({:?} frame {}), at least {} px",
             s.unit.name(),
             s.lowest,
             s.clip,
             s.frame,
-            s.column,
-            s.share
+            s.least
         );
-        assert!(s.share >= HEIGHT_SHARE, "{:?}", s);
+        assert!(s.lowest >= s.least, "{:?}", s);
     }
-    assert_eq!(shares.iter().map(|s| s.column).collect::<Vec<_>>(), vec![180.0, 120.0]);
+    assert_eq!(shares.iter().map(|s| s.least).collect::<Vec<_>>(), vec![126.0, 84.0]);
     // The big hunter stays taller than BIG as drawn: taller than the BIG cell height x s_u and
     // than every BIG frame.
     let big_cell = clip(Clip::BigStand).cell.1;

@@ -3,8 +3,8 @@
 //! window.
 
 use frontline_swap::board::{
-    board, distance_text, finger_width, glyph_sheets, hit_left, hp_text, mark_colour, mark_kind, outside, picture_scenes,
-    plan, preview_rings, shield_x, step_for, time_text, Board, MarkKind, Part, Rgba, Shape, View, DARK_RED, PREVIEW_LOOP_STEPS, RED,
+    board, distance_text, finger_width, glyph_sheets, hit_left, hp_text, mark_kind, outside, picture_scenes, plan,
+    preview_rings, shield_x, step_for, time_text, Board, MarkKind, Part, Rgba, Shape, View, PREVIEW_LOOP_STEPS, RED,
 };
 use frontline_swap::control::{Control, Places, Press};
 use frontline_swap::{HandSetUp, Hit, HitSize, Match, Phase, Unit, DEFAULT_SEED};
@@ -37,22 +37,30 @@ fn text(s: &Shape) -> &str {
 
 const FULL: [i32; 2] = [1200, 800];
 
+/// G38 F2: the x of the tip of the tag of hit `i`, the leftmost point of all its shapes.
+fn tag_left(b: &Board, i: usize) -> f64 {
+    let sheets = glyph_sheets();
+    b.all(Part::Hit(i)).iter().filter_map(|s| frontline_swap::board::bounds(&sheets.layout, s)).map(|r| r.0).fold(f64::INFINITY, f64::min)
+}
+
 #[test]
 fn check8_column_heights_at_full_hp() {
     let m = Match::new(DEFAULT_SEED);
     let b = board_of(&m);
-    for (unit, h) in [(Unit::Big, 180.0), (Unit::Small, 120.0)] {
-        let (_, y, w, ch, _) = rect(b.find(Part::Column(unit)).unwrap());
-        let (_, fy, _, fh, colour) = rect(b.find(Part::Fill(unit)).unwrap());
-        assert_eq!((w, ch, y + ch), (30.0, h, 440.0), "{unit:?}");
-        assert_eq!((fh, fy), (h, 440.0 - h));
+    // G38 F1: a bar 26 px high over each head; the fill at full HP is 1.2 px per HP long and
+    // starts at the right end of the black field.
+    // In place of the old check of the column's x: the bar begins 103 px (BIG) or 64 px (SMALL)
+    // left of the place of its unit, the field 1 px inside it.
+    for (unit, len, left) in [(Unit::Big, 144.0, 103.0), (Unit::Small, 96.0, 64.0)] {
+        let (bx, _, bw, bh, _) = rect(b.find(Part::Bar(unit)).unwrap());
+        let (fx, _, fw, _, field) = rect(b.find(Part::Field(unit)).unwrap());
+        let (x, _, w, _, colour) = rect(b.find(Part::Fill(unit)).unwrap());
+        assert_eq!((bh, x, w, field), (26.0, fx + fw, len, [0, 0, 0, 255]), "{unit:?}");
+        assert_eq!(bw, 2.0 + fw + len);
+        assert_eq!((bx, fx), (Places::at_rest(m.front()).x(unit) - left, bx + 1.0), "{unit:?}");
         assert_eq!(colour, frontline_swap::board::unit_colour(unit));
     }
-    // The column's right edge is 10 px left of the block's left edge.
-    let (bx, ..) = rect(b.find(Part::Body(Unit::Small)).unwrap());
-    let (cx, ..) = rect(b.find(Part::Column(Unit::Small)).unwrap());
-    assert_eq!((bx, cx + 30.0), (420.0 - 20.0, bx - 10.0));
-    println!("check 8: columns at full HP: BIG 180 px, SMALL 120 px");
+    println!("check 8 with G38 F1: the fills at full HP: BIG 144 px, SMALL 96 px");
 }
 
 #[test]
@@ -63,17 +71,21 @@ fn check8_hit_heights_and_damage_numbers() {
         Hit { clock: 60, size: HitSize::Big },
     ];
     let b = board_of(&set_up(30, Unit::Big, FULL, hits));
-    for (i, (h, n)) in [(9.0, "6"), (24.0, "16"), (57.0, "38")].into_iter().enumerate() {
-        let (x, y, w, hh, _) = rect(b.find(Part::Hit(i)).unwrap());
-        assert_eq!((w, hh, y + hh), (26.0, h, 440.0));
+    // G38 F2: a tag 70 x 34 px for each hit, its tip at the left edge of the hit, at the height of
+    // its size, with the number and a minus at 30 px centred on its body (black on the small and
+    // medium tags, white on the big one).
+    for (i, (top, n, ink)) in [(346.0, "-6", [0, 0, 0, 255]), (384.0, "-16", [0, 0, 0, 255]), (346.0, "-38", [255; 4])].into_iter().enumerate() {
+        let (_, y, w, h, _) = rect(b.all(Part::Hit(i))[1]);
+        let tip = tag_left(&b, i);
+        assert_eq!((tip, y, w + 12.0, h), (hit_left(Unit::Big, [10, 20, 30][i]), top, 70.0, 34.0), "hit {i}");
         match b.find(Part::Damage(i)).unwrap() {
             Shape::Text { text, size, x: tx, baseline, centred, colour } => {
-                assert_eq!((text.as_str(), *size, *tx, *baseline, *centred, *colour), (n, 30.0, x + 1.0, y - 6.0, false, [255; 4]));
+                assert_eq!((text.as_str(), *size, *tx, *baseline, *centred, *colour), (n, 30.0, tip + 12.0 + 29.0, top + 28.0, true, ink));
             }
             s => panic!("{s:?}"),
         }
     }
-    println!("check 8: hit heights 9, 24, 57 px; damage 6, 16, 38");
+    println!("check 8 with G38 F2: tags at y 346, 384, 346; damage -6, -16, -38");
 }
 
 #[test]
@@ -86,41 +98,42 @@ fn check8_left_edge_of_a_hit_at_96_48_and_0_steps() {
             Hit { clock: 196, size: HitSize::Small },
         ];
         let b = board_of(&set_up(100, front, FULL, hits));
-        let lefts: Vec<f64> = (0..3).map(|i| rect(b.find(Part::Hit(i)).unwrap()).0).collect();
+        // G38 F2: the tip of the tag; at 96 steps it waits with its right end at 960.
+        let lefts: Vec<f64> = (0..3).map(|i| tag_left(&b, i)).collect();
         let mid = shield + (940.0 - shield) / 2.0;
-        assert_eq!(lefts, vec![shield, mid, 940.0], "{front:?}");
+        assert_eq!(lefts, vec![shield, mid, 890.0], "{front:?}");
         assert_eq!(hit_left(front, 96), 940.0);
         println!("check 8: front {}: left edges {lefts:?} at 0, 48 and 96 steps", front.name());
     }
 }
 
-/// The mark on a unit: its height and colour.
+/// The mark on a unit: its length and colour.
 fn mark(b: &Board, unit: Unit) -> Option<(f64, Rgba)> {
     b.find(Part::Mark(unit)).map(|s| {
-        let (_, _, _, h, c) = rect(s);
-        (h, c)
+        let (_, _, w, _, c) = rect(s);
+        (w, c)
     })
 }
 
 #[test]
 fn check8_share_marks_stands_and_falls_on_both_units() {
     let big = vec![Hit { clock: 40, size: HitSize::Big }];
-    // Both stand the hit.
+    // G38 F1: the unit in front stands the hit: red, as long as the damage (38 HP x 1.2 px), at
+    // the right end of the fill; nothing on the unit behind.
     let b = board_of(&set_up(30, Unit::Big, FULL, big.clone()));
-    assert_eq!(mark(&b, Unit::Big), Some((57.0, [255, 255, 255, 150])), "front, stands: white at 59%");
-    assert_eq!(mark(&b, Unit::Small), Some((57.0, [255, 255, 255, 71])), "behind, stands: white at 28%");
-    // Both would fall: the mark is as high as the damage, at most the fill.
-    // (At clock 0 the turn of red and dark red is on red.)
-    let b = board_of(&set_up(0, Unit::Big, [300, 100], big.clone()));
-    assert_eq!(mark(&b, Unit::Big), Some((45.0, RED)), "front, falls: red");
-    assert_eq!(mark(&b, Unit::Small), Some((15.0, [235, 60, 60, 102])), "behind, falls: red at 40%");
-    // Red and dark red in turn, 0.4 s (24 steps) each.
-    assert_eq!(mark_colour(true, MarkKind::Falls, 0), RED);
-    assert_eq!(mark_colour(true, MarkKind::Falls, 23), RED);
-    assert_eq!(mark_colour(true, MarkKind::Falls, 24), DARK_RED);
-    assert_eq!(mark_colour(true, MarkKind::Falls, 48), RED);
-    let b = board_of(&set_up(24, Unit::Small, [300, 100], big.clone()));
-    assert_eq!(mark(&b, Unit::Small), Some((15.0, DARK_RED)));
+    let (fx, _, fw, ..) = rect(b.find(Part::Fill(Unit::Big)).unwrap());
+    let (mx, _, mw, ..) = rect(b.find(Part::Mark(Unit::Big)).unwrap());
+    assert!((mw - 45.6).abs() < 1e-9 && (mx + mw - fx - fw).abs() < 1e-9, "front, stands: {mx} {mw}");
+    assert_eq!(mark(&b, Unit::Big).unwrap().1, RED);
+    assert_eq!(mark(&b, Unit::Small), None, "behind: no mark");
+    // It would fall: the red part is the whole fill, with no blink (the same at every clock).
+    for clock in [0, 24] {
+        let b = board_of(&set_up(clock, Unit::Big, [300, 100], big.clone()));
+        let fill = rect(b.find(Part::Fill(Unit::Big)).unwrap());
+        assert_eq!(rect(b.find(Part::Mark(Unit::Big)).unwrap()), (fill.0, fill.1, fill.2, fill.3, RED), "front, falls at clock {clock}: the whole fill");
+        assert!((fill.2 - 36.0).abs() < 1e-9);
+        assert_eq!(mark(&b, Unit::Small), None, "behind, falls: no mark");
+    }
     // No mark in Over, none on a unit that is down, none without a hit in view.
     let mut m = set_up(2690, Unit::Big, FULL, vec![]);
     while m.phase() != Phase::Over {
@@ -132,7 +145,8 @@ fn check8_share_marks_stands_and_falls_on_both_units() {
     assert!(!m.stands(Unit::Small));
     let b = board_of(&m);
     assert!(mark(&b, Unit::Small).is_none() && b.find(Part::Down(Unit::Small)).is_some());
-    assert!(mark(&b, Unit::Big).is_some());
+    // G38 F1: BIG is still behind at this step, so it has no mark either.
+    assert!(m.front() == Unit::Small && mark(&b, Unit::Big).is_none());
     assert!(mark(&board_of(&set_up(30, Unit::Big, FULL, vec![])), Unit::Big).is_none());
 }
 
@@ -145,19 +159,21 @@ fn check8_hp_numbers() {
     let b = board_of(&set_up(30, Unit::Big, [1195, 1], vec![]));
     assert_eq!(text(b.find(Part::Hp(Unit::Big)).unwrap()), "120");
     assert_eq!(text(b.find(Part::Hp(Unit::Small)).unwrap()), "1");
-    // A unit that is down has 0.
+    // G38 F3: a unit that is down shows no number; its bar stays, empty.
     let mut m = set_up(30, Unit::Small, [1200, 50], vec![Hit { clock: 30, size: HitSize::Small }]);
     m.step();
-    assert_eq!(text(board_of(&m).find(Part::Hp(Unit::Small)).unwrap()), "0");
+    assert!(board_of(&m).find(Part::Hp(Unit::Small)).is_none() && board_of(&m).find(Part::Bar(Unit::Small)).is_some());
     match board_of(&m).find(Part::Hp(Unit::Big)).unwrap() {
         Shape::Text { size, x, baseline, centred, .. } => {
-            // Centred on its column, 6 px above its top (BIG behind, at x 300).
-            assert_eq!((*size, *centred, *baseline), (30.0, true, 440.0 - 180.0 - 6.0));
-            assert_eq!(*x, 300.0 - 33.0 - 10.0 - 15.0);
+            // G38 F1: white at 30 px, centred in the field of its bar (BIG behind, at x 300:
+            // the bar from 197, its field 60 px wide inside the 1 px edge), base line 24 px
+            // below the top of the bar at 264.
+            assert_eq!((*size, *centred, *baseline), (30.0, true, 264.0 + 24.0));
+            assert_eq!(*x, 300.0 - 103.0 + 1.0 + 30.0);
         }
         s => panic!("{s:?}"),
     }
-    println!("check 8: HP 1 tenth shows 1, 0 shows 0, 1195 shows 120");
+    println!("check 8: HP 1 tenth shows 1, 1195 shows 120, a unit that is down shows none");
 }
 
 #[test]
@@ -170,8 +186,12 @@ fn check9_the_falls_mark_agrees_with_the_rules() {
                 let mut hps = FULL;
                 hps[if front == Unit::Big { 0 } else { 1 }] = hp;
                 let mut m = set_up(30, front, hps, vec![Hit { clock: 30, size }]);
-                let (_, colour) = mark(&board_of(&m), front).expect("a mark on the front unit");
-                let marked = colour == RED || colour == DARK_RED;
+                // G38 F1: "falls" is told by a red part as long as the whole fill.
+                let b = board_of(&m);
+                let (len, colour) = mark(&b, front).expect("a mark on the front unit");
+                let (.., fill, _, _) = rect(b.find(Part::Fill(front)).unwrap());
+                assert_eq!(colour, RED);
+                let marked = (len - fill).abs() < 1e-9;
                 assert_eq!(mark_kind(hp, size.damage()) == MarkKind::Falls, marked);
                 m.step();
                 let fell = m.falls().iter().any(|f| f.unit == front);
@@ -196,10 +216,12 @@ fn section5_texts_and_the_plan_of_the_digits() {
     assert_eq!(time_text(1), "0:01");
     assert_eq!(time_text(0), "0:00");
     assert_eq!(time_text(3601), "1:01");
-    // 18 px from step 19, 22 px from 24, 30 and 34 px from 30.
-    assert_eq!([18.0, 22.0, 30.0, 34.0].map(step_for), [19, 24, 30, 30]);
+    // 22 px from step 24, 30 and 34 px from 30 (G38: the 18 px of the health numbers is gone).
+    assert_eq!([22.0, 30.0, 34.0].map(step_for), [24, 30, 30]);
     let p = plan();
-    assert_eq!(p.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![19, 24, 30]);
+    assert_eq!(p.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![24, 30]);
+    // G38 F2: the minus of the numbers of the hits, only at 30 px.
+    assert_eq!(p.iter().map(|(_, c)| c.iter().collect::<String>()).collect::<Vec<_>>(), vec!["0123456789.:", "0123456789.:-"]);
     let sheets = glyph_sheets();
     for (step, chars) in &p {
         for c in chars {
@@ -369,20 +391,19 @@ fn g19_2_6_a_hit_number_counts_from_the_step_its_block_is_fully_inside() {
         for before in (0..=96u32).rev() {
             let m = set_up(1000, front, [1200, 800], vec![Hit { clock: 1000 + before, size: HitSize::Big }]);
             let b = board_of(&m);
-            let Shape::Rect { x, w, .. } = *b.find(Part::Hit(0)).unwrap() else { panic!() };
-            let coming = x + w > 960.0;
-            assert_eq!(frontline_swap::board::hit_coming_in(&b, 0), coming);
+            // G38 F2: the tag and its number lie whole in 0..960 at every step; the tag waits
+            // while the left edge of the hit is further right than 890.
+            let tag = b.all(Part::Hit(0)).iter().filter_map(|s| frontline_swap::board::bounds(&sheets.layout, s)).fold((f64::INFINITY, 0.0f64), |(l, r), x| (l.min(x.0), r.max(x.0 + x.2)));
             let number = frontline_swap::board::bounds(&sheets.layout, b.find(Part::Damage(0)).unwrap()).unwrap();
-            if coming {
+            assert!(tag.0 >= 0.0 && tag.1 <= 960.0 && number.0 >= tag.0 && number.0 + number.2 <= tag.1, "{front:?} {before}: the tag {tag:?} and its number {number:?}");
+            if hit_left(front, before) > tag.0 {
                 cut.push(before);
-            } else {
-                assert!(number.0 + number.2 <= 960.0, "{front:?} {before}: the number of a block fully inside is inside");
             }
             assert!(outside(&sheets.layout, &b).is_empty(), "{front:?} {before} steps before: {:?}", outside(&sheets.layout, &b));
         }
         // The place where a hit comes into view and its pace stay.
         assert_eq!(hit_left(front, 96), 940.0);
         assert_eq!(cut.first(), Some(&96));
-        println!("G19 2.6: {front:?} in front: the block is cut at x 960 at {} to {} steps before landing; from then on its number lies inside", cut.last().unwrap(), cut.first().unwrap());
+        println!("G19 2.6 with G38 F2: {front:?} in front: the tag waits at the right edge at {} to {} steps before landing and is whole on the screen at every step", cut.last().unwrap(), cut.first().unwrap());
     }
 }

@@ -22,7 +22,7 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42, 44 and 45 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42 and 44 to 46 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39 and 41 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18, 24 and 43 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26, 27, 43 and 44 |
@@ -90,8 +90,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 |---|---|
 | `web/gold-keeper/gold_keeper.wasm` | `1547960fd7a6e6bc8bfa64bbd0db6fd08c9ee8571ea7fedb084d665d255e25bc` |
 | `web_en/gold-keeper/gold_keeper.wasm` | `9166f4cfa0bb86c2e9f660693dc36eb2229ecde26e9b5aa49744e22402add20c` |
-| `web/frontline-swap/frontline_swap.wasm` | `6b962d3f63207ba9d79b932f7a3601cdd75c8fdd8a90f22a62bf72b4fa24d4e7` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `8aa4e6fb87659784320dd96c3c7f95050629d21d2322840bfbce242b97582317` |
+| `web/frontline-swap/frontline_swap.wasm` | `fff88af389446915a30923fb56f7cd05460324e70f75cdecdcae2b3db3156f97` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `bc52a28003b14a7a284a9aaddcb711c04b5c2b45503c7f39404f47b621b506fb` |
 
 ## How it was built
 

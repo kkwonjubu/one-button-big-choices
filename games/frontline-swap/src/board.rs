@@ -22,37 +22,25 @@ pub const SCREEN_W: f64 = 960.0;
 pub const SCREEN_H: f64 = 540.0;
 /// The ground line.
 pub const GROUND_Y: f64 = 440.0;
-/// px per tenth of HP, for the columns and the hits.
-pub const SCALE: f64 = 0.15;
 
 /// The imported font of G1, built into the program.
 pub const FONT_BYTES: &[u8] = include_bytes!("../../../materials/font/c9_ko_subset.otf");
 /// The size ladder of G5 section 3: a size between steps is drawn from the nearest step and
 /// scaled (the lower one when it lies exactly between two).
 pub const LADDER: [u16; 14] = [10, 12, 15, 19, 24, 30, 38, 48, 60, 75, 94, 118, 148, 185];
-/// The text sizes of this board: the health numbers 18 and, in a match, 30 (G37 F1); the
-/// numbers of the hits 22 and, in a match, 30 (G37 F2); the time 22, the distance 30 and the
-/// time at the end 34.
-pub const TEXT_SIZES: [f64; 4] = [18.0, 22.0, 30.0, 34.0];
-/// G8 5.2: the health number above a column in the preview, on the start band and of a unit
-/// that is down.
-pub const HP_SIZE: f64 = 18.0;
-/// G37 F1, in place of the 18 of G8 5.2 there: the health number of a unit that stands in a
-/// match (phase Walking), the same for both units, also while they change places.
-pub const HP_MATCH_SIZE: f64 = 30.0;
-/// G8 5.3: the number of a hit in the preview and on the start band.
-pub const DAMAGE_SIZE: f64 = 22.0;
-/// G37 F2, in place of the 22 of G8 5.3 there: the number of every hit in view in a match.
-pub const DAMAGE_MATCH_SIZE: f64 = 30.0;
-/// G37 F2 with G19 2.6: in a match the pen of the number of a hit stands 1 px right of the left
-/// edge of its block (G8 5.3), but never farther right than this many px left of the right edge
-/// of the screen. It is the room that the widest number of a hit, 38, takes at 30 px from its
-/// pen to the right edge of its plate (33.1 px of letters and the 3 px of G9 section 5, as the
-/// glyph sheets of the game measure them), to the next whole px; the test of G37 check 3 holds
-/// it against the glyph sheets.
-pub const DAMAGE_ROOM: f64 = 37.0;
-/// Every character the board draws.
+/// The text sizes of this board: the health numbers and the numbers of the hits 30 (G38 F1 and
+/// F2); the time 22, the distance 30 and the time at the end 34.
+pub const TEXT_SIZES: [f64; 3] = [22.0, 30.0, 34.0];
+/// G38 F1, in place of the sizes of G8 5.2 and G37 F1: the HP in the field of a bar, the same
+/// for both units, in a match, in the preview and on the start band.
+pub const HP_SIZE: f64 = 30.0;
+/// G38 F2, in place of the sizes of G8 5.3 and G37 F2: the number of a hit on its tag, in a
+/// match, in the preview and on the start band.
+pub const DAMAGE_SIZE: f64 = 30.0;
+/// Every digit and sign the board draws at each of its sizes.
 pub const TEXT_CHARS: &str = "0123456789.:";
+/// G38 F2: the minus of the numbers on the tags, made only at the size of those numbers.
+pub const MINUS: char = '-';
 
 /// An RGBA colour, 0 to 255.
 pub type Rgba = [u8; 4];
@@ -63,14 +51,17 @@ pub const DASH: Rgba = [60, 66, 82, 255];
 pub const BIG_BLUE: Rgba = [70, 140, 230, 255];
 pub const SMALL_ORANGE: Rgba = [240, 160, 60, 255];
 pub const DOWN_GREY: Rgba = [128, 128, 136, 255];
-pub const COLUMN_BACK: Rgba = [50, 50, 60, 255];
 pub const WHITE: Rgba = [255, 255, 255, 255];
 pub const LIGHT_GREY: Rgba = [200, 200, 208, 255];
 pub const RED: Rgba = [235, 60, 60, 255];
-pub const DARK_RED: Rgba = [120, 0, 0, 255];
+pub const BLACK: Rgba = [0, 0, 0, 255];
+/// G38 F1: the dark edge around a bar and the dark part of a bar that is lost.
+pub const BAR_EDGE_COLOUR: Rgba = [12, 12, 16, 255];
+pub const LOST: Rgba = [50, 50, 60, 255];
 pub const HIT_SMALL: Rgba = [230, 210, 80, 255];
 pub const HIT_MEDIUM: Rgba = [240, 140, 50, 255];
-pub const HIT_BIG: Rgba = RED;
+/// G38 F2: the body of the tag of a big hit, dark enough for a white number.
+pub const HIT_BIG: Rgba = [205, 28, 28, 255];
 pub const LIGHT_BLUE: Rgba = [110, 200, 255, 255];
 pub const ORANGE: Rgba = HIT_MEDIUM;
 pub const FINGER_RING: Rgba = [20, 22, 30, 255];
@@ -125,10 +116,15 @@ pub enum Part {
     Body(Unit),
     Head,
     Down(Unit),
-    Column(Unit),
+    /// G38 F1: the bar of a unit over its head. `Bar` is the whole bar in the colour of its
+    /// edge; over it the black field at its left end, the dark part that is lost, the fill, the
+    /// red part that the nearest hit would take with its white edge, and the HP in the field.
+    Bar(Unit),
+    Field(Unit),
+    Lost(Unit),
     Fill(Unit),
     Mark(Unit),
-    ColumnEdge(Unit),
+    MarkEdge(Unit),
     Hp(Unit),
     /// A hit in view, nearest first.
     Hit(usize),
@@ -142,18 +138,21 @@ pub enum Part {
 }
 
 impl Part {
-    /// Panels, columns and numbers: they must lie inside the screen.
+    /// Panels, bars and numbers: they must lie inside the screen.
     pub fn must_be_inside(self) -> bool {
         matches!(
             self,
             Part::Button
                 | Part::ButtonEdge
                 | Part::Arrow
-                | Part::Column(_)
+                | Part::Bar(_)
+                | Part::Field(_)
+                | Part::Lost(_)
                 | Part::Fill(_)
                 | Part::Mark(_)
-                | Part::ColumnEdge(_)
+                | Part::MarkEdge(_)
                 | Part::Hp(_)
+                | Part::Hit(_)
                 | Part::Damage(_)
                 | Part::Distance
                 | Part::TimeTrack
@@ -221,6 +220,7 @@ pub fn unit_colour(unit: Unit) -> Rgba {
     }
 }
 
+/// G38 F2: the colour of the body of the tag of a hit.
 pub fn hit_colour(size: HitSize) -> Rgba {
     match size {
         HitSize::Small => HIT_SMALL,
@@ -229,9 +229,71 @@ pub fn hit_colour(size: HitSize) -> Rgba {
     }
 }
 
-/// px of an amount of HP in tenths.
-pub fn px(tenths: i32) -> f64 {
-    f64::from(tenths) * SCALE
+/// G38 F2: the colour of the number on the tag of a hit: black on the light bodies of the small
+/// and medium hits, white on the dark body of the big hit.
+pub fn hit_ink(size: HitSize) -> Rgba {
+    match size {
+        HitSize::Small | HitSize::Medium => BLACK,
+        HitSize::Big => WHITE,
+    }
+}
+
+/// G38 F2: the point of a tag, from its tip to the body.
+pub const TAG_POINT: f64 = 12.0;
+/// The body of a tag, to the right of its point.
+pub const TAG_BODY: f64 = 58.0;
+/// The whole width of a tag, from the tip of its point to the right end of its body.
+pub const TAG_W: f64 = TAG_POINT + TAG_BODY;
+pub const TAG_H: f64 = 34.0;
+/// The thin dark edge around a tag, inside its outline.
+pub const TAG_EDGE: f64 = 2.0;
+pub const TAG_EDGE_COLOUR: Rgba = [20, 20, 24, 255];
+/// The base line of the number of a tag below its top: the letters at 30 px reach from 23 px
+/// above it to 1 px below it, so they stand 5 px below the top and 5 px above the bottom.
+pub const TAG_BASELINE: f64 = 28.0;
+
+/// G38 F2: the top of the tag of a hit, the same at every step. Each lies below y 341 and above
+/// the SWAP button (from y 442). A small tag ends at y 380, above its hunter (its run and reach
+/// pictures begin at y 382.03 and lower, the outline not counted); a medium tag begins at y 384,
+/// below the upper third of its hunter (that third ends at y 377.9 or lower); a big tag begins at
+/// y 346, below the upper third of its hunter (to y 316.8 or lower).
+pub fn tag_top(size: HitSize) -> f64 {
+    match size {
+        HitSize::Small | HitSize::Big => 346.0,
+        HitSize::Medium => 384.0,
+    }
+}
+
+/// G38 F2 with G19 2.6: the x of the tip of the tag of a hit whose left edge is at `hit_left`.
+/// While the right end of the tag would pass x 960 it waits with that end at 960, so it is whole
+/// on the screen from the first step.
+pub fn tag_tip(hit_left: f64) -> f64 {
+    hit_left.min(SCREEN_W - TAG_W)
+}
+
+/// The shapes of the tag of a hit with its tip at x `tip`: the dark outline (a point and a body)
+/// and, inside it by `TAG_EDGE`, the body colour. The inner point is the outer one moved inward
+/// by the edge on both slanted sides: its tip lies 2.45 px right of the outer tip, and its upper
+/// and lower corners 13.04 px right of it on the lines of the inner body.
+fn tag_shapes(tip: f64, top: f64, body: Rgba) -> [Shape; 4] {
+    let mid = top + TAG_H / 2.0;
+    // The slanted sides run from the tip (0, h/2) to (TAG_POINT, 0) and (TAG_POINT, h); a side
+    // moved inward by `TAG_EDGE` meets the middle line `TAG_EDGE / sin` right of the tip and the
+    // inner top line `TAG_EDGE` below the outer one further right by the same slope.
+    let side = (TAG_POINT * TAG_POINT + (TAG_H / 2.0) * (TAG_H / 2.0)).sqrt();
+    let inner_tip = TAG_EDGE * side / (TAG_H / 2.0);
+    let inner_corner = inner_tip + TAG_POINT * (TAG_H / 2.0 - TAG_EDGE) / (TAG_H / 2.0);
+    [
+        Shape::Triangle { a: (tip, mid), b: (tip + TAG_POINT, top), c: (tip + TAG_POINT, top + TAG_H), colour: TAG_EDGE_COLOUR },
+        Shape::Rect { x: tip + TAG_POINT, y: top, w: TAG_BODY, h: TAG_H, colour: TAG_EDGE_COLOUR },
+        Shape::Triangle {
+            a: (tip + inner_tip, mid),
+            b: (tip + inner_corner, top + TAG_EDGE),
+            c: (tip + inner_corner, top + TAG_H - TAG_EDGE),
+            colour: body,
+        },
+        Shape::Rect { x: tip + TAG_POINT, y: top + TAG_EDGE, w: TAG_BODY - TAG_EDGE, h: TAG_H - 2.0 * TAG_EDGE, colour: body },
+    ]
 }
 
 /// The shield line: 14 px right of the front unit's block when it stands at its place.
@@ -267,7 +329,7 @@ pub fn time_text(steps_left: u32) -> String {
 /// Steps in the last 10 s of a match.
 pub const LAST_STEPS: u32 = 600;
 
-/// How the share of the nearest hit is marked on a unit.
+/// What the nearest hit would do to the unit in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
     /// The hit would leave the unit standing.
@@ -285,26 +347,71 @@ pub fn mark_kind(hp: i32, damage: i32) -> MarkKind {
     }
 }
 
-/// Steps of one colour of the red and dark red turn (0.4 s).
-pub const BLINK_STEPS: u32 = 24;
 /// Steps of one colour of the time text in the last 10 s (0.25 s).
 pub const TIME_BLINK_STEPS: u32 = 15;
 
-/// The colour of a mark: on the front unit white at 59%, or red and dark red in turn; on the
-/// unit behind white at 28%, or red at 40%.
-pub fn mark_colour(front: bool, kind: MarkKind, clock: u32) -> Rgba {
-    match (front, kind) {
-        (true, MarkKind::Stands) => at(WHITE, 0.59),
-        (true, MarkKind::Falls) => {
-            if (clock / BLINK_STEPS) % 2 == 0 {
-                RED
-            } else {
-                DARK_RED
-            }
-        }
-        (false, MarkKind::Stands) => at(WHITE, 0.28),
-        (false, MarkKind::Falls) => at(RED, 0.40),
+/// G38 F1: px per tenth of HP on the bars, 1.2 px per HP, the same for both units.
+pub const BAR_SCALE: f64 = 0.12;
+/// The height of a bar with its edge.
+pub const BAR_H: f64 = 26.0;
+/// The dark edge around a bar, inside its box.
+pub const BAR_EDGE: f64 = 1.0;
+/// The white edge at the left end of the red part.
+pub const MARK_EDGE: f64 = 2.0;
+/// The base line of the HP below the top of the bar: the letters of the digits at 30 px reach
+/// from 23 px above their base line to 1 px below it (as the glyph sheets of the game measure
+/// them), so they fill the 24 px inside the edge.
+pub const HP_BASELINE: f64 = 24.0;
+
+/// px of an amount of HP in tenths on a bar.
+pub fn bar_px(tenths: i32) -> f64 {
+    f64::from(tenths) * BAR_SCALE
+}
+
+/// The width of the black field at the left end of the bar of a unit: as wide as the widest
+/// number of the unit needs at 30 px (from 0 to 120 for BIG, to 80 for SMALL; a two-digit number
+/// such as 30 is not drawn as wide as 80 but stands further left in its box) with at least 4 px
+/// free at each end, and the same at every HP. The test of G38 check 2 holds it against the glyph
+/// sheets at every HP.
+pub fn field_width(unit: Unit) -> f64 {
+    match unit {
+        Unit::Big => 60.0,
+        Unit::Small => 44.0,
     }
+}
+
+/// The top of the bar of a unit, the same at every step, also while it is down. BIG's bar is
+/// higher, so the two never overlap; each ends at least 4 px above the highest point of the
+/// pictures of its unit (BIG from y 296.49, SMALL from y 336.35 at s_u, ground y 440), and
+/// BIG's starts below the point of `will_fall` (y 253 to 263).
+pub fn bar_top(unit: Unit) -> f64 {
+    match unit {
+        Unit::Big => 264.0,
+        Unit::Small => 294.0,
+    }
+}
+
+/// The left end of the bar of a unit from the x of the unit. BIG's bar is centred on it. SMALL's
+/// stands 7 px right of centred, so that at rest it stays clear of the picture of BIG in its rows
+/// on either side: BIG's pictures reach from 38.21 px left to 54.09 px right of BIG's x there,
+/// and the two places are 120 px apart.
+pub fn bar_from_x(unit: Unit) -> f64 {
+    match unit {
+        Unit::Big => -103.0,
+        Unit::Small => -64.0,
+    }
+}
+
+/// The box (x, y, w, h) of the bar of a unit at its drawn place: its edge, its field and the
+/// whole length of its full HP.
+pub fn bar_box(places: Places, unit: Unit) -> (f64, f64, f64, f64) {
+    let w = 2.0 * BAR_EDGE + field_width(unit) + bar_px(unit.full_hp());
+    (places.x(unit) + bar_from_x(unit), bar_top(unit), w, BAR_H)
+}
+
+/// Where the fill of the bar of a unit starts: the right end of its field.
+pub fn fill_start(places: Places, unit: Unit) -> f64 {
+    bar_box(places, unit).0 + BAR_EDGE + field_width(unit)
 }
 
 /// What the board is drawn from: a rules state, its drawn places, and for the preview the
@@ -368,22 +475,41 @@ pub fn preview_rings(steps: u64) -> [(f64, f64); 2] {
     })
 }
 
-/// The HP column of a unit as the board draws it (x, y, w, h): 30 px wide, ending 10 px left of
-/// the unit's block (standing or down), as high as the unit's full HP.
-pub fn column_box(m: &Match, places: Places, unit: Unit) -> (f64, f64, f64, f64) {
-    let (w, _) = if m.stands(unit) { block_size(unit) } else { down_size(unit) };
-    let left = places.x(unit) - w / 2.0;
-    let full = px(unit.full_hp());
-    (left - 10.0 - 30.0, GROUND_Y - full, 30.0, full)
+/// G38 F1: the bar of a unit. It moves with the unit at the height of `bar_top`; the HP in the
+/// field is drawn while the unit stands, and so is the fill. On the unit in front, except in
+/// Over, the part that the nearest hit in view would take is red at the right end of the fill,
+/// as long as the damage and at most the whole fill (so the whole fill exactly when the hit would
+/// make the unit fall), with a white edge at its left end. The unit behind has no such part.
+fn push_bar(b: &mut Board, m: &Match, places: Places, unit: Unit) {
+    let (x, y, w, h) = bar_box(places, unit);
+    let (inner_y, inner_h) = (y + BAR_EDGE, h - 2.0 * BAR_EDGE);
+    let start = fill_start(places, unit);
+    b.push(Part::Bar(unit), Shape::Rect { x, y, w, h, colour: BAR_EDGE_COLOUR });
+    b.push(Part::Field(unit), Shape::Rect { x: x + BAR_EDGE, y: inner_y, w: field_width(unit), h: inner_h, colour: BLACK });
+    b.push(Part::Lost(unit), Shape::Rect { x: start, y: inner_y, w: bar_px(unit.full_hp()), h: inner_h, colour: LOST });
+    if !m.stands(unit) {
+        return;
+    }
+    let hp = m.hp(unit);
+    let fill = bar_px(hp);
+    b.push(Part::Fill(unit), Shape::Rect { x: start, y: inner_y, w: fill, h: inner_h, colour: unit_colour(unit) });
+    let nearest = m.hits_in_view().first().copied();
+    if let (Some(hit), true, false) = (nearest, unit == m.front(), m.phase() == Phase::Over) {
+        let red = bar_px(hit.size.damage()).min(fill);
+        let left = start + fill - red;
+        b.push(Part::Mark(unit), Shape::Rect { x: left, y: inner_y, w: red, h: inner_h, colour: RED });
+        b.push(Part::MarkEdge(unit), Shape::Rect { x: left, y: inner_y, w: MARK_EDGE.min(red), h: inner_h, colour: WHITE });
+    }
+    b.push(
+        Part::Hp(unit),
+        Shape::Text { text: hp_text(hp), size: HP_SIZE, x: x + BAR_EDGE + field_width(unit) / 2.0, baseline: y + HP_BASELINE, centred: true, colour: WHITE },
+    );
 }
 
 /// The board of one frame.
 pub fn board(v: View) -> Board {
     let m = v.m;
     let preview = v.preview_steps.is_some();
-    // G37: a match is the phase Walking of the real match; the preview and the start band
-    // (Ready) keep the sizes of G8.
-    let in_match = !preview && m.phase() == Phase::Walking;
     let mut b = Board::default();
 
     // 5.0 Background, ground and the dashes that move 40 px per metre walked.
@@ -417,14 +543,12 @@ pub fn board(v: View) -> Board {
         }
     }
 
-    // 5.1 and 5.2 Units and their columns, the unit behind first.
-    let nearest = m.hits_in_view().first().copied();
+    // 5.1 Units, the unit behind first.
     for unit in [m.behind(), m.front()] {
         let x = v.places.x(unit);
-        let stands = m.stands(unit);
-        let (w, h) = if stands { block_size(unit) } else { down_size(unit) };
+        let (w, h) = if m.stands(unit) { block_size(unit) } else { down_size(unit) };
         let left = x - w / 2.0;
-        if stands {
+        if m.stands(unit) {
             b.push(Part::Body(unit), Shape::Rect { x: left, y: GROUND_Y - h, w, h, colour: unit_colour(unit) });
             if unit == Unit::Small {
                 b.push(Part::Head, Shape::Circle { x, y: GROUND_Y - h - 12.0, r: 13.0, colour: unit_colour(unit) });
@@ -432,43 +556,30 @@ pub fn board(v: View) -> Board {
         } else {
             b.push(Part::Down(unit), Shape::Rect { x: left, y: GROUND_Y - h, w, h, colour: DOWN_GREY });
         }
-        let (cx, _, _, full) = column_box(m, v.places, unit);
-        b.push(Part::Column(unit), Shape::Rect { x: cx, y: GROUND_Y - full, w: 30.0, h: full, colour: COLUMN_BACK });
-        let hp = m.hp(unit);
-        let fill = px(hp);
-        b.push(Part::Fill(unit), Shape::Rect { x: cx, y: GROUND_Y - fill, w: 30.0, h: fill, colour: unit_colour(unit) });
-        if let (Some(hit), true, false) = (nearest, stands, m.phase() == Phase::Over) {
-            let damage = hit.size.damage();
-            let kind = mark_kind(hp, damage);
-            let mh = px(damage).min(fill);
-            b.push(
-                Part::Mark(unit),
-                Shape::Rect { x: cx, y: GROUND_Y - fill, w: 30.0, h: mh, colour: mark_colour(unit == m.front(), kind, m.clock()) },
-            );
-        }
-        b.push(Part::ColumnEdge(unit), Shape::Edge { x: cx, y: GROUND_Y - full, w: 30.0, h: full, thickness: 2.0, colour: WHITE });
-        let size = if in_match && stands { HP_MATCH_SIZE } else { HP_SIZE };
-        b.push(
-            Part::Hp(unit),
-            Shape::Text { text: hp_text(hp), size, x: cx + 15.0, baseline: GROUND_Y - full - 6.0, centred: true, colour: LIGHT_GREY },
-        );
     }
 
-    // 5.3 Hits in view, over the rings and the button.
+    // G38 F1, in place of 5.2: a bar over the head of each unit, after both units.
+    for unit in [m.behind(), m.front()] {
+        push_bar(&mut b, m, v.places, unit);
+    }
+
+    // G38 F2, in place of the blocks of 5.3: a tag for every hit in view, over the rings and the
+    // button, with its number on it.
     for (i, hit) in m.hits_in_view().iter().enumerate() {
-        let left = hit_left(m.front(), hit.clock - m.clock());
-        let h = px(hit.size.damage());
-        b.push(Part::Hit(i), Shape::Rect { x: left, y: GROUND_Y - h, w: 26.0, h, colour: hit_colour(hit.size) });
-        let (size, x) = if in_match { (DAMAGE_MATCH_SIZE, (left + 1.0).min(SCREEN_W - DAMAGE_ROOM)) } else { (DAMAGE_SIZE, left + 1.0) };
+        let tip = tag_tip(hit_left(m.front(), hit.clock - m.clock()));
+        let top = tag_top(hit.size);
+        for shape in tag_shapes(tip, top, hit_colour(hit.size)) {
+            b.push(Part::Hit(i), shape);
+        }
         b.push(
             Part::Damage(i),
             Shape::Text {
-                text: (hit.size.damage() / 10).to_string(),
-                size,
-                x,
-                baseline: GROUND_Y - h - 6.0,
-                centred: false,
-                colour: WHITE,
+                text: format!("{MINUS}{}", hit.size.damage() / 10),
+                size: DAMAGE_SIZE,
+                x: tip + TAG_POINT + TAG_BODY / 2.0,
+                baseline: top + TAG_BASELINE,
+                centred: true,
+                colour: hit_ink(hit.size),
             },
         );
     }
@@ -518,12 +629,21 @@ pub fn step_for(size: f64) -> u16 {
 }
 
 /// The plan of the glyph sheets: every step this board needs, each with every character it
-/// draws.
+/// draws (the minus of G38 F2 only at the step of the numbers of the hits).
 pub fn plan() -> Vec<(u16, Vec<char>)> {
     let mut steps: Vec<u16> = TEXT_SIZES.iter().map(|&s| step_for(s)).collect();
     steps.sort_unstable();
     steps.dedup();
-    steps.into_iter().map(|s| (s, TEXT_CHARS.chars().collect())).collect()
+    steps
+        .into_iter()
+        .map(|s| {
+            let mut chars: Vec<char> = TEXT_CHARS.chars().collect();
+            if s == step_for(DAMAGE_SIZE) {
+                chars.push(MINUS);
+            }
+            (s, chars)
+        })
+        .collect()
 }
 
 /// The width of a text at `size` px: the sum of the glyph advances of its step, scaled.
@@ -583,25 +703,13 @@ pub fn inside(b: (f64, f64, f64, f64)) -> bool {
     b.0 >= 0.0 && b.1 >= 0.0 && b.0 + b.2 <= SCREEN_W && b.1 + b.3 <= SCREEN_H
 }
 
-/// Whether a hit block (x, w) is still coming in at the right edge: not yet fully inside
-/// x 0..960. Until then its block and its damage number may be cut at x 960 (G19 2.6).
-pub fn coming_in(x: f64, w: f64) -> bool {
-    x + w > SCREEN_W
-}
-
-/// Whether the hit `i` of a board is still coming in at the right edge.
-pub fn hit_coming_in(board: &Board, i: usize) -> bool {
-    matches!(board.find(Part::Hit(i)), Some(Shape::Rect { x, w, .. }) if coming_in(*x, *w))
-}
-
-/// The parts that must lie inside the screen and do not, with their boxes. The damage number
-/// of a hit counts from the step its block is fully inside x 0..960 (G19 2.6).
+/// The parts that must lie inside the screen and do not, with their boxes. With G38 F2 the tag
+/// of a hit and its number count from the first step (in place of G19 2.6).
 pub fn outside(layout: &Layout, board: &Board) -> Vec<(Part, (f64, f64, f64, f64))> {
     board
         .items
         .iter()
         .filter(|i| i.part.must_be_inside())
-        .filter(|i| !matches!(i.part, Part::Damage(k) if hit_coming_in(board, k)))
         .filter_map(|i| bounds(layout, &i.shape).map(|b| (i.part, b)))
         .filter(|(_, b)| !inside(*b))
         .collect()

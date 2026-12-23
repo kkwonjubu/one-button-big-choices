@@ -10,12 +10,11 @@ use super::scores::{best3, format, MapStore, Part as PagePart, Row, Store, KEY};
 use super::view::{picture_board, Art, Draw, Look, Opaque, Picture, Pictures, What, RING_TICKS, TAG_SIZE, TAG_TEXT};
 use super::words::{metres, up, width_at, word_step, Label, Lang, Value, Words, FIX_SIZE};
 use super::{
-    at, block_size, column_box, down_size, mark_kind, px, unit_colour, MarkKind, Part, Rgba, Shape, View, GROUND_Y, LIGHT_GREY, RED, SCREEN_H, SCREEN_W,
-    WHITE,
+    at, bar_box, mark_kind, unit_colour, MarkKind, Part, Rgba, Shape, View, LIGHT_GREY, RED, SCREEN_H, SCREEN_W, WHITE,
 };
 use crate::control::booth::{games_button, BUTTON};
 use crate::control::{Control, KeypadFrom, Page, PageInput, Places, Press, FRONT_X};
-use crate::{fix_line, Event, Fall, FixLine, HitSize, Match, Phase, Unit, DOWN_STEPS};
+use crate::{fix_line, Event, Fall, FixLine, HitSize, Match, Phase, Unit};
 
 pub const YELLOW: Rgba = [255, 217, 51, 255];
 pub const SIGN_YELLOW: Rgba = [255, 217, 0, 255];
@@ -569,36 +568,60 @@ fn screen_of(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, 
     ink.p
 }
 
-/// The words and numbers of a match and the SWAP button (G22 2.2): the numbers above the
-/// columns, the name tags, `will_fall` (with its plate, G37 F3), `unit_down`, the pop-up words, `pop_wasted`, the sign, the
-/// damage numbers of the hits with their plates, and the box, arrows, rings and words of the
+/// The words and numbers of a match and the SWAP button (G22 2.2): the name tags, `will_fall`
+/// (with its plate and point, G38 F3), `unit_down`, the pop-up words, `pop_wasted`, the sign, the
+/// numbers of the hits on their tags (G38 F2), and the box, arrows, rings and words of the
 /// button. G24 2.2: also the ring of a blocked big hit, for the ticks of its 36 that fall on the
-/// result screen. G34 2.2, in place of "still drawn under the layer" of G22 2.2 for them: also
-/// the two HP columns (back, fill, marks and edge). The result screen does not draw them; the
-/// background, the units, the hunters and the hit blocks stay under its layer.
+/// result screen. G34 2.2 with G38 F4: also the two bars with the HP in them. The result screen
+/// does not draw them; the background, the units, the hunters and the tags of the hits stay under
+/// its layer. No tag can show there: every hit lands before the clock reaches the end of the
+/// match, so none is in view then.
 pub fn hidden_on_result(what: What) -> bool {
-    is_column(what)
+    is_bar(what)
         || matches!(
             what,
-            What::G8(Part::Hp(_) | Part::Damage(_) | Part::Button | Part::ButtonEdge | Part::Arrow | Part::Ring)
+            What::G8(Part::Damage(_) | Part::Button | Part::ButtonEdge | Part::Arrow | Part::Ring)
                 | What::TagPlate(_)
                 | What::Tag(_)
                 | What::DamagePlate(_)
                 | What::BlockRing(_)
                 | What::Word("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back" | "pop_wasted" | "sign_took" | "btn_swap" | "btn_hint")
-                | What::WordBox("sign_took" | "will_fall")
+                | What::WordBox("sign_took" | "will_fall" | "will_fall_point")
         )
 }
 
-/// A part of an HP column: its back, fill, mark or edge (G34 2.2).
-pub fn is_column(what: What) -> bool {
-    matches!(what, What::G8(Part::Column(_) | Part::Fill(_) | Part::Mark(_) | Part::ColumnEdge(_)))
+/// A part of the bar of a unit (G38 F1): its edge, field, dark part, fill, red part with its
+/// white edge, or the HP in its field.
+pub fn is_bar(what: What) -> bool {
+    matches!(what, What::G8(Part::Bar(_) | Part::Field(_) | Part::Lost(_) | Part::Fill(_) | Part::Mark(_) | Part::MarkEdge(_) | Part::Hp(_)))
 }
 
-/// G34 2.2: the parts of the two HP columns that a screen of the match would draw at this
+/// The unit of a part of a bar.
+pub fn bar_unit(what: What) -> Option<Unit> {
+    match what {
+        What::G8(Part::Bar(u) | Part::Field(u) | Part::Lost(u) | Part::Fill(u) | Part::Mark(u) | Part::MarkEdge(u) | Part::Hp(u)) => Some(u),
+        _ => None,
+    }
+}
+
+/// The box of the bar of each unit that a screen draws: all of it, with its edge, its field and
+/// the HP in it.
+pub fn bar_boxes(p: &Pictures, layout: &Layout) -> Vec<(Unit, Area)> {
+    let mut out: Vec<(Unit, Area)> = Vec::new();
+    for i in &p.items {
+        let (Some(u), Some(b)) = (bar_unit(i.what), super::view::picture_bounds(layout, &i.draw)) else { continue };
+        match out.iter_mut().find(|(v, _)| *v == u) {
+            Some((_, a)) => *a = union(*a, b),
+            None => out.push((u, b)),
+        }
+    }
+    out
+}
+
+/// G34 2.2 with G38 F4: the parts of the two bars that a screen of the match would draw at this
 /// moment, in drawing order. For the check that the result screen draws none of them.
-pub fn result_column_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
-    result_hidden_items(c, look, talk, art, layout, w).into_iter().filter(|i| is_column(i.what)).collect()
+pub fn result_bar_items(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layout, w: &Words) -> Vec<Picture> {
+    result_hidden_items(c, look, talk, art, layout, w).into_iter().filter(|i| is_bar(i.what)).collect()
 }
 
 /// The screen of a match at this moment, before the result screen is laid over it, in drawing
@@ -690,17 +713,18 @@ fn match_screen(c: &Control, look: &Look, talk: &Talk, art: &Art, layout: &Layou
     ink.centred("btn_swap", w.text("btn_swap", &[]), if korean { 38.0 } else { 30.0 }, 798.0, 492.0, WHITE);
     ink.centred("btn_hint", w.text("btn_hint", &[]), 16.0, 836.0, 518.0, PALE_BLUE);
 
-    // `will_fall` on its plate beside the health number of the unit in front (G37 F3), at the
-    // same steps as before: while G8 marks that the next hit fells the front unit.
+    // `will_fall` on its plate with its point down into the bar of the unit in front (G38 F3),
+    // at the same steps as before: while the red part of that bar is its whole fill.
     let front = m.front();
     if let (Some(hit), true, false) = (m.hits_in_view().first(), m.stands(front), m.phase() == Phase::Over) {
         if mark_kind(m.hp(front), hit.size.damage()) == MarkKind::Falls {
-            let ((x, y, pw, ph), words) = will_fall_items(front, w, layout);
+            let ((x, y, pw, ph), point, words) = will_fall_items(front, w, layout);
             ink.shape("will_fall", Shape::Rect { x, y, w: pw, h: ph, colour: WILL_FALL_PLATE });
+            ink.shape("will_fall_point", point);
             ink.label(words);
         }
     }
-    // DOWN over the column of a unit that is down: seconds left, the next whole number up.
+    // `unit_down` in the bar of a unit that is down: seconds left, the next whole number up.
     for unit in Unit::BOTH {
         if let Some(l) = down_label(&v, layout, w, unit) {
             ink.label(l);
@@ -771,76 +795,67 @@ pub const WILL_FALL_SIZE_KOREAN: f64 = 40.0;
 pub const WILL_FALL_PLATE: Rgba = [205, 28, 28, 255];
 pub const WILL_FALL_PLATE_H: f64 = 40.0;
 pub const WILL_FALL_SIDE: f64 = 6.0;
-/// The lower edge of the plate lies this many px above the top of the column of the unit in
-/// front, on one line with its health number (G8 5.2: its base line 6 px above that top).
-pub const WILL_FALL_ABOVE: f64 = 6.0;
+/// G38 F3: the plate lies from y 213 to 253, 9 px below the sign (it ends at y 204) and above
+/// BIG's bar (from y 264), with its point between.
+pub const WILL_FALL_TOP: f64 = 213.0;
+/// With SMALL in front the plate begins this many px right of the right end of BIG's bar at rest
+/// (at least 6, G38 F3).
+pub const WILL_FALL_PAST_BIG: f64 = 8.0;
+/// G38 F3: the point under the plate, 10 px down in the colour of the plate: its base 12 px wide
+/// on the lower edge of the plate, its middle and its tip at this x, over the middle of the place
+/// where the unit in front stands at rest (`FRONT_X`), for both units. So the tip lies in the bar
+/// of the unit in front at rest (BIG's from 317 to 523, SMALL's from 356 to 498) and is nearer to
+/// that unit than to the other one (at x 300), and the base lies inside the lower edge of the
+/// plate (from 414 to 426; the plate begins at x 317 with BIG in front and at x 411 with SMALL in
+/// front).
+pub const WILL_FALL_POINT_X: f64 = FRONT_X;
+pub const WILL_FALL_POINT_W: f64 = 12.0;
+pub const WILL_FALL_POINT_H: f64 = 10.0;
 
-/// G37 F3: the plate (x, y, w, h) and the words of `will_fall` with `front` in front. The left
-/// edge of the plate is 40 px right of the left edge of the column of that unit when it stands at
-/// the front place, that is at the left edge of its block there; the plate stays there while the
-/// units change places and does not move with the columns. The letters stand 6 px from the left
-/// and right edges of the plate and in the middle of its height, both by the box of the letters
-/// as the glyph sheets give it.
-pub fn will_fall_items(front: Unit, w: &Words, layout: &Layout) -> (Area, Label) {
+/// G38 F3: the plate (x, y, w, h), its point and the words of `will_fall` with `front` in front.
+/// With BIG in front the plate begins at the left end of BIG's bar at rest; with SMALL in front
+/// `WILL_FALL_PAST_BIG` px right of the right end of BIG's bar at rest (BIG behind), so it never
+/// lies over BIG's bar. The plate and its point stay there while the units change places and do
+/// not move with the bars. The letters stand 6 px from the left and right edges of the plate and
+/// in the middle of its height, both by the box of the letters as the glyph sheets give it.
+pub fn will_fall_items(front: Unit, w: &Words, layout: &Layout) -> (Area, Shape, Label) {
     let size = if w.lang == Lang::Korean { WILL_FALL_SIZE_KOREAN } else { WILL_FALL_SIZE };
     let text = w.text("will_fall", &[]);
-    let x = FRONT_X - block_size(front).0 / 2.0;
-    let y = GROUND_Y - px(front.full_hp()) - WILL_FALL_ABOVE - WILL_FALL_PLATE_H;
+    let big = bar_box(Places::at_rest(front), Unit::Big);
+    let x = match front {
+        Unit::Big => big.0,
+        Unit::Small => big.0 + big.2 + WILL_FALL_PAST_BIG,
+    };
+    let y = WILL_FALL_TOP;
+    let bottom = y + WILL_FALL_PLATE_H;
+    let middle = WILL_FALL_POINT_X;
+    let point = Shape::Triangle {
+        a: (middle - WILL_FALL_POINT_W / 2.0, bottom),
+        b: (middle + WILL_FALL_POINT_W / 2.0, bottom),
+        c: (middle, bottom + WILL_FALL_POINT_H),
+        colour: WILL_FALL_PLATE,
+    };
     // The box of the letters with the pen at x 0 on base line 0.
     let (gx, gy, gw, gh) = Label::left("will_fall", text.clone(), size, 0.0, 0.0, WHITE).glyph_box(layout).unwrap_or((0.0, -size, 0.0, size));
     let words = Label::left("will_fall", text, size, x + WILL_FALL_SIDE - gx, y + (WILL_FALL_PLATE_H - gh) / 2.0 - gy, WHITE);
-    ((x, y, gw + 2.0 * WILL_FALL_SIDE, WILL_FALL_PLATE_H), words)
+    ((x, y, gw + 2.0 * WILL_FALL_SIDE, WILL_FALL_PLATE_H), point, words)
 }
 
 /// The size of `unit_down` (G10a).
 pub const DOWN_SIZE: f64 = 22.0;
 
-/// G34 2.4: the px kept between `unit_down` of SMALL and the column of BIG where there is room
-/// for them; where there is not, the words end at the edge of the column of SMALL.
-pub const DOWN_WORDS_MARGIN: f64 = 6.0;
-
-/// The words of `unit_down` of a unit with `secs` seconds left, with their pen at `x`.
-fn down_words(w: &Words, unit: Unit, secs: u32, x: f64) -> Label {
-    let top = GROUND_Y - px(unit.full_hp());
-    Label::left("unit_down", w.text("unit_down", &[("secs", Value::Whole(i64::from(secs)))]), DOWN_SIZE, x, top - 28.0, RED)
-}
-
-/// The pen x of `unit_down` of a unit that is down. BIG, as in G10a: the unit's x - half its
-/// block width - 26. SMALL (G34 2.4, in place of that row of G10a): on the side of its column
-/// away from the column of BIG. With BIG's column to the left (or at the same place), the
-/// words begin where G10a puts them, and at least `DOWN_WORDS_MARGIN` px right of BIG's column
-/// where SMALL's column leaves room for it, else at its right side. With BIG's column to the
-/// right, the words end as far left of the right side of SMALL's column as G10a puts their
-/// start right of its left side, and at least `DOWN_WORDS_MARGIN` px left of BIG's column where
-/// there is room, else at the left side of SMALL's column. The place is reckoned with the
-/// widest words of all the seconds a fall can show, so the words stay put while the columns
-/// stand still, also when the seconds change.
-pub fn down_pen_x(m: &Match, places: Places, layout: &Layout, w: &Words, unit: Unit) -> f64 {
-    let g10a = places.x(unit) - down_size(unit).0 / 2.0 - 26.0;
-    if unit == Unit::Big {
-        return g10a;
-    }
-    let widest = (1..=DOWN_STEPS.div_ceil(60))
-        .filter_map(|secs| down_words(w, unit, secs, g10a).glyph_box(layout))
-        .max_by(|a, b| a.2.total_cmp(&b.2));
-    let Some((gx, _, gw, _)) = widest else {
-        return g10a;
-    };
-    let (s, b) = (column_box(m, places, Unit::Small), column_box(m, places, Unit::Big));
-    let (s0, s1, b0, b1) = (s.0, s.0 + s.2, b.0, b.0 + b.2);
-    let left = if b0 <= s0 {
-        gx.max(b1 + DOWN_WORDS_MARGIN.min(s1 - b1))
-    } else {
-        (s1 - (gx - s0)).min(b0 - DOWN_WORDS_MARGIN.min(b0 - s0)) - gw
-    };
-    g10a + (left - gx)
-}
-
-/// G34 2.4: `unit_down` of a unit as a screen of a match draws it, while the unit is down: the
-/// seconds left, the next whole number up, at `down_pen_x`. None while it stands.
+/// G38 F3, in place of the colour and place of G10a and G34 2.4: `unit_down` of a unit as a
+/// screen of a match draws it, while the unit is down: the seconds left, the next whole number
+/// up, in white, centred by the box of its letters in the bar of the unit with its field, so it
+/// moves with the bar. None while it stands.
 pub fn down_label(v: &View, layout: &Layout, w: &Words, unit: Unit) -> Option<Label> {
     let left = v.m.down_time(unit);
-    (left > 0).then(|| down_words(w, unit, left.div_ceil(60), down_pen_x(v.m, v.places, layout, w, unit)))
+    (left > 0).then(|| {
+        let text = w.text("unit_down", &[("secs", Value::Whole(i64::from(left.div_ceil(60))))]);
+        let (bx, by, bw, bh) = bar_box(v.places, unit);
+        let (gx, gy, gw, gh) = Label::left("unit_down", text.clone(), DOWN_SIZE, 0.0, 0.0, WHITE).glyph_box(layout).unwrap_or((0.0, -DOWN_SIZE, 0.0, DOWN_SIZE));
+        Label::left("unit_down", text, DOWN_SIZE, bx + (bw - gw) / 2.0 - gx, by + (bh - gh) / 2.0 - gy, WHITE)
+    })
 }
 
 /// The match HUD (G19 2.5): the distance, the time bar with its track, the time and the count
@@ -955,21 +970,17 @@ pub fn name_line_space(p: &Pictures, layout: &Layout) -> Option<[f64; 4]> {
 }
 
 /// G19 2.2, on a start band with the name line: the gap between the name line box and every
-/// column and every number above a column (at least 6 px); the lines of the band keep at least
-/// `BAND_LINE_GAP` from each other (G22 2.1) and from the name line box (G24 2.1, in place of
-/// "do not touch"); the band words and the name line stay clear of the distance line, the time
-/// bar and the time. Empty when the screen has no name line.
+/// bar (G38 F4, in place of every column and every number above a column; at least 6 px); the
+/// lines of the band keep at least `BAND_LINE_GAP` from each other (G22 2.1) and from the name
+/// line box (G24 2.1, in place of "do not touch"); the band words and the name line stay clear
+/// of the distance line, the time bar and the time. Empty when the screen has no name line.
 pub fn start_band_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     let Some(name_box) = name_line_box(p) else {
         return Vec::new();
     };
     let name = ("name line box".to_string(), name_box);
-    let columns = boxes_of(p, layout, |w, _| match w {
-        What::G8(Part::Column(u)) => Some(format!("column {}", u.name())),
-        What::G8(Part::Hp(u)) => Some(format!("number above the column {}", u.name())),
-        _ => None,
-    });
-    let mut out = gaps_to(&name, &columns, 6.0, false);
+    let bars: Vec<(String, Area)> = bar_boxes(p, layout).into_iter().map(|(u, b)| (format!("bar {}", u.name()), b)).collect();
+    let mut out = gaps_to(&name, &bars, 6.0, false);
     let mut lines = band_lines(p, layout);
     out.extend(band_line_gaps(p, layout));
     lines.push(name.clone());
@@ -1004,22 +1015,22 @@ pub fn sign_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     out
 }
 
-/// G19 2.4, with `pop_wasted` shown: its gap to every name tag, HUD word or number, column
-/// number, `will_fall` (with its plate, G37 F3), `unit_down`, pop-up word and the sign box (at
-/// least 6 px). Empty when it does not show.
+/// G19 2.4, with `pop_wasted` shown: its gap to every name tag, HUD word or number, bar (G38,
+/// in place of the column numbers), `will_fall` (with its plate, G37 F3), `unit_down`, pop-up
+/// word and the sign box (at least 6 px). Empty when it does not show.
 pub fn wasted_gaps(p: &Pictures, layout: &Layout) -> Vec<Gap> {
     let Some(wasted) = box_of(p, layout, What::Word("pop_wasted")) else {
         return Vec::new();
     };
-    let others = boxes_of(p, layout, |w, _| match w {
+    let mut others: Vec<(String, Area)> = bar_boxes(p, layout).into_iter().map(|(u, b)| (format!("bar {}", u.name()), b)).collect();
+    others.extend(boxes_of(p, layout, |w, _| match w {
         What::TagPlate(u) => Some(format!("name tag {}", u.name())),
-        What::G8(Part::Hp(u)) => Some(format!("number above the column {}", u.name())),
         What::Word(k @ ("will_fall" | "unit_down" | "pop_both" | "pop_fell" | "pop_back")) => Some(k.to_string()),
         What::WordBox("will_fall") => Some("plate of will_fall".to_string()),
         What::WordBox("sign_took") => Some("sign box".to_string()),
         w if is_hud(w) => Some(format!("{w:?}")),
         _ => None,
-    });
+    }));
     let mut seen = Vec::new();
     let mut out = Vec::new();
     for g in gaps_to(&("pop_wasted".to_string(), wasted), &others, 6.0, false) {
@@ -1156,10 +1167,10 @@ pub fn ring_gap(ring: &RingBand, b: Area) -> f64 {
 }
 
 /// G34 2.1: what a preview ring may not touch on a screen, each with its box: each unit as
-/// drawn (the non-transparent part of the frame of its picture), each column (back, fill, mark
-/// and edge), the number above it, each name tag (plate and word), and every other word or
-/// number outside the button. A hit, its number, its plate and its hunter are drawn over the
-/// rings and are not among them, nor the words of the button.
+/// drawn (the non-transparent part of the frame of its picture), each bar with the HP in it
+/// (G38 F4, in place of each column and the number above it), each name tag (plate and word),
+/// and every other word or number outside the button. The tag of a hit, its number and its
+/// hunter are drawn over the rings and are not among them, nor the words of the button.
 pub fn ring_free_boxes(p: &Pictures, art: &Art, opaque: &Opaque, layout: &Layout) -> Vec<(String, Area)> {
     let mut out = Vec::new();
     for i in &p.items {
@@ -1169,9 +1180,9 @@ pub fn ring_free_boxes(p: &Pictures, art: &Art, opaque: &Opaque, layout: &Layout
             }
         }
     }
+    out.extend(bar_boxes(p, layout).into_iter().map(|(u, b)| (format!("bar {}", u.name()), b)));
     out.extend(boxes_of(p, layout, |w, d| match (w, d) {
-        (What::G8(Part::Column(u) | Part::Fill(u) | Part::Mark(u) | Part::ColumnEdge(u)), _) => Some(format!("column {}", u.name())),
-        (What::G8(Part::Hp(u)), _) => Some(format!("number above the column {}", u.name())),
+        (w, _) if is_bar(w) => None,
         (What::TagPlate(u) | What::Tag(u), _) => Some(format!("name tag {}", u.name())),
         (What::Word("btn_swap" | "btn_hint"), _) | (What::G8(Part::Damage(_)), _) => None,
         (_, Draw::Label(l)) => Some(format!("word {}", l.key)),
