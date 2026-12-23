@@ -6,7 +6,7 @@ Two short one-button games for the computer at a Cloud9 booth. A match lasts 45 
 
 | Gold Keeper | Frontline Swap |
 |---|---|
-| ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar beside each; a hunter is close, its hit marked 38](materials/captures/en/frontline-swap_cover.jpg) |
+| ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar over each; a hunter is close, its hit marked -38](materials/captures/en/frontline-swap_cover.jpg) |
 
 | Game | What the player does | Score | Source |
 |---|---|---|---|
