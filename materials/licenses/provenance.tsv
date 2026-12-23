@@ -59,12 +59,12 @@ materials/gold-keeper/art/scout_run.png	frame sheet	gold-keeper	frames rendered 
 materials/gold-keeper/art/scout_run.txt	frame data	gold-keeper	numbers taken from the 3D renders of the frame sheet of the same name (frame count, grid, scale, anchors, foot points); brought in unchanged, comment lines are column notes and render take names only	same as its frame sheet
 materials/gold-keeper/art/scout_stop.png	frame sheet	gold-keeper	frames rendered with Blender (bpy) scripts from a 3D model made with Hyper3D Rodin 2.5 via Higgsfield	AI tool output
 materials/gold-keeper/art/scout_stop.txt	frame data	gold-keeper	numbers taken from the 3D renders of the frame sheet of the same name (frame count, grid, scale, anchors, foot points); brought in unchanged, comment lines are column notes and render take names only	same as its frame sheet
-materials/sound/click.ogg	sound	both	Kenney RPG Audio, metalClick.ogg, unchanged	CC0 1.0
-materials/sound/latch.ogg	sound	both	Kenney RPG Audio, metalLatch.ogg, unchanged	CC0 1.0
+materials/sound/click.wav	sound	both	Kenney RPG Audio, metalClick.ogg, saved as WAV with ffmpeg, the sound unchanged	CC0 1.0
+materials/sound/latch.wav	sound	both	Kenney RPG Audio, metalLatch.ogg, saved as WAV with ffmpeg, the sound unchanged	CC0 1.0
 materials/sound/step_0.wav	sound	both	Kenney Impact Sounds (1.0), footstep_concrete_000.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg	CC0 1.0
 materials/sound/step_1.wav	sound	both	Kenney Impact Sounds (1.0), footstep_concrete_001.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg	CC0 1.0
 materials/sound/step_2.wav	sound	both	Kenney Impact Sounds (1.0), footstep_concrete_002.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg	CC0 1.0
 materials/sound/step_3.wav	sound	both	Kenney Impact Sounds (1.0), footstep_concrete_003.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg	CC0 1.0
 materials/sound/step_4.wav	sound	both	Kenney Impact Sounds (1.0), footstep_concrete_004.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg	CC0 1.0
-materials/sound/whoosh.wav	sound	both	Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut with ffmpeg	CC0 1.0
-materials/sound/wind.wav	sound	gold-keeper	generated in software (ffmpeg pink noise), saved as a file	not from Kenney; no third-party rights
+materials/sound/whoosh.wav	sound	both	Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut and made 16 dB louder with ffmpeg	CC0 1.0
+materials/sound/wind.wav	sound	gold-keeper	generated in software (ffmpeg pink noise), made 14 dB louder with ffmpeg, saved as a file	not from Kenney; no third-party rights

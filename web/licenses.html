@@ -73,21 +73,21 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-heig
 </table></div>
 <p>프레임 자료 파일(.txt) 21개에는 이름이 같은 인물 장의 3D 렌더에서 얻은 숫자가 들어 있습니다.</p>
 <h2>2. 소리</h2>
-<p>소리는 Kenney의 두 묶음 Impact Sounds(1.0)와 RPG Audio에서 왔으며 둘 다 CC0 1.0입니다. 두 파일은 그대로이고, 나머지는 ffmpeg로 가공했습니다.</p>
+<p>소리는 Kenney의 두 묶음 Impact Sounds(1.0)와 RPG Audio에서 왔으며 둘 다 CC0 1.0입니다. 두 파일은 소리는 그대로 두고 형식만 WAV로 바꾸었으며, 나머지는 가공했습니다. 모두 ffmpeg로 했습니다.</p>
 <p>금 지키기의 바람 소리는 Kenney 것이 아닙니다. 소프트웨어(ffmpeg 분홍 잡음)로 만들었습니다.</p>
 <p>CC0는 이름을 밝히라고 하지 않지만, 여기에 Kenney를 밝히고 라이선스 글 둘을 아래에 그대로 둡니다.</p>
 <div class="wide"><table id="sound">
 <thead><tr><th>파일(저장소 안 자리)</th><th>만든 방법</th><th>라이선스</th></tr></thead>
 <tbody>
-<tr><td>materials/sound/click.ogg</td><td>Kenney RPG Audio, metalClick.ogg, unchanged</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/latch.ogg</td><td>Kenney RPG Audio, metalLatch.ogg, unchanged</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/click.wav</td><td>Kenney RPG Audio, metalClick.ogg, saved as WAV with ffmpeg, the sound unchanged</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/latch.wav</td><td>Kenney RPG Audio, metalLatch.ogg, saved as WAV with ffmpeg, the sound unchanged</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_0.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_000.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_1.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_001.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_2.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_002.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_3.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_003.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_4.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_004.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/whoosh.wav</td><td>Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut with ffmpeg</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/wind.wav</td><td>generated in software (ffmpeg pink noise), saved as a file</td><td>not from Kenney; no third-party rights</td></tr>
+<tr><td>materials/sound/whoosh.wav</td><td>Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut and made 16 dB louder with ffmpeg</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/wind.wav</td><td>generated in software (ffmpeg pink noise), made 14 dB louder with ffmpeg, saved as a file</td><td>not from Kenney; no third-party rights</td></tr>
 </tbody>
 </table></div>
 <details><summary>Kenney Impact Sounds 1.0, LICENSE_kenney_impact.txt</summary>
@@ -1474,7 +1474,7 @@ THE SOFTWARE.
 </tbody>
 </table></div>
 <p>나머지 JavaScript 파일은 이 저장소를 위해 쓴 것이며 저장소의 MIT 라이선스입니다.</p>
-<p>쪽이 도는 동안 불러오기 스크립트가 엔진 브라우저 파일의 파일 불러오기 함수를 자기 함수로 바꿔 끼웁니다. 파일 자체는 그대로입니다.</p>
+<p>쪽이 도는 동안 불러오기 스크립트가 엔진 브라우저 파일의 파일 불러오기 함수와 소리 함수를 자기 함수로 바꿔 끼웁니다. 파일 자체는 그대로입니다.</p>
 </main>
 </body>
 </html>

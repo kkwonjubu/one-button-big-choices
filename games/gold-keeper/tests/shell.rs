@@ -233,3 +233,37 @@ fn idle_count_held_until_the_ready_signal_and_under_a_help_screen() {
     assert!(held.take().is_empty(), "nothing to do");
     println!("booth: idle held at 0 before the ready signal and under a help screen; 20 s from the ready signal otherwise");
 }
+
+#[test]
+fn g30_shell_takes_the_place_of_the_nine_sound_functions() {
+    let shell = read("web/shared/shell.js");
+    let audio = read("web/shared/audio.js");
+    // The nine functions the engine's sound file hands to the game.
+    let engine: Vec<&str> = audio
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("importObject.env."))
+        .map(|l| l.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(engine.len(), 9, "nine sound functions in audio.js: {engine:?}");
+    let table = shell.split_once("var SOUND_FUNCTIONS = {").unwrap().1.split_once("};").unwrap().0;
+    for name in &engine {
+        assert_eq!(table.matches(&format!("{name}: ")).count(), 1, "{name} in the shell's table");
+    }
+    assert_eq!(table.lines().filter(|l| l.contains(':')).count(), 9, "only the nine in the table");
+    let plugin = shell.split_once("function plugin(importObject) {").unwrap().1.split_once("\n  }\n").unwrap().0;
+    assert!(plugin.contains("env[name] = SOUND_FUNCTIONS[name];"), "the plugin puts them in place");
+    // No console errors from the shell (G30 2.2 and check 5), and no function of the browser replaced.
+    assert!(!shell.contains("console.error"), "no console.error in the shell");
+    for global in ["window.fetch =", "AudioContext.prototype", "console.log =", "console.error ="] {
+        assert!(!shell.contains(global), "{global} is not replaced");
+    }
+    // The times: 5 s over all sounds, the late line 1 to 5 s after its turn.
+    let ms = |name: &str| -> u32 {
+        let v = shell.split_once(&format!("var {name} = ")).unwrap().1.split_once(';').unwrap().0;
+        v.parse().unwrap()
+    };
+    assert_eq!(ms("SOUND_WAIT_MS"), 5000);
+    let late = ms("SOUND_LATE_MS");
+    assert!((1000..=5000).contains(&late), "late line after {late} ms");
+    println!("G30 2.2: the shell's table holds the nine sound functions of audio.js ({}), put in place by its plugin; no console.error; wait 5000 ms over all sounds, late line {late} ms after its turn", engine.join(", "));
+}

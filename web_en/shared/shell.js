@@ -1,4 +1,4 @@
-// Page shell for the game pages: loading cover with progress, help screen, file loading with retries, fit to the visible part of the screen.
+// Page shell for the game pages: loading cover with progress, help screen, file loading with retries, sounds that never keep a game closed, fit to the visible part of the screen.
 (function () {
   "use strict";
 
@@ -22,6 +22,12 @@
   var MB = 1048576;
   var DETAIL_MAX = 160;
   var REFIT_MS = 300;
+  // The sounds (G30 2.2): the game waits at most 5 s for answers, over all sounds together and
+  // counted from the first question; a sound whose turn comes after that gets its console line
+  // only if it still has no answer 3 s after its turn.
+  var SOUND_WAIT_MS = 5000;
+  var SOUND_LATE_MS = 3000;
+  var UNLOCK_EVENTS = ["touchstart", "touchend", "mousedown", "keydown"];
 
   var cover = document.getElementById("cover");
   var canvasEl = document.getElementById("glcanvas");
@@ -586,8 +592,347 @@
     }, 0);
   }
 
+  // ---- The sounds (G30 2.2): the shell's own functions in place of the nine sound functions of
+  // the engine's sound file while the page runs. Whatever is wrong with a sound, none of them
+  // throws into the game, leaves a promise without a handler or writes an error, and the game
+  // waits for answers at most SOUND_WAIT_MS. A sound that cannot be used is silent; one plain
+  // console line says so, once.
+
+  var sound = {
+    context: null,
+    noContext: false,
+    wakeNoted: false,
+    unlockOn: false,
+    firstAsk: -1,
+    turns: 0,
+    list: {},
+    nextKey: 1,
+    plays: [],
+    nextPlay: 1
+  };
+
+  function soundLine(text) {
+    try {
+      console.log("sound: " + text);
+    } catch (e) {
+      // No console to write to.
+    }
+  }
+
+  function reasonOf(e) {
+    try {
+      return e === undefined || e === null ? "no reason given" : firstLine(e);
+    } catch (x) {
+      return "a reason that cannot be read";
+    }
+  }
+
+  // In place of audio_init: makes the sound context and lets the engine's own name for it point
+  // at it, so that sound_wake.js finds it. Without a context the game runs without sound (one
+  // line for the page).
+  function soundInit() {
+    if (sound.context !== null || sound.noContext) {
+      return;
+    }
+    var ctx = null;
+    try {
+      var Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) {
+        throw new Error("no AudioContext in this browser");
+      }
+      ctx = new Ctor();
+    } catch (e) {
+      sound.noContext = true;
+      soundLine("no sound context (" + reasonOf(e) + "); the game runs without sound");
+      return;
+    }
+    sound.context = ctx;
+    try {
+      audio_context = ctx;
+    } catch (e) {
+      // The engine's sound file is not there; the shell keeps the context to itself.
+    }
+    sound.unlockOn = true;
+    UNLOCK_EVENTS.forEach(function (name) {
+      document.addEventListener(name, soundUnlock);
+    });
+  }
+
+  // The first press starts the context and plays a silent sample in the same press (older
+  // Safari needs both). Later presses go to sound_wake.js, which tries again until it runs.
+  function soundUnlock() {
+    if (!sound.unlockOn) {
+      return;
+    }
+    sound.unlockOn = false;
+    UNLOCK_EVENTS.forEach(function (name) {
+      document.removeEventListener(name, soundUnlock);
+    });
+    var ctx = sound.context;
+    var failed = function (e) {
+      if (!sound.wakeNoted) {
+        sound.wakeNoted = true;
+        soundLine("the sound context did not start at a press (" + reasonOf(e) + "); a later press tries again");
+      }
+    };
+    try {
+      var p = ctx.resume();
+      if (p && typeof p.then === "function") {
+        p.then(null, failed);
+      }
+    } catch (e) {
+      failed(e);
+    }
+    try {
+      var source = ctx.createBufferSource();
+      source.buffer = ctx.createBuffer(1, 1, 22050);
+      source.connect(ctx.destination);
+      if (source.start) {
+        source.start(0);
+      } else if (source.noteOn) {
+        source.noteOn(0);
+      }
+    } catch (e) {
+      // Not possible in this press; the context is woken by a later one.
+    }
+  }
+
+  function soundNote(entry, text) {
+    if (entry.noted) {
+      return;
+    }
+    entry.noted = true;
+    soundLine("number " + entry.turn + " of the sounds asked for (" + entry.size + " bytes): " + text);
+  }
+
+  function soundSettle(entry) {
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+  }
+
+  function soundFailed(entry, why) {
+    soundSettle(entry);
+    entry.state = "failed";
+    entry.buffer = null;
+    soundNote(entry, why + "; it stays silent");
+  }
+
+  // In place of audio_add_buffer: asks the browser to decode the bytes and returns the key at
+  // once, as the engine's does.
+  function soundAdd(ptr, len) {
+    if (sound.context === null && !sound.noContext) {
+      soundInit();
+    }
+    var key = sound.nextKey;
+    sound.nextKey += 1;
+    var t = performance.now();
+    if (sound.firstAsk < 0) {
+      sound.firstAsk = t;
+    }
+    sound.turns += 1;
+    var entry = { turn: sound.turns, size: len, state: "asked", buffer: null, noted: false, timer: null };
+    sound.list[key] = entry;
+    var ctx = sound.context;
+    if (ctx === null) {
+      // No context: silent, and the one line of the page has been written.
+      entry.state = "none";
+      return key;
+    }
+    var data;
+    try {
+      data = wasm_memory.buffer.slice(ptr, ptr + len);
+    } catch (e) {
+      soundFailed(entry, "its bytes could not be read (" + reasonOf(e) + ")");
+      return key;
+    }
+    var waitEnd = sound.firstAsk + SOUND_WAIT_MS;
+    var late = t >= waitEnd;
+    entry.timer = setTimeout(function () {
+      entry.timer = null;
+      if (entry.state === "asked") {
+        soundNote(entry, late
+          ? "no answer " + SOUND_LATE_MS / 1000 + " s after its turn; it is silent until an answer comes"
+          : "no answer within " + SOUND_WAIT_MS / 1000 + " s; it is silent until an answer comes");
+      }
+    }, late ? SOUND_LATE_MS : waitEnd - t);
+    var answered = false;
+    var no = function (e) {
+      if (answered) {
+        return;
+      }
+      answered = true;
+      if (sound.list[key] === entry) {
+        soundFailed(entry, "it cannot be decoded (" + reasonOf(e) + ")");
+      }
+    };
+    var ok = function (buffer) {
+      if (answered) {
+        return;
+      }
+      if (!buffer) {
+        no(new Error("no sound in the answer"));
+        return;
+      }
+      answered = true;
+      if (sound.list[key] === entry) {
+        soundSettle(entry);
+        entry.state = "ready";
+        entry.buffer = buffer;
+      }
+    };
+    try {
+      var p = ctx.decodeAudioData(data, ok, no);
+      if (p && typeof p.then === "function") {
+        p.then(ok, no);
+      }
+    } catch (e) {
+      answered = true;
+      soundFailed(entry, "decoding failed at once (" + reasonOf(e) + ")");
+    }
+    return key;
+  }
+
+  // In place of audio_source_is_loaded: yes once the sound has its answer, has failed or has
+  // none at all, and for every sound once the time for waiting is over.
+  function soundIsLoaded(key) {
+    var entry = sound.list[key];
+    if (!entry || entry.state !== "asked") {
+      return true;
+    }
+    return performance.now() - sound.firstAsk >= SOUND_WAIT_MS;
+  }
+
+  function soundEnd(play) {
+    var i = sound.plays.indexOf(play);
+    if (i >= 0) {
+      sound.plays.splice(i, 1);
+    }
+    try {
+      if (play.source) {
+        play.source.onended = null;
+        play.source.disconnect();
+      }
+      if (play.gain) {
+        play.gain.disconnect();
+      }
+    } catch (e) {
+      // Already apart.
+    }
+  }
+
+  function soundStop(play) {
+    try {
+      if (play.source) {
+        play.source.stop();
+      }
+    } catch (e) {
+      // Not started or ended already.
+    }
+    soundEnd(play);
+  }
+
+  // In place of audio_play_buffer: a sound without its decoded data is silent, but the game
+  // gets a playback key all the same.
+  function soundPlay(key, volume, repeat) {
+    var id = sound.nextPlay;
+    sound.nextPlay += 1;
+    var entry = sound.list[key];
+    var ctx = sound.context;
+    if (!entry || entry.state !== "ready" || ctx === null) {
+      return id;
+    }
+    var play = { key: key, id: id, source: null, gain: null };
+    try {
+      play.source = ctx.createBufferSource();
+      play.gain = ctx.createGain();
+      play.source.connect(play.gain);
+      play.gain.connect(ctx.destination);
+      play.gain.gain.value = volume;
+      play.source.loop = !!repeat;
+      play.source.buffer = entry.buffer;
+      play.source.onended = function () {
+        soundEnd(play);
+      };
+      sound.plays.push(play);
+      play.source.start(0);
+    } catch (e) {
+      soundEnd(play);
+    }
+    return id;
+  }
+
+  function soundEach(test, act) {
+    sound.plays.slice().forEach(function (play) {
+      if (test(play)) {
+        act(play);
+      }
+    });
+  }
+
+  function soundVolume(play, volume) {
+    try {
+      play.gain.gain.value = volume;
+    } catch (e) {
+      // The playback is gone.
+    }
+  }
+
+  // In place of audio_source_set_volume, audio_source_stop, audio_source_delete,
+  // audio_playback_stop and audio_playback_set_volume.
+  function soundSourceVolume(key, volume) {
+    soundEach(function (p) {
+      return p.key === key;
+    }, function (p) {
+      soundVolume(p, volume);
+    });
+  }
+
+  function soundSourceStop(key) {
+    soundEach(function (p) {
+      return p.key === key;
+    }, soundStop);
+  }
+
+  function soundSourceDelete(key) {
+    soundSourceStop(key);
+    var entry = sound.list[key];
+    if (entry) {
+      soundSettle(entry);
+      delete sound.list[key];
+    }
+  }
+
+  function soundPlaybackStop(id) {
+    soundEach(function (p) {
+      return p.id === id;
+    }, soundStop);
+  }
+
+  function soundPlaybackVolume(id, volume) {
+    soundEach(function (p) {
+      return p.id === id;
+    }, function (p) {
+      soundVolume(p, volume);
+    });
+  }
+
+  var SOUND_FUNCTIONS = {
+    audio_init: soundInit,
+    audio_add_buffer: soundAdd,
+    audio_play_buffer: soundPlay,
+    audio_source_is_loaded: soundIsLoaded,
+    audio_source_set_volume: soundSourceVolume,
+    audio_source_stop: soundSourceStop,
+    audio_source_delete: soundSourceDelete,
+    audio_playback_stop: soundPlaybackStop,
+    audio_playback_set_volume: soundPlaybackVolume
+  };
+
   // The engine's file loading function, in place of its own while the page runs: listed files
-  // come from memory, any other file goes the engine's own way.
+  // come from memory, any other file goes the engine's own way. The nine sound functions go in
+  // place of the engine's too (above).
   function plugin(importObject) {
     var env = importObject.env;
     var engineLoad = env.fs_load_file;
@@ -611,6 +956,9 @@
       problem("error", firstLine(UTF8ToString(ptr)));
     };
     env.shell_ready = onReady;
+    Object.keys(SOUND_FUNCTIONS).forEach(function (name) {
+      env[name] = SOUND_FUNCTIONS[name];
+    });
   }
 
   function startGame() {

@@ -376,15 +376,28 @@ fn check10_the_two_word_files() {
     assert_eq!(WORDS_KO.as_bytes(), std::fs::read(repo().join("docs/spec/G16_licenses_ko.tsv")).unwrap(), "the Korean file is byte-same to docs/spec/");
     let spec = read("docs/spec/G16_licenses.md");
     let section = spec.split_once("## 3. Words").unwrap().1.split_once("## 4.").unwrap().0;
-    let table: Vec<(String, String)> = section
-        .lines()
-        .filter(|l| l.starts_with("| ") && !l.starts_with("| Key") && !l.starts_with("|---"))
-        .map(|l| {
-            let inner = l.trim_start_matches("| ").trim_end_matches(" |");
-            let (k, t) = inner.split_once(" | ").unwrap();
-            (k.to_string(), t.to_string())
-        })
-        .collect();
-    assert_eq!(en, table, "the English file is the table of section 3");
-    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of the spec", en.len());
+    let rows_of = |section: &str| -> Vec<(String, String)> {
+        section
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| Key") && !l.starts_with("|---"))
+            .map(|l| {
+                let inner = l.trim_start_matches("| ").trim_end_matches(" |");
+                let (k, t) = inner.split_once(" | ").unwrap();
+                (k.to_string(), t.to_string())
+            })
+            .collect()
+    };
+    let mut table = rows_of(section);
+    // G30 section 1 and 2.3: the rows `sound_1` and `loader_swap` come from the table of G30 2.3,
+    // the others from G16 section 3.
+    let g30 = read("docs/spec/G30_sound_never_blocks.md");
+    let g30_section = g30.split_once("### 2.3 The licenses pages").unwrap().1.split_once("### 2.4").unwrap().0;
+    let g30_rows = rows_of(g30_section);
+    assert_eq!(keys(&g30_rows), ["sound_1", "loader_swap"], "the two rows of G30 2.3");
+    for (k, t) in g30_rows {
+        let at = table.iter().position(|(key, _)| *key == k).expect("a G30 row has its key in G16 section 3");
+        table[at].1 = t;
+    }
+    assert_eq!(en, table, "the English file is the table of G16 section 3, with the two rows of G30 2.3");
+    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of G16 section 3 with the rows sound_1 and loader_swap of G30 2.3", en.len());
 }

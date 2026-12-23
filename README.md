@@ -22,8 +22,8 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36 and 40 |
-| The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38 and 39 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31, 32, 33, 34, 35, 36, 40 and 41 |
+| The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39 and 41 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18 and 24 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26 and 27 |
 
@@ -84,10 +84,10 @@ The two path remaps keep home folder paths out of the files. The other files of 
 
 | File | SHA-256 |
 |---|---|
-| `web/gold-keeper/gold_keeper.wasm` | `220f884d3bddbb0a3156e1178d1d7c7f878b9707af3d23116feaa4150636199b` |
-| `web_en/gold-keeper/gold_keeper.wasm` | `3e9dca242fbaac93ebacef84a049fb9aa8682d9f9b05a777616445c89d460cc7` |
-| `web/frontline-swap/frontline_swap.wasm` | `b3877f74fe7b2fca54e3e605dad824bc06723b2b75b18ba150807d02a2dbf5e4` |
-| `web_en/frontline-swap/frontline_swap.wasm` | `295519e3867dcd7a415b5e7c156adee73432d7e576701923a898d4d7dcf3a2b7` |
+| `web/gold-keeper/gold_keeper.wasm` | `1547960fd7a6e6bc8bfa64bbd0db6fd08c9ee8571ea7fedb084d665d255e25bc` |
+| `web_en/gold-keeper/gold_keeper.wasm` | `9166f4cfa0bb86c2e9f660693dc36eb2229ecde26e9b5aa49744e22402add20c` |
+| `web/frontline-swap/frontline_swap.wasm` | `4f5cf9c107a153f62c1c02dcb6622b371d5ab428ad05564ba862b36158640971` |
+| `web_en/frontline-swap/frontline_swap.wasm` | `caabd936317d1ee0179df7e4963fecb12241e92f243e9376db799664b72abc52` |
 
 On a Mac with Apple silicon, the same toolchain version gives the same bytes in any folder.
 

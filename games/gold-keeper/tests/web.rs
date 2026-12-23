@@ -11,7 +11,7 @@ use gold_keeper::keypad::{KeyIn, QUIET_TICKS};
 use gold_keeper::screens::{panel_shapes, Frame, PanelShape, PANEL_KEYS, RESULT_PRESS_DELAY};
 use gold_keeper::sheet::{Rig, P2};
 use gold_keeper::view::{Stage, SCREEN_H, SCREEN_W};
-use gold_keeper::web::{asset_files, board_box, to_virtual, FrameInput, Page, BOARD_BOX, NAME_BUTTON};
+use gold_keeper::web::{asset_files, board_box, to_virtual, FrameInput, Page, BOARD_BOX, NAME_BUTTON, SOUND_FILES};
 use gold_keeper::words::{Words, ENGLISH, KOREAN};
 use gold_keeper::{Autoplayer, Phase, DEFAULT_SEED};
 
@@ -626,4 +626,93 @@ fn g34_2_3_a_tap_where_the_bank_button_was_does_what_a_tap_elsewhere_does() {
     assert_eq!(state(&pages[0]), state(&pages[1]), "a tap from 1.0 s");
     assert!(pages.iter().all(|p| p.keypad().is_some()), "the keypad opens");
     println!("G34 2.3: a tap at x {}, y {} (where BANK was) and one at x {}, y {} do the same on the result screen: nothing before 1.0 s, the name keypad from then on", bank.x, bank.y, elsewhere.x, elsewhere.y);
+}
+
+/// The samples of a WAV file by its content: RIFF/WAVE, a `fmt ` chunk with PCM (format 1) at 16 bit,
+/// and a `data` chunk. Anything else is an error.
+fn wav_pcm16(bytes: &[u8]) -> Result<Vec<i16>, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("no RIFF/WAVE head".into());
+    }
+    let (mut at, mut format, mut samples) = (12usize, None, None);
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        let body = bytes.get(at + 8..at + 8 + size).ok_or("a chunk runs past the end")?;
+        if id == b"fmt " {
+            if body.len() < 16 {
+                return Err("short fmt chunk".into());
+            }
+            format = Some((u16::from_le_bytes([body[0], body[1]]), u16::from_le_bytes([body[14], body[15]])));
+        } else if id == b"data" {
+            samples = Some(body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        }
+        at += 8 + size + size % 2;
+    }
+    match (format, samples) {
+        (Some((1, 16)), Some(s)) => Ok(s),
+        (Some((f, b)), Some(_)) => Err(format!("format {f}, {b} bit")),
+        _ => Err("no fmt or no data chunk".into()),
+    }
+}
+
+#[test]
+fn g30_check1_every_sound_is_wav_and_no_ogg_is_left() {
+    // Every sound file the game loads, under materials/ and in both web sets.
+    for f in SOUND_FILES {
+        assert!(f.ends_with(".wav"), "{f}: the name ends in .wav");
+        let mut places = vec![repo("materials").join(f)];
+        for set in ["web", "web_en"] {
+            places.push(repo(set).join("gold-keeper/assets").join(f));
+        }
+        for p in places {
+            let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            let s = wav_pcm16(&bytes).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            assert!(!s.is_empty(), "{}: samples", p.display());
+        }
+    }
+    // No file in the tree has a name that ends in .ogg (the tree holds the tracked files).
+    let mut all = Vec::new();
+    for top in std::fs::read_dir(repo("")).unwrap() {
+        let p = top.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if name == ".git" || name == "target" {
+            continue;
+        }
+        if p.is_dir() {
+            files_under(&p, &repo(""), &mut all);
+        } else {
+            all.push(name);
+        }
+    }
+    let ogg: Vec<&String> = all.iter().filter(|f| f.to_ascii_lowercase().ends_with(".ogg")).collect();
+    assert!(ogg.is_empty(), "no .ogg file: {ogg:?}");
+    // The two louder files of G30 2.5: no sample at the largest or the smallest 16 bit value.
+    for f in ["sound/whoosh.wav", "sound/wind.wav"] {
+        let s = wav_pcm16(&std::fs::read(repo("materials").join(f)).unwrap()).unwrap();
+        let (lo, hi) = (s.iter().min().unwrap(), s.iter().max().unwrap());
+        assert!(*lo > i16::MIN && *hi < i16::MAX, "{f}: samples from {lo} to {hi}");
+        println!("G30 check 1: {f}: {} samples from {lo} to {hi}", s.len());
+    }
+    println!("G30 check 1: the {} sounds of Gold Keeper are 16 bit PCM WAV files with .wav names under materials/ and in both web sets; no .ogg among {} files in the tree", SOUND_FILES.len(), all.len());
+}
+
+#[test]
+fn g30_check11a_no_translate_line_once_in_each_head() {
+    const LINE: &str = "<meta name=\"google\" content=\"notranslate\">";
+    let pages = ["index.html", "board.html", "gold-keeper/index.html", "frontline-swap/index.html"];
+    for set in ["web", "web_en"] {
+        for page in pages {
+            let html = std::fs::read_to_string(repo(set).join(page)).unwrap();
+            assert_eq!(html.matches(LINE).count(), 1, "{set}/{page}: the line once");
+            let head = html.split_once("<head>").unwrap().1.split_once("</head>").unwrap().0;
+            assert!(head.contains(LINE), "{set}/{page}: inside the head");
+            let charset = head.find("<meta charset=\"utf-8\">\n").unwrap();
+            assert_eq!(head.find(LINE).unwrap(), charset + "<meta charset=\"utf-8\">\n".len(), "{set}/{page}: right after the charset line");
+        }
+        // Not in the licenses pages (G30 2.6).
+        let lic = std::fs::read_to_string(repo(set).join("licenses.html")).unwrap();
+        assert!(!lic.contains("notranslate"), "{set}/licenses.html: no line");
+    }
+    println!("G30 check 11 a: the line stands once, inside the head right after the charset line, in the 8 pages; not in the licenses pages");
 }

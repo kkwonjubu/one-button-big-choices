@@ -16,7 +16,7 @@ th_path	파일(저장소 안 자리)
 th_made	만든 방법
 th_license	라이선스
 h_sound	2. 소리
-sound_1	소리는 Kenney의 두 묶음 Impact Sounds(1.0)와 RPG Audio에서 왔으며 둘 다 CC0 1.0입니다. 두 파일은 그대로이고, 나머지는 ffmpeg로 가공했습니다.
+sound_1	소리는 Kenney의 두 묶음 Impact Sounds(1.0)와 RPG Audio에서 왔으며 둘 다 CC0 1.0입니다. 두 파일은 소리는 그대로 두고 형식만 WAV로 바꾸었으며, 나머지는 가공했습니다. 모두 ffmpeg로 했습니다.
 sound_wind	금 지키기의 바람 소리는 Kenney 것이 아닙니다. 소프트웨어(ffmpeg 분홍 잡음)로 만들었습니다.
 sound_credit	CC0는 이름을 밝히라고 하지 않지만, 여기에 Kenney를 밝히고 라이선스 글 둘을 아래에 그대로 둡니다.
 h_font	3. 글꼴
@@ -36,4 +36,4 @@ h_browser	5. 브라우저 파일
 loader_1	엔진 꾸러미에 들어 있는 브라우저 파일 {count}개를 그대로 씁니다:
 th_from	나온 곳
 loader_own	나머지 JavaScript 파일은 이 저장소를 위해 쓴 것이며 저장소의 MIT 라이선스입니다.
-loader_swap	쪽이 도는 동안 불러오기 스크립트가 엔진 브라우저 파일의 파일 불러오기 함수를 자기 함수로 바꿔 끼웁니다. 파일 자체는 그대로입니다.
+loader_swap	쪽이 도는 동안 불러오기 스크립트가 엔진 브라우저 파일의 파일 불러오기 함수와 소리 함수를 자기 함수로 바꿔 끼웁니다. 파일 자체는 그대로입니다.

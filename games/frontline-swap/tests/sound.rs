@@ -2,7 +2,7 @@
 //! of section 7, row by row, the footsteps, the silent cases, and the order of the files. No
 //! sound is loaded or played.
 
-use frontline_swap::board::sound::{footstep_volume, sounds, Cue, File, Player, Sound, FALL_CLICK_DELAY};
+use frontline_swap::board::sound::{footstep_volume, sounds, Cue, File, Player, Sound, FALL_CLICK_DELAY, FILES};
 use frontline_swap::board::view::{art_dir, load_art, Clip, ClipData};
 use frontline_swap::control::Control;
 use frontline_swap::{HandSetUp, Hit, HitSize, Match, Phase, Unit, DOWN_STEPS, VIEW_STEPS};
@@ -236,4 +236,50 @@ fn check7_the_player_turns_the_footstep_files_and_waits_for_late_sounds() {
     assert_eq!(p.due(121, &[]), vec![(File::Click, 0.6)]);
     assert_eq!(File::Step(4).index(), 7);
     println!("check 7: footsteps play step_0 .. step_4 in turn; the late click plays 21 ticks after its latch");
+}
+
+/// The number of 16 bit samples of a WAV file by its content: RIFF/WAVE, a `fmt ` chunk with PCM
+/// (format 1) at 16 bit, and a `data` chunk. Anything else is an error.
+fn wav_pcm16_samples(bytes: &[u8]) -> Result<usize, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("no RIFF/WAVE head".into());
+    }
+    let (mut at, mut format, mut samples) = (12usize, None, None);
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        let body = bytes.get(at + 8..at + 8 + size).ok_or("a chunk runs past the end")?;
+        if id == b"fmt " {
+            if body.len() < 16 {
+                return Err("short fmt chunk".into());
+            }
+            format = Some((u16::from_le_bytes([body[0], body[1]]), u16::from_le_bytes([body[14], body[15]])));
+        } else if id == b"data" {
+            samples = Some(body.len() / 2);
+        }
+        at += 8 + size + size % 2;
+    }
+    match (format, samples) {
+        (Some((1, 16)), Some(n)) => Ok(n),
+        (Some((f, b)), Some(_)) => Err(format!("format {f}, {b} bit")),
+        _ => Err("no fmt or no data chunk".into()),
+    }
+}
+
+#[test]
+fn g30_check1_every_sound_is_a_wav_file() {
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for f in FILES {
+        assert!(f.ends_with(".wav"), "{f}: the name ends in .wav");
+        let mut places = vec![repo.join("materials/sound").join(f)];
+        for set in ["web", "web_en"] {
+            places.push(repo.join(set).join("frontline-swap/assets/sound").join(f));
+        }
+        for p in places {
+            let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            let n = wav_pcm16_samples(&bytes).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            assert!(n > 0, "{}: samples", p.display());
+        }
+    }
+    println!("G30 check 1: the {} sounds of Frontline Swap are 16 bit PCM WAV files with .wav names under materials/sound/ and in both web sets", FILES.len());
 }

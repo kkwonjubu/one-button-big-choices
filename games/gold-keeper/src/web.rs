@@ -33,8 +33,8 @@ pub const BG_FILE: &str = "gold-keeper/art/bg.png";
 pub const SOUND_FILES: [&str; 9] = [
     "sound/whoosh.wav",
     "sound/wind.wav",
-    "sound/latch.ogg",
-    "sound/click.ogg",
+    "sound/latch.wav",
+    "sound/click.wav",
     "sound/step_0.wav",
     "sound/step_1.wav",
     "sound/step_2.wav",
@@ -115,8 +115,8 @@ impl Materials {
             sounds: vec![
                 material!("sound/whoosh.wav"),
                 material!("sound/wind.wav"),
-                material!("sound/latch.ogg"),
-                material!("sound/click.ogg"),
+                material!("sound/latch.wav"),
+                material!("sound/click.wav"),
                 material!("sound/step_0.wav"),
                 material!("sound/step_1.wav"),
                 material!("sound/step_2.wav"),

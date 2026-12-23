@@ -18,8 +18,8 @@ pub enum Sound {
 /// The files of `materials/sound/`, in the order of `File::index`.
 pub const FILES: [&str; 8] = [
     "whoosh.wav",
-    "click.ogg",
-    "latch.ogg",
+    "click.wav",
+    "latch.wav",
     "step_0.wav",
     "step_1.wav",
     "step_2.wav",

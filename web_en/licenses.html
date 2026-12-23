@@ -71,21 +71,21 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-heig
 </table></div>
 <p>21 frame data files (.txt) hold numbers taken from the 3D renders of the frame sheet of the same name.</p>
 <h2>2. Sound</h2>
-<p>The sounds come from two Kenney packs, Impact Sounds (1.0) and RPG Audio, both CC0 1.0. Two files are unchanged; the others were processed with ffmpeg.</p>
+<p>The sounds come from two Kenney packs, Impact Sounds (1.0) and RPG Audio, both CC0 1.0. Two files were only saved as WAV, their sound unchanged; the others were processed. All of this was done with ffmpeg.</p>
 <p>The wind sound of Gold Keeper is not from Kenney. It was generated in software (ffmpeg pink noise).</p>
 <p>CC0 does not ask for credit. We credit Kenney here and keep the two license texts unchanged below.</p>
 <div class="wide"><table id="sound">
 <thead><tr><th>File (path in the repository)</th><th>Made with</th><th>License</th></tr></thead>
 <tbody>
-<tr><td>materials/sound/click.ogg</td><td>Kenney RPG Audio, metalClick.ogg, unchanged</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/latch.ogg</td><td>Kenney RPG Audio, metalLatch.ogg, unchanged</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/click.wav</td><td>Kenney RPG Audio, metalClick.ogg, saved as WAV with ffmpeg, the sound unchanged</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/latch.wav</td><td>Kenney RPG Audio, metalLatch.ogg, saved as WAV with ffmpeg, the sound unchanged</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_0.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_000.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_1.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_001.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_2.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_002.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_3.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_003.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
 <tr><td>materials/sound/step_4.wav</td><td>Kenney Impact Sounds (1.0), footstep_concrete_004.ogg, slowed to 0.8x and low-passed at 6 kHz with ffmpeg</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/whoosh.wav</td><td>Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut with ffmpeg</td><td>CC0 1.0</td></tr>
-<tr><td>materials/sound/wind.wav</td><td>generated in software (ffmpeg pink noise), saved as a file</td><td>not from Kenney; no third-party rights</td></tr>
+<tr><td>materials/sound/whoosh.wav</td><td>Kenney RPG Audio, cloth1.ogg, first 90 ms with a 20 ms fade-out, cut and made 16 dB louder with ffmpeg</td><td>CC0 1.0</td></tr>
+<tr><td>materials/sound/wind.wav</td><td>generated in software (ffmpeg pink noise), made 14 dB louder with ffmpeg, saved as a file</td><td>not from Kenney; no third-party rights</td></tr>
 </tbody>
 </table></div>
 <details><summary>Kenney Impact Sounds 1.0, LICENSE_kenney_impact.txt</summary>
@@ -1472,7 +1472,7 @@ THE SOFTWARE.
 </tbody>
 </table></div>
 <p>The other JavaScript files were written for this repository and are under its MIT License.</p>
-<p>While a page runs, the loading script puts its own function in place of the file loading function of the engine's browser file; the file itself is unchanged.</p>
+<p>While a page runs, the loading script puts its own functions in place of the file loading function and the sound functions of the engine's browser files; the files themselves are unchanged.</p>
 </main>
 </body>
 </html>
