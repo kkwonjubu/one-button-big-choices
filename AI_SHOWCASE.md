@@ -1,11 +1,11 @@
 # How we used JetBrains Air
 
-The code of the two booth games in this repository, Gold Keeper and Frontline Swap, was written in one long JetBrains Air session. This page tells how that went: one step from start to end, four moments that shaped the work, and what was made outside Air. The full notes are in [`docs/air-sessions/05.md`](docs/air-sessions/05.md), one part for each commit.
+The code of the two booth games in this repository, Gold Keeper and Frontline Swap, was written by an AI agent in one long JetBrains Air session. This page tells how that went: one step from start to end, four moments that shaped the work, and what was made outside Air. The full notes are in [`docs/air-sessions/05.md`](docs/air-sessions/05.md), one part for each commit.
 
 ## One step, from spec to commit
 
 1. A spec comes in. It says what must be there and how to check it, and holds no code. All of them are in `docs/spec/`.
-2. The session in Air makes the change. Where the step needs code, it writes the code and its tests.
+2. The agent in Air makes the change. Where the step needs code, it writes the code and its tests.
 3. It runs the checks of the spec and the whole test suite. Since part 12 the suite runs in English and in Korean.
 4. If a check cannot be met, it stops and reports the numbers. It does not bend the check.
 5. Many steps stop once more before the commit, so that the pictures or a browser run can be looked at outside the session.
@@ -15,7 +15,7 @@ The code of the two booth games in this repository, Gold Keeper and Frontline Sw
 
 ### The test that had to fail first (part 7)
 
-In a browser, the whole Gold Keeper screen stood upside down. The test pictures had looked right, because the picture program turned each one over once more and hid the fault. The instruction to the session was: "That test must fail with the camera of today: try it once and write that down." The new test, `games/gold-keeper/tests/camera.rs`, failed with the old camera. Then the camera was corrected, and the test passed at four window sizes.
+In a browser, the whole Gold Keeper screen stood upside down. The test pictures had looked right, because the picture program turned each one over once more and hid the fault. The instruction to the agent already said where the cause was, in the game's camera and in the picture program, and asked for a test: "That test must fail with the camera of today: try it once and write that down." The new test, `games/gold-keeper/tests/camera.rs`, failed with the old camera. Then the camera was corrected, and the test passed at four window sizes.
 
 ### The session that said no (part 12)
 

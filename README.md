@@ -100,7 +100,7 @@ The two path remaps keep home folder paths out of the files. The other files of 
 | `.gitignore` | The build folders and editor files git leaves out |
 | `.idea/` | The project files the IDE made for this folder |
 | `AGENTS.md` | The house rules for every change |
-| `AI_SHOWCASE.md` | How we used JetBrains Air: one step, four moments |
+| `AI_SHOWCASE.md` | How an AI agent in JetBrains Air wrote the code: one step, four moments |
 | `BOOTH.md` | The guide for the people at the booth |
 | `Cargo.lock` | The exact versions of the Rust crates |
 | `Cargo.toml` | The workspace and its members |
