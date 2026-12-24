@@ -6,6 +6,8 @@
 //! (docs/spec/G33_board_day_totals.md): the words of 2.1 and the scoreboard page of 2.2 to 2.6. With
 //! G39 (docs/spec/G39_board_pictures_first.md): today's first, the pictures and the colours of the
 //! scoreboard page (checks 1 to 3, and the light of the pictures behind the texts).
+//! With G43 (docs/spec/G43_menu_riot_line.md): the colour and the font size of the Riot Games line
+//! of the menu page (check 1).
 
 use std::path::PathBuf;
 
@@ -2027,4 +2029,88 @@ fn g39_f3_board_none_and_a_blinking_row_have_4_5_to_1_and_the_staff_page_keeps_i
         }
         println!("G39 F3 {path}: {}; the 12 colours of the staff page as before; each of the 4 limits fails on a copy changed for it", lines.join("; "));
     }
+}
+
+// ---- G43 (docs/spec/G43_menu_riot_line.md): the colour and the font size of the Riot Games line
+// at the bottom of the menu page, the rule `.notice` of the style sheet. The layer that the script
+// text of G41 calls a notice is not read here. Check 1: four limits, read from the text of the
+// style sheets; each is shown once to be able to fail.
+
+/// The six windows of G43 F2, each with the least font size of the Riot Games line in px.
+const G43_WINDOWS: [(f64, f64, f64); 6] = [(1280.0, 720.0, 15.8), (1920.0, 1080.0, 17.0), (1280.0, 600.0, 13.3), (844.0, 390.0, 8.6), (667.0, 375.0, 8.2), (2560.0, 1080.0, 17.0)];
+
+/// The other four lines of the rule of the Riot Games line at the commit before G43, in order.
+const RIOT_LINE_KEPT: [&str; 4] = ["  flex: none;", "  margin: min(1.4vh, 1vw) 0 0;", "  text-align: center;", "  line-height: 1.3;"];
+
+const RIOT_A: &str = "a: the Riot Games line has at least 4.5 to 1 on the ground of the page";
+const RIOT_B: &str = "b: the font size of the Riot Games line is at least that of F2 in each of the six windows";
+const RIOT_C: &str = "c: the rule of the Riot Games line is the same in both sets";
+const RIOT_D: &str = "d: the other four values of the rule of the Riot Games line are those of the commit before";
+
+/// The limits of G43 check 1 that the two menu pages break, as (limit, detail), and the values
+/// of each page in one line.
+fn riot_line_faults(pages: [(&str, &str); 2]) -> (Vec<(&'static str, String)>, Vec<String>) {
+    let mut out = Vec::new();
+    let mut lines = Vec::new();
+    for (path, html) in pages {
+        let rule = css_rule(html, ".notice");
+        // The ground is that of the page, read from its style sheet.
+        let ground = css_value(css_rule(html, "html, body"), "background");
+        let colour = css_value(rule, "color");
+        let r = contrast(luminance(hex(colour)), luminance(hex(ground)));
+        if r < 4.5 {
+            out.push((RIOT_A, format!("{path}: {colour} on {ground}, {r:.2} to 1")));
+        }
+        let size = css_value(rule, "font-size");
+        let mut sizes = Vec::new();
+        for (w, h, least) in G43_WINDOWS {
+            let px = length(size, w, h);
+            // A size that is not a finite number (NaN or infinite) breaks the limit too.
+            if !px.is_finite() || px < least {
+                out.push((RIOT_B, format!("{path} {w}x{h}: {px:.2} px, at least {least} px")));
+            }
+            sizes.push(format!("{w}x{h} {px:.2} px (at least {least})"));
+        }
+        let kept: Vec<&str> = rule.lines().filter(|l| !l.starts_with("  color: ") && !l.starts_with("  font-size: ")).collect();
+        if kept != RIOT_LINE_KEPT {
+            out.push((RIOT_D, format!("{path}: {kept:?}")));
+        }
+        lines.push(format!("{path}: {colour} on {ground}, {r:.2} to 1; font size {size}: {}", sizes.join(", ")));
+    }
+    let (first, second) = (css_rule(pages[0].1, ".notice"), css_rule(pages[1].1, ".notice"));
+    if first != second {
+        out.push((RIOT_C, format!("{}: {first:?}; {}: {second:?}", pages[0].0, pages[1].0)));
+    }
+    (out, lines)
+}
+
+#[test]
+fn g43_the_riot_games_line_has_4_5_to_1_and_the_sizes_of_f2_in_both_sets() {
+    let (ko, en) = (read("web/index.html"), read("web_en/index.html"));
+    for (path, html) in [("web/index.html", &ko), ("web_en/index.html", &en)] {
+        assert_eq!(html.matches("\n.notice {\n").count(), 1, "{path}: one rule .notice, that of the Riot Games line");
+        assert_eq!(html.matches("class=\"notice\"").count(), 1, "{path}: one element of that class");
+        assert_eq!(html.matches("<p class=\"notice\" lang=\"en\">This game bundle isn't endorsed by Riot Games").count(), 1, "{path}: the element is the Riot Games line");
+    }
+    // All faults first, so that one run names each limit that the pages break.
+    let (faults, lines) = riot_line_faults([("web/index.html", &ko), ("web_en/index.html", &en)]);
+    assert!(faults.is_empty(), "the menu pages break the limits {:?}: {faults:#?}", broken(&faults));
+    // Each limit can fail: a copy changed in memory breaks it and no other. `changed` asks that
+    // the text to be changed stands there, once.
+    let both = |from: &str, to: &str| (changed(&ko, from, to), changed(&en, from, to));
+    let cases = [
+        (both("  color: #b8bdc9;", "  color: #6c7180;"), RIOT_A, "both pages with the old colour #6c7180"),
+        (both("  font-size: clamp(8px, min(2.22vh, 1.24vw), 17px);", "  font-size: clamp(8px, min(1.7vh, 0.95vw), 13px);"), RIOT_B, "both pages with the old font size"),
+        ((ko.clone(), changed(&en, "  color: #b8bdc9;", "  color: #c8ccd8;")), RIOT_C, "web_en/index.html with the colour #c8ccd8"),
+        (both("  line-height: 1.3;\n  color: #b8bdc9;", "  line-height: 1.4;\n  color: #b8bdc9;"), RIOT_D, "both pages with line-height: 1.4"),
+        (both("  font-size: clamp(8px, min(2.22vh, 1.24vw), 17px);", "  font-size: NaNpx;"), RIOT_B, "both pages with the font size NaNpx, not a finite number"),
+    ];
+    let mut shown = Vec::new();
+    for ((k, e), limit, what) in &cases {
+        let (faults, _) = riot_line_faults([("web/index.html", k), ("web_en/index.html", e)]);
+        assert_eq!(broken(&faults), [*limit], "{what}: breaks this limit and no other: {faults:?}");
+        shown.push(format!("{what}: {} fault(s), all of limit {}", faults.len(), &limit[..1]));
+    }
+    println!("G43 the Riot Games line: {}; the rule is the same in both sets; flex, margin, text-align and line-height as before", lines.join("; "));
+    println!("G43 each limit fails on a copy changed for it alone: {}", shown.join("; "));
 }
