@@ -211,7 +211,7 @@ fn check4_every_package_in_the_wasm_files_is_listed() {
     let table: BTreeSet<String> = table_rows(&page(Lang::En), "crates").into_iter().map(|r| format!("{}-{}", r[0], r[1])).collect();
     let std_notice = read(&format!("web/{STD_PAGE}"));
     let mut found = BTreeSet::new();
-    for wasm in ["web/gold-keeper/gold_keeper.wasm", "web/frontline-swap/frontline_swap.wasm", "web_en/gold-keeper/gold_keeper.wasm", "web_en/frontline-swap/frontline_swap.wasm"] {
+    for wasm in ["web/gold-and-gone/gold_and_gone.wasm", "web/frontline-swap/frontline_swap.wasm", "web_en/gold-and-gone/gold_and_gone.wasm", "web_en/frontline-swap/frontline_swap.wasm"] {
         found.extend(name_versions(&std::fs::read(repo().join(wasm)).unwrap()));
     }
     assert!(found.contains("macroquad-0.4.16") || found.iter().any(|n| n.starts_with("macroquad-")), "the scan finds the engine");
@@ -259,7 +259,7 @@ fn check5_the_rust_standard_library_notices() {
         let row = format!("{set}/{STD_PAGE}\t{sha}\tRust toolchain {}\t{STD_IN_TOOLCHAIN}\tApache-2.0 OR MIT, others named inside", src.toolchain.version);
         assert_eq!(tsv.lines().filter(|l| *l == row).count(), 1, "the row of {set}/{STD_PAGE} in docs/third-party.tsv");
     }
-    for wasm in ["web/gold-keeper/gold_keeper.wasm", "web/frontline-swap/frontline_swap.wasm", "web_en/gold-keeper/gold_keeper.wasm", "web_en/frontline-swap/frontline_swap.wasm"] {
+    for wasm in ["web/gold-and-gone/gold_and_gone.wasm", "web/frontline-swap/frontline_swap.wasm", "web_en/gold-and-gone/gold_and_gone.wasm", "web_en/frontline-swap/frontline_swap.wasm"] {
         let versions = producers_rustc(&std::fs::read(repo().join(wasm)).unwrap());
         assert!(!versions.is_empty() && versions.iter().all(|v| *v == src.toolchain.version), "{wasm} was built by rustc {}: {versions:?}", src.toolchain.version);
     }
@@ -415,6 +415,15 @@ fn check10_the_two_word_files() {
     let air = g36.split_once("### F4 ").unwrap().1.split_once("```\n").unwrap().1.split_once("\n```").unwrap().0;
     let at = table.iter().position(|(key, _)| key == "air_line").expect("air_line in G16 section 3");
     table[at].1 = air.to_string();
-    assert_eq!(en, table, "the English file is the table of G16 section 3, with the two rows of G30 2.3 and air_line of G36 F4");
-    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of G16 section 3 with the rows sound_1 and loader_swap of G30 2.3 and air_line of G36 F4", en.len());
+    // G47 2.3: the rows `intro` and `sound_wind` come from the table of G47 2.3.
+    let g47 = read("docs/spec/G47_english_name.md");
+    let g47_section = g47.split_once("### 2.3 The words of the licenses pages").unwrap().1.split_once("### 2.4").unwrap().0;
+    let g47_rows = rows_of(g47_section);
+    assert_eq!(keys(&g47_rows), ["intro", "sound_wind"], "the two rows of G47 2.3");
+    for (k, t) in g47_rows {
+        let at = table.iter().position(|(key, _)| *key == k).expect("a G47 row has its key in G16 section 3");
+        table[at].1 = t;
+    }
+    assert_eq!(en, table, "the English file is the table of G16 section 3, with the two rows of G30 2.3, air_line of G36 F4 and the two rows of G47 2.3");
+    println!("check10: {} keys in both files, the same order; the Korean file is byte-same to docs/spec/G16_licenses_ko.tsv; the English file is the table of G16 section 3 with the rows sound_1 and loader_swap of G30 2.3, air_line of G36 F4 and intro and sound_wind of G47 2.3", en.len());
 }

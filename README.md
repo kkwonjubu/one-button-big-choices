@@ -1,16 +1,16 @@
-# One Button, Big Choices: Gold Keeper & Frontline Swap
+# One Button, Big Choices: Gold and Gone & Frontline Swap
 
 ## What the two games are
 
 Two short one-button games for the computer at a Cloud9 booth. A match lasts 45 seconds, and a second screen shows the scores. Each press is a choice: stay for more gold or leave, and who stands in front. They are a hackathon entry, not affiliated with Cloud9 or JetBrains.
 
-| Gold Keeper | Frontline Swap |
+| Gold and Gone | Frontline Swap |
 |---|---|
 | ![A scout with a sack of gold, +58 above; a hunter with a lantern walks up from the right](materials/captures/en/gold-keeper_cover.jpg) | ![SMALL in front, BIG behind, a health bar over each; a hunter is close, its hit marked -38](materials/captures/en/frontline-swap_cover.jpg) |
 
 | Game | What the player does | Score | Source |
 |---|---|---|---|
-| Gold Keeper | A scout picks up gold in an enemy camp, faster the longer it stays; one press starts the way home, and the gold counts only if the scout gets back before the hunter arrives. | The gold kept | `games/gold-keeper/` |
+| Gold and Gone | A scout picks up gold in an enemy camp, faster the longer it stays; one press starts the way home, and the gold counts only if the scout gets back before the hunter arrives. | The gold kept | `games/gold-keeper/` (its old name) |
 | Frontline Swap | Two units, BIG and SMALL, walk in a line while hits land on the one in front; one press swaps them. | The distance walked with both units standing | `games/frontline-swap/` |
 
 Names and scores stay in the browser's storage; the games send nothing to a server.
@@ -22,10 +22,10 @@ Every commit in this repository was made in a JetBrains Air session.
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42 and 44 to 46 |
-| The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39, 41, 48, 49 and 51 |
+| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42, 44 to 46 and 52 |
+| The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39, 41, 48, 49, 51 and 52 |
 | The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18, 24 and 43 |
-| The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26, 27, 43 and 44 |
+| The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26, 27, 43, 44 and 52 |
 
 ### Made for a booth
 
@@ -45,7 +45,7 @@ You need a desktop browser and Rust 1.100.0. From the top of the repository, sta
 cargo run --release --locked -p booth-serve
 ```
 
-Then open http://127.0.0.1:8080/ in a browser on the same computer; phones cannot reach it. To play, press Space, click or tap. The web files are committed; only the server is compiled, here in 1.5 s.
+Then open http://127.0.0.1:8080/ in a browser on the same computer; phones cannot reach it. To play, press Space, click or tap. The web files are committed; only the server is compiled. Ctrl+C stops it.
 
 - The Korean set: `cargo run --release --locked -p booth-serve -- 127.0.0.1:8080 web`.
 - A day at a booth: `BOOTH.md`.
@@ -59,7 +59,7 @@ Run these at the top of the repository:
 |---|---|---|
 | All tests of the workspace, English words | `cargo test --locked --workspace` | All pass; 2 are ignored, the two reference file writers below |
 | All tests of the workspace, Korean words | `cargo test --locked --workspace --features gold_keeper/korean,frontline_swap/korean` | The same |
-| Gold Keeper reference file | `cargo test --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file` | Writes `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` again, byte-same: SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437` |
+| Gold and Gone reference file | `cargo test --locked -p gold_keeper --test autoplay_reference -- --ignored write_reference_file` | Writes `games/gold-keeper/tests/data/gold_keeper_autoplay.txt` again, byte-same: SHA-256 `c35bc763e8263bfbcbd6e5629b9ef7d76bb2c82fd55f841cab258844bcfb4437` |
 | Frontline Swap reference file | `cargo test --locked -p frontline_swap --test autoplay_reference -- --ignored write_reference_file` | Writes `games/frontline-swap/tests/data/frontline_swap_autoplay.txt` again, byte-same: SHA-256 `faf7b47099330089a05046917595c90244aa261d90d955561f895c8ba6e3ea10` |
 | The default seed of Frontline Swap | `cargo test --locked -p frontline_swap --test rules seed_rule -- --nocapture` | The rule gives 2287. This match was picked from 10,000: in it a scripted player that does nothing after the start walks 38.1% as far as one that plans its swaps. Over seeds 1 to 500 it is 68.6% |
 | The licenses pages | `cargo run --locked -p licenses-page -- check` | Both pages equal what the writer gives, and both notice files equal the toolchain's |
@@ -67,7 +67,7 @@ Run these at the top of the repository:
 | The same, without the private word list | `cargo run --release --locked -p repo-check` | `0 FAIL, 1 SKIPPED`; `0 FAIL, 2 SKIPPED` (the second is the line for `docs/third-party.tsv`) where the crate sources or the toolchain files are not on the machine |
 | The booth soak, 10 minutes | `cargo test --release --locked -p booth-serve --test soak` | The last line starts with `soak: pass` |
 
-The reference file tests in the workspace runs compare each file with what the rules give, byte for byte. The default seed of Gold Keeper is 1207 and that of Frontline Swap is 2287; tests keep both fixed. The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED.
+The reference file tests in the workspace runs compare each file with what the rules give, byte for byte. The default seed of Gold and Gone is 1207 and that of Frontline Swap is 2287; tests keep both fixed. The repository check looks at every tracked and staged file and at the whole history. `FILE` is the private word list, outside the repository; without `--words` its private words line says SKIPPED.
 
 ## Build the web files
 
@@ -75,9 +75,9 @@ This needs the `wasm32-unknown-unknown` target of Rust. From the top of the repo
 
 ```
 RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper --features korean
-cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web/gold-keeper/gold_keeper.wasm
+cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web/gold-and-gone/gold_and_gone.wasm
 RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p gold_keeper --bin gold_keeper
-cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web_en/gold-keeper/gold_keeper.wasm
+cp target/wasm32-unknown-unknown/release/gold_keeper.wasm web_en/gold-and-gone/gold_and_gone.wasm
 RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap --features korean
 cp target/wasm32-unknown-unknown/release/frontline_swap.wasm web/frontline-swap/frontline_swap.wasm
 RUSTFLAGS="-Clink-arg=--allow-undefined --remap-path-prefix=$HOME=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo-registry" cargo build --release --locked --target wasm32-unknown-unknown -p frontline_swap --bin frontline_swap
@@ -88,8 +88,8 @@ The two path remaps keep home folder paths out of the files. The other files of 
 
 | File | SHA-256 |
 |---|---|
-| `web/gold-keeper/gold_keeper.wasm` | `1547960fd7a6e6bc8bfa64bbd0db6fd08c9ee8571ea7fedb084d665d255e25bc` |
-| `web_en/gold-keeper/gold_keeper.wasm` | `9166f4cfa0bb86c2e9f660693dc36eb2229ecde26e9b5aa49744e22402add20c` |
+| `web/gold-and-gone/gold_and_gone.wasm` | `2233178dbf6f175d1624b942982e20fcec418710751751ac6ca3080b4fa38bc0` |
+| `web_en/gold-and-gone/gold_and_gone.wasm` | `e01c467cc4ec45a5e218a022d4cb8c4ba939a5f33126f0eb6b0a1f31bb0c31c1` |
 | `web/frontline-swap/frontline_swap.wasm` | `fff88af389446915a30923fb56f7cd05460324e70f75cdecdcae2b3db3156f97` |
 | `web_en/frontline-swap/frontline_swap.wasm` | `bc52a28003b14a7a284a9aaddcb711c04b5c2b45503c7f39404f47b621b506fb` |
 
@@ -123,7 +123,7 @@ Brought in unchanged:
 - the materials in `materials/`, with their license texts and provenance table in `materials/licenses/`;
 - the engine's browser files `gl.js` and `audio.js` and the Rust notice file `licenses-rust-std.html`, listed in `docs/third-party.tsv`;
 - the Korean word files that stand next to the sources, each byte-same to its file in `docs/spec/`:
-  - Gold Keeper: `games/gold-keeper/src/words_ko.tsv`, as `docs/spec/G5_words_ko.tsv`;
+  - Gold and Gone: `games/gold-keeper/src/words_ko.tsv`, as `docs/spec/G5_words_ko.tsv`;
   - Frontline Swap: `games/frontline-swap/src/words_ko.tsv`, as `docs/spec/G10a_words_ko.tsv`;
   - the browser pages: `page_words/words_ko.tsv`, as `docs/spec/G12_words_ko.tsv`;
   - the menu and scoreboard: `page_words/menu_board_words_ko.tsv`, as `docs/spec/G13_words_ko.tsv`;

@@ -380,7 +380,7 @@ fn sha256_of_known_strings() {
 
 #[test]
 fn check5_assets_are_byte_same_to_materials() {
-    let assets = repo("web/gold-keeper/assets");
+    let assets = repo("web/gold-and-gone/assets");
     let mut want: Vec<String> = asset_files().into_iter().map(|(a, _)| a).collect();
     want.sort();
     let mut have = Vec::new();
@@ -393,7 +393,7 @@ fn check5_assets_are_byte_same_to_materials() {
     for (a, m) in asset_files() {
         assert_eq!(sha_of(&assets.join(&a)), sha_of(&repo("materials").join(&m)), "{a}");
     }
-    println!("check5: {} files under web/gold-keeper/assets/, each with the SHA-256 of its file under materials/", want.len());
+    println!("check5: {} files under web/gold-and-gone/assets/, each with the SHA-256 of its file under materials/", want.len());
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn check5_engine_loader_files_are_byte_same_and_listed() {
 
 #[test]
 fn page_file_follows_section_1() {
-    let html = std::fs::read_to_string(repo("web/gold-keeper/index.html")).unwrap();
+    let html = std::fs::read_to_string(repo("web/gold-and-gone/index.html")).unwrap();
     assert!(html.contains("<html lang=\"ko\">"));
     assert!(html.contains("<meta charset=\"utf-8\">"));
     assert!(html.contains("user-scalable=no") && html.contains("maximum-scale=1"));
@@ -480,7 +480,7 @@ fn page_file_follows_section_1() {
     // The page icon: no request for /favicon.ico, so no 404 in the console.
     let head = &html[html.find("<head>").expect("head")..html.find("</head>").expect("end of head")];
     assert!(head.lines().any(|l| l.trim() == "<link rel=\"icon\" href=\"data:,\">"), "the icon line in the head");
-    let order = ["\"wasm\": \"gold_keeper.wasm\"", "src=\"../shared/shell.js\"", "src=\"../shared/gl.js\"", "src=\"../shared/audio.js\"", "src=\"../shared/sound_wake.js\"", "src=\"../shared/local_store.js\""];
+    let order = ["\"wasm\": \"gold_and_gone.wasm\"", "src=\"../shared/shell.js\"", "src=\"../shared/gl.js\"", "src=\"../shared/audio.js\"", "src=\"../shared/sound_wake.js\"", "src=\"../shared/local_store.js\""];
     let at: Vec<usize> = order.iter().map(|s| html.find(s).unwrap_or_else(|| panic!("{s}"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "script order {at:?}");
     for js in ["sound_wake.js", "local_store.js"] {
@@ -663,7 +663,7 @@ fn g30_check1_every_sound_is_wav_and_no_ogg_is_left() {
         assert!(f.ends_with(".wav"), "{f}: the name ends in .wav");
         let mut places = vec![repo("materials").join(f)];
         for set in ["web", "web_en"] {
-            places.push(repo(set).join("gold-keeper/assets").join(f));
+            places.push(repo(set).join("gold-and-gone/assets").join(f));
         }
         for p in places {
             let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
@@ -700,7 +700,7 @@ fn g30_check1_every_sound_is_wav_and_no_ogg_is_left() {
 #[test]
 fn g30_check11a_no_translate_line_once_in_each_head() {
     const LINE: &str = "<meta name=\"google\" content=\"notranslate\">";
-    let pages = ["index.html", "board.html", "gold-keeper/index.html", "frontline-swap/index.html"];
+    let pages = ["index.html", "board.html", "gold-and-gone/index.html", "frontline-swap/index.html"];
     for set in ["web", "web_en"] {
         for page in pages {
             let html = std::fs::read_to_string(repo(set).join(page)).unwrap();

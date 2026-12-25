@@ -1,6 +1,8 @@
 //! G5 acceptance checks 1, 2 and 4 (docs/spec/G5_gold_keeper_words_screens.md): the two word
 //! files, the glyphs of the font, and the result lines after shrink to fit. Also the size
 //! ladder of section 3.
+//! With G47 (docs/spec/G47_english_name.md): the row `title` of the English word file (check 1),
+//! and the characters of the letter sheet with the old and the new name (check 3).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -148,5 +150,80 @@ fn section3_size_ladder_and_korean_steps() {
     for s in [10.0, 13.5, 27.0, 200.0, 7.0] {
         assert!(LADDER.contains(&step_for(s, "abc")));
         assert!(KOREAN_STEPS.contains(&step_for(s, syllable)));
+    }
+}
+
+/// The rows of the word table of a spec between two headings: (key, English).
+fn spec_rows(path: &str, from: &str, to: &str) -> Vec<(String, String)> {
+    let spec = std::fs::read_to_string(repo(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let start = spec.find(from).unwrap_or_else(|| panic!("{path}: {from}"));
+    let end = start + spec[start..].find(to).unwrap_or_else(|| panic!("{path}: {to}"));
+    spec[start..end]
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| Key |"))
+        .map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split(" | ").map(str::trim).collect();
+            assert!(cells.len() >= 2, "{path}: {l}");
+            (cells[0].to_string(), cells[1].to_string())
+        })
+        .collect()
+}
+
+/// The row `title` of G47 2.1, the one row of its table.
+fn g47_title() -> String {
+    let rows = spec_rows("docs/spec/G47_english_name.md", "### 2.1 The words of the game", "### 2.2");
+    assert_eq!(rows.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["title"], "the one row of G47 2.1");
+    assert!(!rows[0].1.is_empty(), "the row of G47 2.1 has a word");
+    rows[0].1.clone()
+}
+
+#[test]
+fn g47_check1_the_title_row_of_the_english_words_is_the_row_of_2_1() {
+    let title = g47_title();
+    let file = std::fs::read_to_string(repo("games/gold-keeper/src/words_en.tsv")).unwrap();
+    let rows: Vec<&str> = file.lines().filter(|l| l.starts_with("title\t")).collect();
+    assert_eq!(rows.len(), 1, "one row title in the English word file");
+    assert_eq!(rows[0], format!("title\t{title}"), "the row title of the English word file is the row of G47 2.1");
+    assert_eq!(Words::parse(ENGLISH).unwrap().raw("title"), title, "the built-in English words have the row of G47 2.1");
+    println!("G47 check 1: the row title of games/gold-keeper/src/words_en.tsv and of the built-in English words is {title:?}, the row of G47 2.1");
+}
+
+/// What the loading bakes, in the way of `bake_plan`, with this English word file.
+fn plan_with(english: &str) -> Vec<(u16, Vec<char>)> {
+    let mut all: Vec<char> = EXTRA_CHARS.chars().chain(gold_keeper::render::NAME_CHARS.chars()).collect();
+    for file in [english, KOREAN] {
+        for t in Words::parse(file).expect("word file parses").visible_with_digits() {
+            all.extend(t.chars());
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+    let mut ladder: Vec<char> = all.iter().copied().filter(|c| !gold_keeper::words::is_hangul(*c)).collect();
+    ladder.extend(gold_keeper::render::NAME_CHARS.chars());
+    ladder.sort_unstable();
+    ladder.dedup();
+    let mut steps: Vec<(u16, Vec<char>)> = LADDER.iter().map(|&s| (s, ladder.clone())).collect();
+    steps.extend(KOREAN_STEPS.iter().map(|&s| (s, all.clone())));
+    steps.sort_by(|a, b| b.0.cmp(&a.0));
+    steps
+}
+
+#[test]
+fn g47_check3_the_letter_sheet_is_the_same_with_the_old_and_the_new_title() {
+    // The English word file with the row title of G5 section 2, the old name.
+    let old_title = spec_rows("docs/spec/G5_gold_keeper_words_screens.md", "## 2. Words (English)", "## 3.").into_iter().find(|(k, _)| k == "title").expect("the row title of G5 section 2").1;
+    assert_eq!(ENGLISH.lines().filter(|l| l.starts_with("title\t")).count(), 1, "one row title");
+    let old_file: String = ENGLISH.lines().map(|l| if l.starts_with("title\t") { format!("title\t{old_title}\n") } else { format!("{l}\n") }).collect();
+    let new = plan_with(ENGLISH);
+    assert_eq!(new, gold_keeper::render::bake_plan(), "the plan here is that of the game");
+    let old = plan_with(&old_file);
+    assert_eq!(old.len(), LADDER.len() + KOREAN_STEPS.len(), "every step of the sheet");
+    for ((step, before), (step_after, after)) in old.iter().zip(&new) {
+        assert_eq!(step, step_after);
+        assert!(!before.is_empty(), "step {step}: characters");
+        let gone: String = before.iter().filter(|c| !after.contains(c)).collect();
+        let came: String = after.iter().filter(|c| !before.contains(c)).collect();
+        println!("G47 check 3: step {step}: {} characters with the title {old_title:?}, {} with the title {:?}; gone {gone:?}, new {came:?}", before.len(), after.len(), g47_title());
+        assert_eq!(before, after, "step {step}: the same characters with the old and the new title");
     }
 }

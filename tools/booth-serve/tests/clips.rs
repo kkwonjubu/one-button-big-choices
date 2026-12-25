@@ -64,7 +64,7 @@ fn check8_clips_whole_and_in_ranges_and_pictures_in_both_sets() {
     for set in ["web", "web_en"] {
         let root = repo().join(set);
         let addr = server(root.clone());
-        for game in ["gold-keeper", "frontline-swap"] {
+        for (game, folder) in [("gold-keeper", "gold-and-gone"), ("frontline-swap", "frontline-swap")] {
             let path = format!("/demo/{game}.mp4");
             let clip = std::fs::read(root.join(format!("demo/{game}.mp4"))).unwrap();
             let n = clip.len();
@@ -92,7 +92,7 @@ fn check8_clips_whole_and_in_ranges_and_pictures_in_both_sets() {
             let past = get(addr, &path, &[format!("Range: bytes={n}-")]);
             assert_eq!(past.status, 416, "{set}{path}: a range past its end");
             assert_eq!(past.header("Content-Range"), Some(format!("bytes */{n}").as_str()));
-            for picture in [format!("demo/{game}.jpg"), format!("{game}/assets/cover.jpg")] {
+            for picture in [format!("demo/{game}.jpg"), format!("{folder}/assets/cover.jpg")] {
                 let want = std::fs::read(root.join(&picture)).unwrap();
                 let got = get(addr, &format!("/{picture}"), &[]);
                 assert_eq!(got.status, 200, "{set}/{picture}");

@@ -113,7 +113,7 @@ fn check1_page_word_files_and_the_words_of_both_pages() {
         })
         .collect();
     assert_eq!(en, table, "the English file is the table of section 7");
-    for page in ["gold-keeper", "frontline-swap"] {
+    for page in ["gold-and-gone", "frontline-swap"] {
         assert_eq!(page_data(page).words, ko, "{page}: the words of the data block are the Korean file");
     }
     println!("check1: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G12_words_ko.tsv; English file = section 7; the words in both pages = the Korean file", en.len());
@@ -121,8 +121,8 @@ fn check1_page_word_files_and_the_words_of_both_pages() {
 
 #[test]
 fn check2_file_list_of_the_page() {
-    let data = page_data("gold-keeper");
-    assert_eq!(data.wasm, "gold_keeper.wasm");
+    let data = page_data("gold-and-gone");
+    assert_eq!(data.wasm, "gold_and_gone.wasm");
     assert_eq!(data.cover, "assets/cover.jpg", "the cover picture of G18 section 4");
     let wanted: Vec<String> = page_files();
     assert_eq!(data.files, wanted, "the list is the files the game asks for, in its order");
@@ -132,13 +132,13 @@ fn check2_file_list_of_the_page() {
     let mut listed = data.files.clone();
     listed.sort();
     assert_eq!(listed, loads, "the list is what the game loads");
-    let base = repo("web/gold-keeper");
+    let base = repo("web/gold-and-gone");
     let mut found = Vec::new();
     files_under(&base.join("assets"), &base, &mut found);
     found.retain(|f| !f.rsplit('/').next().unwrap().starts_with("LICENSE") && *f != data.cover);
     found.sort();
     assert_eq!(listed, found, "the list is the folder without the license texts and the cover picture");
-    println!("check2: web/gold-keeper/index.html lists {} files (+ the .wasm: total {}), = the game's loads = assets/ without license texts", data.files.len(), data.files.len() + 1);
+    println!("check2: web/gold-and-gone/index.html lists {} files (+ the .wasm: total {}), = the game's loads = assets/ without license texts", data.files.len(), data.files.len() + 1);
 }
 
 const SHARED: [&str; 6] = ["shell.js", "gl.js", "audio.js", "sound_wake.js", "local_store.js", "booth.js"];
@@ -154,7 +154,7 @@ fn check3_shared_folder() {
         let bytes = std::fs::read(base.join(n)).unwrap();
         assert!(bytes.is_ascii(), "{n} is ASCII");
     }
-    for page in ["gold-keeper", "frontline-swap"] {
+    for page in ["gold-and-gone", "frontline-swap"] {
         let mut found = Vec::new();
         files_under(&repo(&format!("web/{page}")), &repo("web"), &mut found);
         assert!(found.iter().all(|f| !f.ends_with(".js")), "no .js in web/{page}/");
@@ -173,11 +173,11 @@ fn check3_shared_folder() {
     }
     // The data block and the script text of G41 F1 are the only script text. That script text
     // does the work of the short handler of G12 section 2, so no script element has a handler.
-    for page in ["gold-keeper", "frontline-swap"] {
+    for (page, id) in [("gold-and-gone", "gold-keeper"), ("frontline-swap", "frontline-swap")] {
         let html = read(&format!("web/{page}/index.html"));
         assert_eq!(html.matches("<script").count(), 2 + SHARED.len(), "{page}: the data block, the script text of G41 F1 and the six files");
         assert_eq!(html.matches("<script>\n").count(), 1, "{page}: one script text");
-        assert!(html.contains("\n<script>\n(function () {\n  \"use strict\";\n  // G41 F1: this page looks after its main script") && html.contains(&format!("\n  var KEY = \"booth.v1.reopens.{page}\";\n")), "{page}: the script text is that of G41 F1");
+        assert!(html.contains("\n<script>\n(function () {\n  \"use strict\";\n  // G41 F1: this page looks after its main script") && html.contains(&format!("\n  var KEY = \"booth.v1.reopens.{id}\";\n")), "{page}: the script text is that of G41 F1");
         for f in SHARED {
             let tag = format!("<script src=\"../shared/{f}\"");
             let at = html.find(&tag).unwrap_or_else(|| panic!("{page}: {tag}"));
@@ -283,7 +283,7 @@ fn g30_shell_takes_the_place_of_the_nine_sound_functions() {
 const G41_PAGES: [(&str, &str, &str); 4] = [
     ("index.html", "shared/menu_board.js", "menu"),
     ("board.html", "shared/menu_board.js", "board"),
-    ("gold-keeper/index.html", "../shared/shell.js", "gold-keeper"),
+    ("gold-and-gone/index.html", "../shared/shell.js", "gold-keeper"),
     ("frontline-swap/index.html", "../shared/shell.js", "frontline-swap"),
 ];
 
@@ -512,7 +512,7 @@ fn g41_f1_the_scoreboard_page_looks_after_its_main_script() {
 
 #[test]
 fn g41_f1_the_gold_keeper_page_looks_after_its_shell_file() {
-    g41_page("gold-keeper/index.html");
+    g41_page("gold-and-gone/index.html");
 }
 
 #[test]

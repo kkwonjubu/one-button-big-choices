@@ -35,9 +35,9 @@ pub const DIFFERING: &[&str] = &[
     "index.html",
     "board.html",
     "licenses.html",
-    "gold-keeper/index.html",
+    "gold-and-gone/index.html",
     "frontline-swap/index.html",
-    "gold-keeper/gold_keeper.wasm",
+    "gold-and-gone/gold_and_gone.wasm",
     "frontline-swap/frontline_swap.wasm",
     // The captures of G18: each shows the words of its language, each byte-same to its file under
     // materials/captures/ of that language.
@@ -48,7 +48,7 @@ pub const DIFFERING: &[&str] = &[
     "demo/gold-keeper.jpg",
     "demo/frontline-swap.jpg",
     // The loading cover of each game page.
-    "gold-keeper/assets/cover.jpg",
+    "gold-and-gone/assets/cover.jpg",
     "frontline-swap/assets/cover.jpg",
 ];
 
@@ -57,9 +57,9 @@ pub const WRITTEN_HERE: &[&str] = &[
     "index.html",
     "board.html",
     "licenses.html",
-    "gold-keeper/index.html",
+    "gold-and-gone/index.html",
     "frontline-swap/index.html",
-    "gold-keeper/gold_keeper.wasm",
+    "gold-and-gone/gold_and_gone.wasm",
     "frontline-swap/frontline_swap.wasm",
     "shared/booth.js",
     "shared/local_store.js",
@@ -94,7 +94,7 @@ pub const HANGUL_PLACES: &[(Place, &str)] = &[
 /// The 8 headings of the README (G0 section 2.3), in their order. Sub-headings (`###`) may stand
 /// between them.
 pub const README_HEADINGS: [&str; 8] = [
-    "# One Button, Big Choices: Gold Keeper & Frontline Swap",
+    "# One Button, Big Choices: Gold and Gone & Frontline Swap",
     "## What the two games are",
     "## Run it",
     "## Check it",

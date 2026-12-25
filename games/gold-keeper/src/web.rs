@@ -49,7 +49,7 @@ pub const LICENSE_FILES: [(&str, &str); 3] = [
     ("sound/LICENSE_kenney_impact.txt", "licenses/LICENSE_kenney_impact.txt"),
 ];
 
-/// Every file of `web/gold-keeper/assets/`: (path under `assets/`, path under `materials/`).
+/// Every file of `web/gold-and-gone/assets/`: (path under `assets/`, path under `materials/`).
 pub fn asset_files() -> Vec<(String, String)> {
     let mut out = vec![(FONT_FILE.to_string(), FONT_FILE.to_string())];
     for id in ClipId::ALL {

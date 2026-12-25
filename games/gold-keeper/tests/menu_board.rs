@@ -8,6 +8,8 @@
 //! scoreboard page (checks 1 to 3, and the light of the pictures behind the texts).
 //! With G43 (docs/spec/G43_menu_riot_line.md): the colour and the font size of the Riot Games line
 //! of the menu page (check 1).
+//! With G47 (docs/spec/G47_english_name.md): the row `name_gk` of 2.2 (check 1), and the ids of the
+//! games in the menu and the scoreboard of both sets (check 4).
 
 use std::path::PathBuf;
 
@@ -58,22 +60,26 @@ fn table_rows(path: &str, from: &str, to: &str) -> Vec<(String, String, String)>
         .collect()
 }
 
-/// The word table of the two pages, in the order of the word files: the two rows of G41 2.1, the
-/// eight rows of G33 2.1 and the five rows of G28 2.1, with their "Used in" column, and the other
-/// 23 rows of G13 section 2. The two new keys of G28 stand right after `menu_top`, the two keys of
+/// The word table of the two pages, in the order of the word files: the row of G47 2.2, the two
+/// rows of G41 2.1, the eight rows of G33 2.1 and the five rows of G28 2.1, with their "Used in"
+/// column, and the other 22 rows of G13 section 2. The row of G47 takes the place of the row of
+/// the same key in G13. The two new keys of G28 stand right after `menu_top`, the two keys of
 /// G41 right after `licenses`, the seven new keys of G33 right after `board_best`.
 fn spec_table() -> Vec<(String, String, String)> {
     let g13 = table_rows("docs/spec/G13_menu_board.md", "## 2. Words (English)", "## 3.");
     let g28 = table_rows("docs/spec/G28_set_name_next_player.md", "### 2.1 The words", "### 2.2");
     let g33 = table_rows("docs/spec/G33_board_day_totals.md", "### 2.1 The words", "### 2.2");
     let g41 = table_rows("docs/spec/G41_missing_script.md", "### 2.1 The words", "### 2.2");
+    let g47 = table_rows("docs/spec/G47_english_name.md", "### 2.2 The words of the menu and the scoreboard", "### 2.3");
     assert_eq!(g28.len(), 5, "the five rows of G28 2.1");
     assert_eq!(g33.len(), 8, "the eight rows of G33 2.1");
     assert_eq!(g41.len(), 2, "the two rows of G41 2.1");
+    assert_eq!(g47.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["name_gk"], "the one row of G47 2.2");
+    assert!(g13.iter().any(|old| old.0 == g47[0].0), "the key of G47 2.2 is a key of G13 section 2");
     let added = |fix: &[(String, String, String)]| -> Vec<(String, String, String)> { fix.iter().filter(|new| g13.iter().all(|old| old.0 != new.0)).cloned().collect() };
     let mut table = Vec::new();
     for row in &g13 {
-        table.push(g33.iter().chain(&g28).find(|new| new.0 == row.0).unwrap_or(row).clone());
+        table.push(g47.iter().chain(&g33).chain(&g28).find(|new| new.0 == row.0).unwrap_or(row).clone());
         if row.0 == "menu_top" {
             table.extend(added(&g28));
         }
@@ -84,7 +90,7 @@ fn spec_table() -> Vec<(String, String, String)> {
             table.extend(added(&g33));
         }
     }
-    assert_eq!(table.len(), 38, "23 rows of G13, the five of G28, the eight of G33 and the two of G41");
+    assert_eq!(table.len(), 38, "the row of G47, 22 rows of G13, the five of G28, the eight of G33 and the two of G41");
     table
 }
 
@@ -156,8 +162,8 @@ fn check6_word_files_of_the_menu_and_scoreboard_pages() {
     }
     assert_eq!(std::fs::read(repo("page_words/menu_board_words_ko.tsv")).unwrap(), std::fs::read(repo("docs/spec/G13_words_ko.tsv")).unwrap(), "the Korean file is byte-same to docs/spec/");
     let table: Vec<(String, String)> = spec_table().into_iter().map(|(k, e, _)| (k, e)).collect();
-    assert_eq!(en, table, "the English file is the tables of G41 2.1, G33 2.1, G28 2.1 and G13 section 2");
-    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G41 2.1, G33 2.1, G28 2.1 and G13 section 2", en.len());
+    assert_eq!(en, table, "the English file is the tables of G47 2.2, G41 2.1, G33 2.1, G28 2.1 and G13 section 2");
+    println!("check6 words: {} keys, same order and placeholders; Korean file byte-same to docs/spec/G13_words_ko.tsv; English file = G47 2.2, G41 2.1, G33 2.1, G28 2.1 and G13 section 2", en.len());
 }
 
 #[test]
@@ -1000,8 +1006,8 @@ fn g39_the_media_blocks_that_board_layout_does_not_read_hold_only_what_g39_put_t
 
 /// The five pictures of G39 F2: the rule that names each, and its path from the folder of the web set.
 const PICTURES: [(&str, &str); 5] = [
-    (".half[data-game=\"gold-keeper\"]", "gold-keeper/assets/gold-keeper/art/bg.png"),
-    (".half[data-game=\"gold-keeper\"]::after", "gold-keeper/assets/gold-keeper/art/scout_look.png"),
+    (".half[data-game=\"gold-keeper\"]", "gold-and-gone/assets/gold-keeper/art/bg.png"),
+    (".half[data-game=\"gold-keeper\"]::after", "gold-and-gone/assets/gold-keeper/art/scout_look.png"),
     (".half[data-game=\"frontline-swap\"]", "frontline-swap/assets/frontline-swap/art/bg8_wall.png"),
     (".half[data-game=\"frontline-swap\"]::after", "frontline-swap/assets/frontline-swap/art/small_stand.png"),
     (".half[data-game=\"frontline-swap\"]::after", "frontline-swap/assets/frontline-swap/art/big_stand.png"),
@@ -1204,7 +1210,7 @@ fn g39_f2_the_pictures_are_the_five_files_and_the_figures_stand_still_above_toda
         let (top, height) = (in_units(css_value(after, "top")), in_units(css_value(after, "height")));
         let edge = css_side(css_value(css_rule(&html, ".half"), "padding"), 1, 0.0, 0.0, 1.0);
         for f in &figures {
-            let game = if f.file.starts_with("gold-keeper/") { "gold-keeper" } else { "frontline-swap" };
+            let game = if f.file.starts_with("gold-and-gone/") { "gold-keeper" } else { "frontline-swap" };
             let width = in_units(css_value(css_rule(&html, &format!(".half[data-game=\"{game}\"]::after")), "width"));
             println!(
                 "G39 F2 {path} {}: cell {} of its sheet, {:.4} x {:.4} units, its left {:.4} units from the left of the figure box ({width:.4} x {height} units, top {top}, its right edge {edge} units from the right of the half)",
@@ -1229,7 +1235,7 @@ fn g39_f2_the_pictures_are_the_five_files_and_the_figures_stand_still_above_toda
         }
         // Each limit can fail.
         let cases = [
-            ("  background: #101218;\n  color: #eef0f6;\n", "  background: #101218;\n  color: #eef0f6;\n  background-image: url(gold-keeper/assets/cover.jpg);\n", "the style sheet names the five pictures of F2 and no other"),
+            ("  background: #101218;\n  color: #eef0f6;\n", "  background: #101218;\n  color: #eef0f6;\n  background-image: url(gold-and-gone/assets/cover.jpg);\n", "the style sheet names the five pictures of F2 and no other"),
             ("  background: #101218;\n  color: #eef0f6;\n", "  background: #14161c;\n  color: #eef0f6;\n", "the ground #101218 stays under the pictures"),
             ("filter: brightness(0.85);", "filter: brightness(0.9);", "each figure has 0.85 times the brightness of its sheet"),
             ("<h1 data-w=\"name_gk\"></h1>\n", "<h1 data-w=\"name_gk\"></h1><span></span>\n", "no element is added to a half"),
@@ -2113,4 +2119,60 @@ fn g43_the_riot_games_line_has_4_5_to_1_and_the_sizes_of_f2_in_both_sets() {
     }
     println!("G43 the Riot Games line: {}; the rule is the same in both sets; flex, margin, text-align and line-height as before", lines.join("; "));
     println!("G43 each limit fails on a copy changed for it alone: {}", shown.join("; "));
+}
+
+// ---- G47 check 4: the ids of the games in the menu and the scoreboard.
+
+/// The ids of the games in `shared/menu_board.js` of a set, in their order.
+fn script_game_ids(set: &str) -> Vec<String> {
+    read(&format!("{set}/shared/menu_board.js")).lines().filter_map(|l| l.trim_start().strip_prefix("{ id: \"")).map(|r| r[..r.find('"').expect("the end of an id")].to_string()).collect()
+}
+
+/// The ids of the games in a page: each `data-game` value, in the style sheet and in the page, and
+/// each key of the seeds in the data block.
+fn page_game_ids(html: &str, page: &str) -> Vec<String> {
+    let mut ids: Vec<String> = html.split("data-game=\"").skip(1).map(|r| r[..r.find('"').expect("the end of a data-game value")].to_string()).collect();
+    let (text, _, _) = block(html, page);
+    let seeds = text.split_once("\"seeds\": {\n").unwrap_or_else(|| panic!("{page}: the seeds")).1.split_once('}').unwrap().0;
+    ids.extend(seeds.lines().map(|l| unquote(l.trim().trim_end_matches(',').split_once(": ").unwrap_or_else(|| panic!("{page}: a seed {l}")).0)));
+    ids
+}
+
+/// The faults of a page: each id that is no id of the script, and each id of the script that no
+/// place of the page has.
+fn g47_id_faults(html: &str, page: &str, script: &[String]) -> Vec<String> {
+    let ids = page_game_ids(html, page);
+    let mut out: Vec<String> = ids.iter().filter(|id| !script.contains(id)).map(|id| format!("{page}: {id:?} is no id of shared/menu_board.js")).collect();
+    out.extend(script.iter().filter(|id| !ids.contains(id)).map(|id| format!("{page}: no place has the id {id:?}")));
+    out
+}
+
+#[test]
+fn g47_check4_every_id_of_the_games_in_the_menu_and_the_scoreboard_is_that_of_the_script() {
+    for set in SETS {
+        let script = script_game_ids(set);
+        assert_eq!(script, ["gold-keeper", "frontline-swap"], "{set}/shared/menu_board.js: the ids of the two games");
+        // The places of the id of this game (G47 2.7, the second table): on the menu two
+        // data-game and the seed, on the scoreboard two in the style sheet, two in the page and
+        // the seed. The other game has one more rule in the style sheet of the scoreboard.
+        for (page, places, other) in [("index.html", 3, 3), ("board.html", 5, 6)] {
+            let path = format!("{set}/{page}");
+            let html = read(&path);
+            let ids = page_game_ids(&html, &path);
+            for (id, want) in [("gold-keeper", places), ("frontline-swap", other)] {
+                assert_eq!(ids.iter().filter(|i| *i == id).count(), want, "{path}: the places of the id {id}");
+            }
+            let faults = g47_id_faults(&html, &path, &script);
+            assert!(faults.is_empty(), "{faults:?}");
+            println!("G47 check 4 {path}: {} ids, each an id of shared/menu_board.js: {places} of gold-keeper, {other} of frontline-swap", ids.len());
+            // A copy with the new folder name in one place fails: in the first data-game, and in the seed.
+            for (from, to) in [("data-game=\"gold-keeper\"", "data-game=\"gold-and-gone\""), ("\"gold-keeper\": 1207,", "\"gold-and-gone\": 1207,")] {
+                assert_eq!(html.matches(from).count(), if from.starts_with("data-game") { places - 1 } else { 1 }, "{path}: {from}");
+                let copy = html.replacen(from, to, 1);
+                let found = g47_id_faults(&copy, &path, &script);
+                assert_eq!(found, [format!("{path}: \"gold-and-gone\" is no id of shared/menu_board.js")], "{path}: the copy with {to}");
+                println!("G47 check 4 {path}, the copy with {to} in one place: {found:?}");
+            }
+        }
+    }
 }

@@ -344,11 +344,11 @@ fn check4_the_form_of_the_twelve_files() {
 fn check5_every_copy_in_the_web_sets_is_byte_same_to_its_material() {
     let mut count = 0;
     for (lang, set) in LANGUAGES {
-        for (game, _) in GAMES {
+        for ((game, _), folder) in GAMES.into_iter().zip(["gold-and-gone", "frontline-swap"]) {
             for (place, material) in [
                 (format!("{set}/demo/{game}.mp4"), format!("materials/captures/{lang}/{game}.mp4")),
                 (format!("{set}/demo/{game}.jpg"), format!("materials/captures/{lang}/{game}.jpg")),
-                (format!("{set}/{game}/assets/cover.jpg"), format!("materials/captures/{lang}/{game}_cover.jpg")),
+                (format!("{set}/{folder}/assets/cover.jpg"), format!("materials/captures/{lang}/{game}_cover.jpg")),
             ] {
                 assert!(bytes(&place) == bytes(&material), "{place} is byte-same to {material}");
                 count += 1;

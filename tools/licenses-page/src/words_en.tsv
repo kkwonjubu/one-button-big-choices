@@ -1,7 +1,7 @@
 key	text
 title	Licenses
 back	Back to start
-intro	Gold Keeper and Frontline Swap are unofficial games. This page lists what is in the two web builds.
+intro	Both games are unofficial: Gold and Gone, and Frontline Swap. This page lists what is in the two web builds.
 mit	The code and text written for this repository are under the MIT License (LICENSE in the repository). That license does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; their terms are below.
 riot_ko	-
 air_line	The code, tests, pages and session notes were written in JetBrains Air sessions. The word lists of the games and the pages come from design specs made outside Air, and some of these words follow our earlier public version of the two games.
@@ -17,7 +17,7 @@ th_made	Made with
 th_license	License
 h_sound	2. Sound
 sound_1	The sounds come from two Kenney packs, Impact Sounds (1.0) and RPG Audio, both CC0 1.0. Two files were only saved as WAV, their sound unchanged; the others were processed. All of this was done with ffmpeg.
-sound_wind	The wind sound of Gold Keeper is not from Kenney. It was generated in software (ffmpeg pink noise).
+sound_wind	The wind sound of Gold and Gone is not from Kenney. It was generated in software (ffmpeg pink noise).
 sound_credit	CC0 does not ask for credit. We credit Kenney here and keep the two license texts unchanged below.
 h_font	3. Fonts
 font_noto	On-screen text uses Noto Sans CJK KR Medium (2.004) under the SIL Open Font License 1.1. Copyright 2014-2021 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc. The file {font} holds just the characters the games use, so it is a modified version. The license text is below, unchanged.

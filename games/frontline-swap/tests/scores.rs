@@ -364,7 +364,7 @@ fn check6_loader_files_are_the_engine_files_and_listed() {
 #[test]
 fn check6_small_scripts_and_assets_are_byte_same() {
     for js in ["sound_wake.js", "local_store.js"] {
-        assert!(repo("web/shared").join(js).is_file() && !repo("web/frontline-swap").join(js).exists() && !repo("web/gold-keeper").join(js).exists(), "{js} is one file, in web/shared/");
+        assert!(repo("web/shared").join(js).is_file() && !repo("web/frontline-swap").join(js).exists() && !repo("web/gold-and-gone").join(js).exists(), "{js} is one file, in web/shared/");
         println!("check6: {js} is one file for both pages, web/shared/{js}, SHA-256 {}", sha_of(&repo("web/shared").join(js)));
     }
     let base = repo("web/frontline-swap/assets");

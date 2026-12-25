@@ -160,26 +160,26 @@ fn check2_paths() {
         assert_eq!(map_path(refused), None, "{refused} is refused");
     }
     assert_eq!(map_path("/").as_deref(), Some("index.html"));
-    assert_eq!(map_path("/gold-keeper/").as_deref(), Some("gold-keeper/index.html"));
+    assert_eq!(map_path("/gold-and-gone/").as_deref(), Some("gold-and-gone/index.html"));
     assert_eq!(map_path("/board.html?t=1#x").as_deref(), Some("board.html"));
-    assert_eq!(map_path("/gold-keeper/?t=1#x").as_deref(), Some("gold-keeper/index.html"));
+    assert_eq!(map_path("/gold-and-gone/?t=1#x").as_deref(), Some("gold-and-gone/index.html"));
 
     // On the English set: a refused path and a missing file give the same answer, and a folder
     // name without the last slash is not a file.
     let web_en = repo().join("web_en");
     assert_eq!(resolve(&web_en, "/"), Some(web_en.join("index.html")));
-    assert_eq!(resolve(&web_en, "/gold-keeper/"), Some(web_en.join("gold-keeper").join("index.html")));
+    assert_eq!(resolve(&web_en, "/gold-and-gone/"), Some(web_en.join("gold-and-gone").join("index.html")));
     assert_eq!(resolve(&web_en, "/board.html?t=1#x"), Some(web_en.join("board.html")));
-    assert_eq!(resolve(&web_en, "/gold-keeper"), None);
+    assert_eq!(resolve(&web_en, "/gold-and-gone"), None);
     assert_eq!(resolve(&web_en, "/../README.md"), None);
     let (addr, _) = server(web_en, WAIT_LIMIT);
-    for path in ["/../README.md", "/.git/HEAD", "/a%2e%2e/b", "/C:/Windows/win.ini", "/gold-keeper", "/no_such_file.png"] {
+    for path in ["/../README.md", "/.git/HEAD", "/a%2e%2e/b", "/C:/Windows/win.ini", "/gold-and-gone", "/no_such_file.png"] {
         let got = request(addr, "GET", path, &[]);
         assert_eq!((got.status, got.body.len()), (404, 0), "{path}");
         assert_eq!(got.header("Content-Type"), Some("text/plain; charset=utf-8"), "{path}");
         assert_eq!(got.header("Content-Length"), Some("0"), "{path}");
     }
-    println!("check2: 7 refused paths, / and /gold-keeper/ to index.html, the ?t=1#x tail cut, 404 on the socket");
+    println!("check2: 7 refused paths, / and /gold-and-gone/ to index.html, the ?t=1#x tail cut, 404 on the socket");
 }
 
 #[test]
@@ -241,9 +241,9 @@ fn check4_real_requests_on_the_english_set() {
     let (addr, _) = server(web_en.clone(), WAIT_LIMIT);
     let html = "text/html; charset=utf-8";
     check_file(addr, "/", &web_en.join("index.html"), html);
-    check_file(addr, "/gold-keeper/", &web_en.join("gold-keeper/index.html"), html);
+    check_file(addr, "/gold-and-gone/", &web_en.join("gold-and-gone/index.html"), html);
     check_file(addr, "/frontline-swap/", &web_en.join("frontline-swap/index.html"), html);
-    check_file(addr, "/gold-keeper/gold_keeper.wasm", &web_en.join("gold-keeper/gold_keeper.wasm"), "application/wasm");
+    check_file(addr, "/gold-and-gone/gold_and_gone.wasm", &web_en.join("gold-and-gone/gold_and_gone.wasm"), "application/wasm");
     check_file(addr, "/frontline-swap/frontline_swap.wasm", &web_en.join("frontline-swap/frontline_swap.wasm"), "application/wasm");
     let (picture, picture_file) = find(&[".png"]);
     check_file(addr, &picture, &picture_file, "image/png");
@@ -253,7 +253,7 @@ fn check4_real_requests_on_the_english_set() {
     check_file(addr, &font, &font_file, "font/otf");
     check_file(addr, "/board.html", &web_en.join("board.html"), html);
 
-    let missing = request(addr, "GET", "/gold-keeper/no_such_file.wasm", &[]);
+    let missing = request(addr, "GET", "/gold-and-gone/no_such_file.wasm", &[]);
     assert_eq!((missing.status, missing.body.len()), (404, 0));
     missing.check_common("404");
 
@@ -263,9 +263,9 @@ fn check4_real_requests_on_the_english_set() {
     assert_eq!(post.header("Content-Type"), Some("text/plain; charset=utf-8"));
     post.check_common("405");
 
-    let wasm = std::fs::read(web_en.join("gold-keeper/gold_keeper.wasm")).unwrap();
+    let wasm = std::fs::read(web_en.join("gold-and-gone/gold_and_gone.wasm")).unwrap();
     let len = wasm.len();
-    let part = request(addr, "GET", "/gold-keeper/gold_keeper.wasm", &["range: bytes=1000-1999"]);
+    let part = request(addr, "GET", "/gold-and-gone/gold_and_gone.wasm", &["range: bytes=1000-1999"]);
     assert_eq!(part.status, 206);
     part.check_common("206");
     assert_eq!(part.header("Content-Type"), Some("application/wasm"));
@@ -273,13 +273,13 @@ fn check4_real_requests_on_the_english_set() {
     assert_eq!(part.header("Content-Length"), Some("1000"));
     assert!(part.body == wasm[1000..2000], "the bytes of the range");
 
-    let past = request(addr, "GET", "/gold-keeper/gold_keeper.wasm", &[&format!("Range: bytes={len}-")]);
+    let past = request(addr, "GET", "/gold-and-gone/gold_and_gone.wasm", &[&format!("Range: bytes={len}-")]);
     assert_eq!((past.status, past.body.len()), (416, 0));
     assert_eq!(past.header("Content-Range"), Some(format!("bytes */{len}").as_str()));
     past.check_common("416");
 
     for extra in [&[][..], &["Range: bytes=0-9"][..]] {
-        let head = request(addr, "HEAD", "/gold-keeper/gold_keeper.wasm", extra);
+        let head = request(addr, "HEAD", "/gold-and-gone/gold_and_gone.wasm", extra);
         assert_eq!(head.status, 200, "HEAD {extra:?}");
         assert_eq!(head.header("Content-Length"), Some(len.to_string().as_str()), "HEAD {extra:?}");
         assert_eq!(head.header("Content-Type"), Some("application/wasm"));
@@ -312,7 +312,7 @@ fn check5_empty_file_with_a_range() {
 fn check6_the_korean_set_with_three_clients() {
     let web = repo().join("web");
     let (addr, _) = server(web.clone(), WAIT_LIMIT);
-    for path in ["/", "/gold-keeper/", "/frontline-swap/"] {
+    for path in ["/", "/gold-and-gone/", "/frontline-swap/"] {
         let got = request(addr, "GET", path, &[]);
         assert_eq!(got.status, 200, "{path}");
         assert_eq!(got.header("Content-Type"), Some("text/html; charset=utf-8"));

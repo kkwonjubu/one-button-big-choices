@@ -178,10 +178,10 @@ fn png(extra: &[u8]) -> Vec<u8> {
 fn readme(fx: &Fx) -> String {
     let sha = |p: &str| sha256(&std::fs::read(fx.dir.join(p)).unwrap());
     format!(
-        "# One Button, Big Choices: Gold Keeper & Frontline Swap\n\nTwo made-up games.\n\n## What the two games are\n\nA made-up line.\n\n## Run it\n\nOpen `web/index.html` with a server.\n\n## Check it\n\n| File | SHA-256 |\n|---|---|\n| `web/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web/frontline-swap/frontline_swap.wasm` | `{}` |\n| `web_en/gold-keeper/gold_keeper.wasm` | `{}` |\n| `web_en/frontline-swap/frontline_swap.wasm` | `{}` |\n\nThe reference file `games/a/tests/data/a_autoplay.txt` (SHA-256 `{}`).\n\n## Build the web files\n\n```\n# build\ncargo build\ncp target/x.wasm web/gold-keeper/gold_keeper.wasm\n```\n\n## How it was built\n\nSee `docs/air-sessions/05.md`.\n\n## Materials\n\n{ART_LINE}\n\n## Licenses\n\n{RIOT}\n",
-        sha("web/gold-keeper/gold_keeper.wasm"),
+        "# One Button, Big Choices: Gold and Gone & Frontline Swap\n\nTwo made-up games.\n\n## What the two games are\n\nA made-up line.\n\n## Run it\n\nOpen `web/index.html` with a server.\n\n## Check it\n\n| File | SHA-256 |\n|---|---|\n| `web/gold-and-gone/gold_and_gone.wasm` | `{}` |\n| `web/frontline-swap/frontline_swap.wasm` | `{}` |\n| `web_en/gold-and-gone/gold_and_gone.wasm` | `{}` |\n| `web_en/frontline-swap/frontline_swap.wasm` | `{}` |\n\nThe reference file `games/a/tests/data/a_autoplay.txt` (SHA-256 `{}`).\n\n## Build the web files\n\n```\n# build\ncargo build\ncp target/x.wasm web/gold-and-gone/gold_and_gone.wasm\n```\n\n## How it was built\n\nSee `docs/air-sessions/05.md`.\n\n## Materials\n\n{ART_LINE}\n\n## Licenses\n\n{RIOT}\n",
+        sha("web/gold-and-gone/gold_and_gone.wasm"),
         sha("web/frontline-swap/frontline_swap.wasm"),
-        sha("web_en/gold-keeper/gold_keeper.wasm"),
+        sha("web_en/gold-and-gone/gold_and_gone.wasm"),
         sha("web_en/frontline-swap/frontline_swap.wasm"),
         sha("games/a/tests/data/a_autoplay.txt"),
     )
@@ -225,7 +225,7 @@ fn base() -> Fx {
     for (set, lang, text) in [("web", "ko", h.clone()), ("web_en", "en", "Games".to_string())] {
         fx.write(
             &format!("{set}/index.html"),
-            page(lang, &format!("<p>{text}</p>\n<a href=\"gold-keeper/index.html\">a</a>\n<a href=\"frontline-swap/index.html\">b</a>\n<a href=\"licenses.html\">i</a>\n<script src=\"shared/menu_board.js\"></script>")),
+            page(lang, &format!("<p>{text}</p>\n<a href=\"gold-and-gone/index.html\">a</a>\n<a href=\"frontline-swap/index.html\">b</a>\n<a href=\"licenses.html\">i</a>\n<script src=\"shared/menu_board.js\"></script>")),
         );
         fx.write(&format!("{set}/board.html"), page(lang, &format!("<p>{text} board</p>\n<script src=\"shared/menu_board.js\"></script>")));
         fx.write(
@@ -233,22 +233,22 @@ fn base() -> Fx {
             page(lang, &format!("<a href=\"./\">back</a>\n<p>{text}</p>\n<!--email_off-->\n<pre>{}</pre>\n<!--/email_off-->\n<a href=\"licenses-rust-std.html\">std</a>", mail())),
         );
         fx.write(&format!("{set}/licenses-rust-std.html"), &notice);
-        fx.write(&format!("{set}/gold-keeper/index.html"), game_page(lang, "gold_keeper.wasm", &["assets/art/scout.png", "assets/art/scout.txt"]));
+        fx.write(&format!("{set}/gold-and-gone/index.html"), game_page(lang, "gold_and_gone.wasm", &["assets/art/scout.png", "assets/art/scout.txt"]));
         fx.write(&format!("{set}/frontline-swap/index.html"), game_page(lang, "frontline_swap.wasm", &["assets/art/unit.png"]));
-        fx.write(&format!("{set}/gold-keeper/gold_keeper.wasm"), format!("\0asm gold {lang}"));
+        fx.write(&format!("{set}/gold-and-gone/gold_and_gone.wasm"), format!("\0asm gold {lang}"));
         fx.write(&format!("{set}/frontline-swap/frontline_swap.wasm"), format!("\0asm swap {lang}"));
         for name in ["booth", "local_store", "menu_board", "shell", "sound_wake"] {
             fx.write(&format!("{set}/shared/{name}.js"), format!("// written here: {name}\n"));
         }
         fx.write(&format!("{set}/shared/gl.js"), gl);
         fx.write(&format!("{set}/shared/audio.js"), audio);
-        fx.write(&format!("{set}/gold-keeper/assets/art/scout.png"), &scout_png);
-        fx.write(&format!("{set}/gold-keeper/assets/art/scout.txt"), &scout_txt);
+        fx.write(&format!("{set}/gold-and-gone/assets/art/scout.png"), &scout_png);
+        fx.write(&format!("{set}/gold-and-gone/assets/art/scout.txt"), &scout_txt);
         fx.write(&format!("{set}/frontline-swap/assets/art/unit.png"), &unit_png);
         // The six capture files of G18, listed as differing (check 6): each set gets the bytes of
         // another made-up material, so they differ between the sets and each has a source (check 7).
         let capture = if set == "web" { &scout_png } else { &unit_png };
-        for rel in ["demo/gold-keeper.mp4", "demo/frontline-swap.mp4", "demo/gold-keeper.jpg", "demo/frontline-swap.jpg", "gold-keeper/assets/cover.jpg", "frontline-swap/assets/cover.jpg"] {
+        for rel in ["demo/gold-keeper.mp4", "demo/frontline-swap.mp4", "demo/gold-keeper.jpg", "demo/frontline-swap.jpg", "gold-and-gone/assets/cover.jpg", "frontline-swap/assets/cover.jpg"] {
             fx.write(&format!("{set}/{rel}"), capture);
         }
     }
@@ -895,11 +895,11 @@ fn check16_fail_headings_out_of_order() {
 #[test]
 fn check16_fail_stale_wasm_hash() {
     let fx = base();
-    fx.write("web/gold-keeper/gold_keeper.wasm", "\0asm gold ko, built again");
+    fx.write("web/gold-and-gone/gold_and_gone.wasm", "\0asm gold ko, built again");
     fx.stage();
     let l = fx.line(16);
     assert_status(&l, Status::Fail);
-    assert!(l.text.contains("web/gold-keeper/gold_keeper.wasm"), "{}", l.text);
+    assert!(l.text.contains("web/gold-and-gone/gold_and_gone.wasm"), "{}", l.text);
 }
 
 #[test]

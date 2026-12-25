@@ -299,7 +299,7 @@ fn check10e_result_title_at_140_inside_the_result_box() {
 
 #[test]
 fn check10f_page_colours() {
-    let html = std::fs::read_to_string(repo("web/gold-keeper/index.html")).unwrap();
+    let html = std::fs::read_to_string(repo("web/gold-and-gone/index.html")).unwrap();
     let style = |sel: &str| -> String {
         let at = html.find(&format!("{sel} {{")).unwrap_or_else(|| panic!("a rule for {sel}"));
         let end = html[at..].find('}').unwrap();

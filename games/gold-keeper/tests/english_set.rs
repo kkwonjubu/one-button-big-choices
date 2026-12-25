@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The four pages of this step; the licenses pages of G16 differ in more.
-const PAGES: [&str; 4] = ["index.html", "board.html", "gold-keeper/index.html", "frontline-swap/index.html"];
+const PAGES: [&str; 4] = ["index.html", "board.html", "gold-and-gone/index.html", "frontline-swap/index.html"];
 
 /// The materials of G18 that differ between the languages (G18 check 5): the clips, posters and
 /// covers, each showing the words of its set and byte-same to its file under
@@ -19,7 +19,7 @@ const DIFFER_BY_LANGUAGE: [(&str, &str); 6] = [
     ("demo/gold-keeper.jpg", "gold-keeper.jpg"),
     ("demo/frontline-swap.mp4", "frontline-swap.mp4"),
     ("demo/frontline-swap.jpg", "frontline-swap.jpg"),
-    ("gold-keeper/assets/cover.jpg", "gold-keeper_cover.jpg"),
+    ("gold-and-gone/assets/cover.jpg", "gold-keeper_cover.jpg"),
     ("frontline-swap/assets/cover.jpg", "frontline-swap_cover.jpg"),
 ];
 
@@ -171,7 +171,7 @@ fn check1_both_sets_have_the_same_paths_and_byte_same_shared_files_and_materials
     assert_eq!(loaders, 2, "the two engine loader files");
     assert_eq!(captures, DIFFER_BY_LANGUAGE.len(), "the clips, posters and covers in both sets");
     println!("check1: {captures} files differ by language, each byte-same to its file under materials/captures/ of its set: {:?}", DIFFER_BY_LANGUAGE.map(|(p, _)| p));
-    for wasm in ["gold-keeper/gold_keeper.wasm", "frontline-swap/frontline_swap.wasm"] {
+    for wasm in ["gold-and-gone/gold_and_gone.wasm", "frontline-swap/frontline_swap.wasm"] {
         assert!(ko.iter().any(|f| f == wasm), "web/{wasm}");
     }
     println!(
@@ -233,7 +233,7 @@ fn check2_the_four_pages_differ_only_in_lang_title_and_words() {
         let (title, words_file) = match page {
             "index.html" => (word(&menu_en, "menu_title"), &menu_en),
             "board.html" => (word(&menu_en, "board_title"), &menu_en),
-            "gold-keeper/index.html" => (word(&gk_en, "title"), &shell_en),
+            "gold-and-gone/index.html" => (word(&gk_en, "title"), &shell_en),
             _ => (word(&fs_en, "title"), &shell_en),
         };
         assert_eq!(title_en, title, "web_en/{page}: the English title word");
@@ -285,7 +285,7 @@ fn check3_no_korean_letter_in_the_english_set() {
     // Both games are measured before anything is asserted.
     let mut results = Vec::new();
     for (wasm, words) in [
-        ("gold-keeper/gold_keeper.wasm", "games/gold-keeper/src/words_ko.tsv"),
+        ("gold-and-gone/gold_and_gone.wasm", "games/gold-keeper/src/words_ko.tsv"),
         ("frontline-swap/frontline_swap.wasm", "games/frontline-swap/src/words_ko.tsv"),
     ] {
         let data = bytes(&format!("web_en/{wasm}"));

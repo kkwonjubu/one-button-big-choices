@@ -450,13 +450,13 @@ fn check8_old_keys_unused_and_byte_same() {
 fn page_change_script_is_one_file_for_both_pages() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web");
     let one = std::fs::read(root.join("shared/booth.js")).unwrap();
-    assert!(!root.join("gold-keeper/booth.js").exists() && !root.join("frontline-swap/booth.js").exists(), "one file");
+    assert!(!root.join("gold-and-gone/booth.js").exists() && !root.join("frontline-swap/booth.js").exists(), "one file");
     let text = String::from_utf8(one.clone()).unwrap();
     assert!(text.is_ascii());
     for needle in ["\"booth.v1.reset\"", "location.replace(", "name: \"booth\"", "version: 1"] {
         assert!(text.contains(needle), "{needle}");
     }
-    for page in ["gold-keeper", "frontline-swap"] {
+    for page in ["gold-and-gone", "frontline-swap"] {
         let html = std::fs::read_to_string(root.join(page).join("index.html")).unwrap();
         let store = html.find("<script src=\"../shared/local_store.js\"></script>").expect("local_store.js");
         let booth = html.find("<script src=\"../shared/booth.js\"></script>").expect("booth.js");

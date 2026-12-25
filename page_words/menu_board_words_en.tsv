@@ -3,7 +3,7 @@ menu_title	One Button, Big Choices
 menu_top	Pick one and press
 menu_name	Name: {name}
 menu_next	NEXT PLAYER
-name_gk	Gold Keeper
+name_gk	Gold and Gone
 when_gk	Press to bank before the hunter reaches you
 name_fs	Frontline Swap
 when_fs	Big hit coming? Press to put BIG in front
