@@ -34,7 +34,7 @@ A 10-minute test of the booth server did not pass: 3 of 8370 requests had no ans
 - The specs were written as requirements with AI agents outside Air. They were brought in as files, and so were the pictures, the sounds, the font and the Korean words.
 - The text of this page was also written with AI agents outside Air. It came in with the specs, and the session checked its sentences against the repository where it could.
 - The browser checks and some long test runs were made outside the session. Their results were given to the session for its notes.
-- The rules, the screens and most of the words follow our earlier public version of the two games, made with AI agents outside JetBrains tools in December 2026 during this hackathon.
+- The rules, the screens and most of the words follow our earlier public version of the two games, made with AI agents, mostly outside JetBrains tools, in December 2026 during this hackathon. Session 05 first worked in the repository of that version, on 16 and 17 December 2026: it changed some of the code and added a booth server.
 
 ## See it for yourself
 

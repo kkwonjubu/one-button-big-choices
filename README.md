@@ -131,7 +131,7 @@ Brought in unchanged:
 
 The English words on the screens come from the tables of the design specs; the English word files were written out from those tables.
 
-The rules, the screens and most of the words on them follow our earlier public version of the two games, made with AI agents outside JetBrains tools in December 2026 during this hackathon; the font, 25 of 26 game pictures and 5 of 9 sounds are the same files.
+The rules, the screens and most of the words on them follow our earlier public version of the two games, made with AI agents, mostly outside JetBrains tools, in December 2026 during this hackathon; the font, 25 of 26 game pictures and 5 of 9 sounds are the same files.
 
 ## Materials
 
