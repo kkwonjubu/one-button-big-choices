@@ -7,7 +7,7 @@ This page is for the people at the booth. It needs no knowledge of the project.
 - One computer with Chrome or Edge, and one screen for play (a touch screen works too).
 - A second monitor for the scoreboard, if there is one.
 - No internet on the day. Before the day, the computer needs internet once: install Rust from
-  rustup.rs, then do the step below.
+  rustup.rs (tested with 1.100.0), then do the step below.
 
 Once, with internet, open a terminal at the top of this repository and run:
 
@@ -55,7 +55,8 @@ the scores for each address, port included, so on a new port the scoreboard woul
 
 ## 5. During the day
 
-- One button for everything: tap, click or Space.
+- One button during a match: tap, click or Space. To pick a game or enter a name, use the screen
+  or the keyboard.
 - Players pick a game on the menu page: tap a card, or Left or 1, Right or 2, then Space or Enter.
 - The GAMES button (or Esc) goes back to the menu. After a match, 20 s without input also goes
   back to the menu and forgets the player's name.

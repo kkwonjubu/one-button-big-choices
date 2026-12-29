@@ -21,18 +21,18 @@ Every commit in this repository was made in a JetBrains Air session.
 
 | What was made | What was done in JetBrains Air | Evidence (parts are those of the session notes) |
 |---|---|---|
+| The two games | The code of both games, written again in Air after our earlier version: the rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42, 44 to 46 and 52 |
 | The session notes | One part for each commit: what came in, what changed, the checks that ran and their results | [`docs/air-sessions/05.md`](docs/air-sessions/05.md); one row for each session in `docs/SESSIONS.csv`; the `Tool: Air` line of every commit message |
-| The two games | The rules as a plain Rust library, scripted players that test them, the drawing, the sound code and the browser builds | `games/`, `shared/`; parts 3 to 13, 22, 25, 28, 31 to 36, 40, 41, 42, 44 to 46 and 52 |
 | The booth pages | The way from game to game, the loading and help screens, the menu, the scoreboard and the English set | `web/`, `web_en/`, `page_words/`; parts 14 to 17, 38, 39, 41, 48, 49, 51 and 52 |
-| The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18, 24 and 43 |
+| The booth server | A server for the booth computer with no outside crate, its 10-minute soak and the staff guide | `tools/booth-serve/`, `BOOTH.md`; parts 18, 19, 24, 38, 39, 43 and 54 |
 | The licenses pages and the repository check | A program that writes the licenses pages, and one command with 16 checks on the files and the history | `tools/licenses-page/`, `tools/repo-check/`; parts 19 to 21, 24, 26, 27, 43, 44 and 52 |
 
 ### Made for a booth
 
 | At a booth | What is here for it | Where to see it (parts are those of the session notes) |
 |---|---|---|
-| People wait in line | A match takes 45 seconds, and a second monitor shows today's best score, the one to beat. | `web_en/board.html`; parts 3, 9 and 16 |
-| Nobody has time to explain the rules | Each card on the menu plays a short clip of its game, with one line that says when to press. | `web_en/index.html`; parts 16 and 23 |
+| People wait in line | A match takes 45 seconds, and a second monitor shows today's best score, the one to beat. | `web_en/board.html`; parts 3, 9, 16 and 17 |
+| Nobody has time to explain the rules | Each card on the menu plays a short clip of its game, with one line that says when to press. | `web_en/index.html`; parts 16, 17 and 23 |
 | There may be no internet | Once the server is built, the booth computer serves every page and file itself. | `tools/booth-serve/`, `BOOTH.md`; part 18 |
 | One player leaves, the next one comes | After 20 seconds without input between matches, the game forgets the name and goes back to the menu; the scores stay. | `games/gold-keeper/tests/booth.rs`, `games/frontline-swap/tests/booth.rs`; part 14 |
 | A game crashes | The page tries to start it again after 5 seconds, at most 3 times in 2 minutes; scores already on the board stay. | `web/shared/shell.js`; part 15 |
@@ -100,13 +100,13 @@ The two path remaps keep home folder paths out of the files. The other files of 
 | `.gitignore` | The build folders and editor files git leaves out |
 | `.idea/` | The project files the IDE made for this folder |
 | `AGENTS.md` | The house rules for every change |
-| `AI_SHOWCASE.md` | How an AI agent in JetBrains Air wrote the code: one step, four moments |
+| `AI_SHOWCASE.md` | How an AI agent in JetBrains Air wrote the code: one step, three moments |
 | `BOOTH.md` | The guide for the people at the booth |
 | `Cargo.lock` | The exact versions of the Rust crates |
 | `Cargo.toml` | The workspace and its members |
 | `LICENSE` | The MIT License |
 | `README.md` | This page |
-| `docs/` | The design specs, the session notes and the list of third-party files |
+| `docs/` | The design specs, the session notes, the list of third-party files and a picture of JetBrains Air |
 | `games/` | The two games: rules, drawing, words, sound, tests and reference files |
 | `materials/` | The pictures, sounds, font and captures, with their license texts |
 | `page_words/` | The words of the browser pages, the menu and the scoreboard |
@@ -135,13 +135,13 @@ The rules, the screens and most of the words on them follow our earlier public v
 
 ## Materials
 
-The pictures, sounds and the font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language) are in `materials/captures/`. The preview clip frames and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`).
+The game pictures, sounds and font are in `materials/`, with their SHA-256 list in `materials/SHA256SUMS`; where each file came from is in `materials/licenses/provenance.tsv`. The 12 captures (clip, poster, cover per game and language) are in `materials/captures/`. The preview clip frames and the cover picture of each game, written into an empty folder: `cargo run --release --locked -p gold_keeper --bin gold_keeper_capture -- en FOLDER` and `cargo run --release --locked -p frontline_swap --bin frontline_swap_capture -- en FOLDER` (`ko` with `--features korean`).
 
 The game art was made with AI image tools and image scripts; the loading covers and preview posters are screen captures of the games.
 
 ## Licenses
 
-`LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; their terms are on the licenses pages.
+`LICENSE`: the MIT License, for the code and text written for this repository. It does not cover the font, the Rust crates, the engine's browser files, the pictures, the sounds, the loading covers or the preview clips; terms: the licenses pages; the Air picture: `AI_SHOWCASE.md`.
 
 The licenses pages: `web/licenses.html` (Korean) and `web_en/licenses.html` (English), linked from each menu page, list the pictures, sounds, font, Rust crates and browser files of the web builds with their license texts; `licenses-rust-std.html` next to each is the notice file of the Rust standard library, copied unchanged from the toolchain. The pages are written by `tools/licenses-page` (standard library only): `cargo run --locked -p licenses-page -- write` writes both; the command that checks them is under "Check it". `materials/licenses/` holds the license texts of the sound packs and the font; `docs/third-party.tsv` lists the files of the web sets that come unchanged from elsewhere, with their SHA-256 and source.
 
